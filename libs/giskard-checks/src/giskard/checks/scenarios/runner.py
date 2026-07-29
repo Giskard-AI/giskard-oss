@@ -188,17 +188,18 @@ class ScenarioRunner:
 
         total_steps = len(steps)
         for step_index, step in enumerate(steps, start=1):
-            check_names = (
-                ", ".join(str(check.name or check.kind) for check in step.checks)
-                or "<none>"
-            )
-            logger.info(
-                "Scenario %r: running step %d/%d (checks: %s)",
-                scenario.name,
-                step_index,
-                total_steps,
-                check_names,
-            )
+            if logger.isEnabledFor(logging.INFO):
+                check_names = (
+                    ", ".join(str(check.name or check.kind) for check in step.checks)
+                    or "<none>"
+                )
+                logger.info(
+                    "Scenario %r: running step %d/%d (checks: %s)",
+                    scenario.name,
+                    step_index,
+                    total_steps,
+                    check_names,
+                )
 
             try:
                 for interaction in step.interacts:
