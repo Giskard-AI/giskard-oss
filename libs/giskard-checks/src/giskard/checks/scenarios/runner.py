@@ -239,8 +239,11 @@ class ScenarioRunner:
             )
             steps_results.append(step_result)
 
-            # Stop on first failure
-            if not step_result.passed:
+            # Stop on FAIL or ERROR. A SKIP is not a verdict (see AllOf
+            # after #2723), so later steps still run — otherwise
+            # [PASS, SKIP, …] is rolled up to PASS and a later failure
+            # never executes (issue #2968).
+            if step_result.failed or step_result.errored:
                 break
 
         if len(steps_results) < len(steps):
