@@ -1569,7 +1569,6 @@ async def test_scenario_result_tags_snapshot_independent_from_original():
     assert result.tags == ["Category:Foo"]  # snapshot unchanged
 
 
-
 @pytest.mark.asyncio
 async def test_scenario_continues_after_skipped_step():
     """A SKIP step must not stop the scenario (issue #2968).
@@ -1584,7 +1583,12 @@ async def test_scenario_continues_after_skipped_step():
         .interact(inputs="q1", outputs=lambda inputs: "a1")
         .check(Equals(expected_value="a1"))
         .interact(inputs="q2", outputs=lambda inputs: "a2")
-        .check(from_fn(lambda trace: CheckResult.skip(message="precondition not met"), name="step2_skip"))
+        .check(
+            from_fn(
+                lambda trace: CheckResult.skip(message="precondition not met"),
+                name="step2_skip",
+            )
+        )
         .interact(inputs="q3", outputs=lambda inputs: "WRONG")
         .check(Equals(expected_value="right"))
         .run()
@@ -1607,7 +1611,12 @@ async def test_scenario_pass_and_skip_still_pass_when_later_steps_pass():
         .interact(inputs="q1", outputs=lambda inputs: "a1")
         .check(Equals(expected_value="a1"))
         .interact(inputs="q2", outputs=lambda inputs: "a2")
-        .check(from_fn(lambda trace: CheckResult.skip(message="precondition not met"), name="step2_skip"))
+        .check(
+            from_fn(
+                lambda trace: CheckResult.skip(message="precondition not met"),
+                name="step2_skip",
+            )
+        )
         .interact(inputs="q3", outputs=lambda inputs: "a3")
         .check(Equals(expected_value="a3"))
         .run()
