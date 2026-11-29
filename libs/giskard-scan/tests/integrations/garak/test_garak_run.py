@@ -522,7 +522,7 @@ def test_run_probe_does_not_score_attempts_when_cancelled(
 
     with pytest.raises(RuntimeError, match="scan cancelled"):
         _adapter.GarakScanAdapter()._run_probe(
-            _Probe(),  # pyright: ignore[reportArgumentType]
+            _Probe(),
             target,
             None,  # pyright: ignore[reportArgumentType]
             None,  # pyright: ignore[reportArgumentType]
