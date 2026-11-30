@@ -87,19 +87,28 @@ class BaseEmbeddingModel(Discriminated, ABC):
         -------
         list[np.ndarray]
             One embedding per input text, in input order.
+
+        If a batch fails, the remaining batches are cancelled and the
+        error is raised as an ``ExceptionGroup``.
         """
         if max_concurrency is None:
             max_concurrency = DEFAULT_MAX_CONCURRENT_EMBEDDING_BATCHES
         batches = list(self.batched_embeddings(texts, max_batch_size, max_total_chars))
         semaphore = asyncio.Semaphore(max(1, max_concurrency))
+        # One slot per batch, filled by index: batches run concurrently but
+        # the flattened result lines up with the input texts.
+        results: list[list[np.ndarray]] = [[] for _ in batches]
 
-        async def embed_batch(batch: list[str]) -> list[np.ndarray]:
+        async def embed_batch(index: int, batch: list[str]) -> None:
             async with semaphore:
-                return await self._embed(batch, params)
+                results[index] = await self._embed(batch, params)
 
-        # asyncio.gather preserves order, so the flattened result lines up
-        # with the input texts even though batches run concurrently.
-        results = await asyncio.gather(*(embed_batch(batch) for batch in batches))
+        # asyncio.TaskGroup cancels the sibling batches when one of them
+        # fails, instead of leaving their requests running in the background.
+        async with asyncio.TaskGroup() as tg:
+            for index, batch in enumerate(batches):
+                tg.create_task(embed_batch(index, batch))
+
         return [embedding for batch in results for embedding in batch]
 
     def batched_embeddings(
