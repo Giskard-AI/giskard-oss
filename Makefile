@@ -235,10 +235,21 @@ deptry-each-lib = $(foreach lib,$(LIBS),uv run --directory libs/$(lib) deptry sr
 check-deps: ## Check for unused/missing/misplaced dependencies with deptry (per library)
 	$(deptry-each-lib)
 
-secrets: ## Check for unbaselined secrets with detect-secrets
-	uv tool run pre-commit run detect-secrets --all-files
+# The hook rewrites .secrets.baseline (and exits non-zero) when baselined line numbers
+# move, and then refuses to pass until the file is staged. So `secrets` stages it and
+# reruns: the second run only fails on a genuinely new secret.
+secrets: ## Refresh .secrets.baseline line numbers (stages it); fails on a new secret
+	uv tool run pre-commit run detect-secrets --all-files || { git add .secrets.baseline && uv tool run pre-commit run detect-secrets --all-files; }
 
-check: lint check-format check-compat typecheck security secrets check-deps check-licenses check-notices check-extra-pins ## Run all checks
+# Read-only: puts back the baseline the hook may have rewritten, so the tree is untouched.
+check-secrets: ## Check for unbaselined secrets or a stale .secrets.baseline (run make secrets if stale)
+	@TMPFILE=$$(mktemp); trap 'cp "$$TMPFILE" .secrets.baseline; rm -f "$$TMPFILE"' EXIT; \
+	cp .secrets.baseline "$$TMPFILE"; \
+	uv tool run pre-commit run detect-secrets --all-files; rc=$$?; \
+	if [ $$rc -ne 0 ]; then echo "Secrets check failed. If the baseline is stale, run: make secrets"; fi; \
+	exit $$rc
+
+check: lint check-format check-compat typecheck security check-secrets check-deps check-licenses check-notices check-extra-pins ## Run all checks
 
 clean: ## Clean up build artifacts and caches
 	find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
