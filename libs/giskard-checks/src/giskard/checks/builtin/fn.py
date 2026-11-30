@@ -2,6 +2,7 @@ import inspect
 from collections.abc import Awaitable
 from typing import Any, Callable, override
 
+import numpy as np
 from pydantic import Field
 
 from ..core import Trace
@@ -15,8 +16,12 @@ its logic to a user-provided callable, and a convenience `from_fn` factory to
 instantiate it.
 
 The callable can be synchronous or asynchronous and must return either:
-- a `bool`: True -> success, False -> failure, or
+- a `bool` or NumPy scalar boolean (`numpy.bool_` / `np.True_` / `np.False_`):
+  True -> success, False -> failure, or
 - a `CheckResult`: used as-is
+
+Other truthy or falsy values, including NumPy arrays and numeric scalars, are
+rejected.
 """
 
 
@@ -28,7 +33,7 @@ class FnCheck[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repor
 
     Parameters are modeled as pydantic fields. At runtime, the `run` method will
     invoke `fn` with the provided trace and translate the result into a
-    `CheckResult` when a boolean is returned.
+    `CheckResult` when a boolean or NumPy scalar boolean is returned.
 
     Note: The `fn` field is not serializable and will not be included in
     serialization. As a result, `FnCheck` instances cannot be reliably
@@ -37,7 +42,7 @@ class FnCheck[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repor
 
     fn: Callable[
         [TraceType],
-        Awaitable[bool | CheckResult] | bool | CheckResult,
+        Awaitable[bool | np.bool_ | CheckResult] | bool | np.bool_ | CheckResult,
     ] = Field(
         exclude=True,
         repr=False,
@@ -57,7 +62,7 @@ class FnCheck[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repor
         if isinstance(result, CheckResult):
             return result
 
-        if isinstance(result, bool):
+        if isinstance(result, (bool, np.bool_)):
             if result:
                 return CheckResult.success(
                     message=self.success_message,
@@ -70,7 +75,7 @@ class FnCheck[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repor
 
         result_type = type(result).__name__
         raise TypeError(
-            "from_fn callable must return bool or CheckResult (or awaitable thereof), "
+            "from_fn callable must return bool, numpy.bool_ or CheckResult (or awaitable thereof), "
             + f"but got {result_type} (value: {result!r})"
         )
 
@@ -78,7 +83,7 @@ class FnCheck[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repor
 def from_fn[InputType, OutputType, TraceType: Trace](  # pyright: ignore[reportMissingTypeArgument]
     fn: Callable[
         [TraceType],
-        Awaitable[bool | CheckResult] | bool | CheckResult,
+        Awaitable[bool | np.bool_ | CheckResult] | bool | np.bool_ | CheckResult,
     ],
     *,
     name: str | None = None,
@@ -88,6 +93,9 @@ def from_fn[InputType, OutputType, TraceType: Trace](  # pyright: ignore[reportM
     details: dict[str, Any] | None = None,
 ) -> Check[InputType, OutputType, TraceType]:
     """Create an `FnCheck` from a callable.
+
+    The callable may return a Python `bool`, a NumPy scalar boolean
+    (`numpy.bool_`), or a `CheckResult`.
 
     Example
     -------

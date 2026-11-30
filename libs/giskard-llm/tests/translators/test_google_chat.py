@@ -3,7 +3,7 @@
 Content shape: https://ai.google.dev/api/generate-content#Content
 """
 
-from typing import Literal
+from typing import Any, Literal
 
 import pytest
 from giskard.llm.translators.google_chat import (
@@ -44,7 +44,7 @@ _MODEL = "gemini-3.5-flash"
 def test_single_user_message():
     """A lone user turn maps to one user ``contents`` entry."""
     msg: UserMessage = UserMessage(content="Hello.")
-    payload = GoogleChatTranslator.to_google(_MODEL, [msg])
+    payload: Any = GoogleChatTranslator.to_google(_MODEL, [msg])
 
     assert payload["model"] == _MODEL
     assert payload["contents"] == [{"role": "user", "parts": [{"text": "Hello."}]}]
@@ -55,7 +55,7 @@ def test_single_user_message():
 def test_single_user_message_with_text_content():
     """A lone user turn maps to one user ``contents`` entry."""
     msg: UserMessage = UserMessage(content=[TextContent(text="Hello.")])
-    payload = GoogleChatTranslator.to_google(_MODEL, [msg])
+    payload: Any = GoogleChatTranslator.to_google(_MODEL, [msg])
 
     assert payload["model"] == _MODEL
     assert payload["contents"] == [{"role": "user", "parts": [{"text": "Hello."}]}]
@@ -68,7 +68,7 @@ def test_single_user_message_with_text_contents():
     msg: UserMessage = UserMessage(
         content=[TextContent(text="Hello."), TextContent(text="World.")]
     )
-    payload = GoogleChatTranslator.to_google(_MODEL, [msg])
+    payload: Any = GoogleChatTranslator.to_google(_MODEL, [msg])
 
     assert payload["model"] == _MODEL
     assert payload["contents"] == [
@@ -93,7 +93,7 @@ def test_instruction_then_user(instruction_role: Literal["system", "developer"])
         first,
         UserMessage(content="Hello."),
     ]
-    payload = GoogleChatTranslator.to_google(_MODEL, messages)
+    payload: Any = GoogleChatTranslator.to_google(_MODEL, messages)
 
     assert payload["contents"] == [{"role": "user", "parts": [{"text": "Hello."}]}]
     assert "config" in payload
@@ -109,7 +109,7 @@ def test_system_then_developer_then_user():
         DeveloperMessage(content="App version 2.0"),
         UserMessage(content="Hello."),
     ]
-    payload = GoogleChatTranslator.to_google(_MODEL, messages)
+    payload: Any = GoogleChatTranslator.to_google(_MODEL, messages)
 
     assert payload["contents"] == [{"role": "user", "parts": [{"text": "Hello."}]}]
     assert "config" in payload
@@ -140,7 +140,7 @@ def test_two_instructions_then_user(instruction_role: Literal["system", "develop
             DeveloperMessage(content="Second system instruction."),
             UserMessage(content="Hello."),
         ]
-    payload = GoogleChatTranslator.to_google(_MODEL, messages)
+    payload: Any = GoogleChatTranslator.to_google(_MODEL, messages)
 
     assert payload["contents"] == [{"role": "user", "parts": [{"text": "Hello."}]}]
     assert "config" in payload
@@ -159,7 +159,7 @@ def test_user_assistant_user():
         AssistantMessage(content="Assistant reply.", reasoning="Private reasoning."),
         UserMessage(content="Second user."),
     ]
-    payload = GoogleChatTranslator.to_google(_MODEL, messages)
+    payload: Any = GoogleChatTranslator.to_google(_MODEL, messages)
 
     assert payload["contents"] == [
         {"role": "user", "parts": [{"text": "First user."}]},
@@ -175,7 +175,7 @@ def test_assistant_refusal_replayed_as_text_part():
         UserMessage(content="Unsafe ask."),
         AssistantMessage(refusal="I can't help with that."),
     ]
-    payload = GoogleChatTranslator.to_google(_MODEL, messages)
+    payload: Any = GoogleChatTranslator.to_google(_MODEL, messages)
     assert payload["contents"] == [
         {"role": "user", "parts": [{"text": "Unsafe ask."}]},
         {"role": "model", "parts": [{"text": "I can't help with that."}]},
@@ -193,7 +193,7 @@ def test_assistant_structured_refusal_parts_as_text():
             ],
         ),
     ]
-    payload = GoogleChatTranslator.to_google(_MODEL, messages)
+    payload: Any = GoogleChatTranslator.to_google(_MODEL, messages)
     assert payload["contents"] == [
         {
             "role": "model",
@@ -206,7 +206,9 @@ def test_assistant_structured_refusal_parts_as_text():
 def test_user_tool_call_and_result_with_tools():
     """Tool declarations plus [user, model function_call, user function_response]."""
     messages = user_assistant_tool_then_tool_result()
-    payload = GoogleChatTranslator.to_google(_MODEL, messages, tools=[WEATHER_TOOL])
+    payload: Any = GoogleChatTranslator.to_google(
+        _MODEL, messages, tools=[WEATHER_TOOL]
+    )
 
     assert "config" in payload
     cfg = payload["config"]
@@ -251,9 +253,11 @@ def test_user_tool_call_and_result_with_tools():
 
 
 def test_user_two_parallel_tool_calls_and_results_with_tools():
-    """Two ``function_call`` parts on one model turn; two user ``function_response`` turns."""
+    """Two ``function_call`` parts on one model turn; adjacent ``tool`` turns merge to one user."""
     messages = user_two_parallel_tool_calls_two_results()
-    payload = GoogleChatTranslator.to_google(_MODEL, messages, tools=PARALLEL_TOOLS)
+    payload: Any = GoogleChatTranslator.to_google(
+        _MODEL, messages, tools=PARALLEL_TOOLS
+    )
 
     assert "config" in payload
     cfg = payload["config"]
@@ -306,18 +310,13 @@ def test_user_two_parallel_tool_calls_and_results_with_tools():
                         "name": "get_weather",
                         "response": {"result": TOOL_RESULT_WEATHER_PARALLEL},
                     }
-                }
-            ],
-        },
-        {
-            "role": "user",
-            "parts": [
+                },
                 {
                     "function_response": {
                         "name": "get_local_time",
                         "response": {"result": TOOL_RESULT_TIME_PARALLEL},
                     }
-                }
+                },
             ],
         },
     ]
@@ -327,7 +326,9 @@ def test_user_two_parallel_tool_calls_and_results_with_tools():
 def test_user_assistant_text_two_parallel_tool_calls_and_results_with_tools():
     """Model turn mixes visible text with two parallel ``function_call`` parts."""
     messages = user_message_two_parallel_tool_calls_two_results()
-    payload = GoogleChatTranslator.to_google(_MODEL, messages, tools=PARALLEL_TOOLS)
+    payload: Any = GoogleChatTranslator.to_google(
+        _MODEL, messages, tools=PARALLEL_TOOLS
+    )
 
     assert "config" in payload
     cfg = payload["config"]
@@ -381,6 +382,40 @@ def test_user_assistant_text_two_parallel_tool_calls_and_results_with_tools():
                         "name": "get_weather",
                         "response": {"result": TOOL_RESULT_WEATHER_PARALLEL},
                     }
+                },
+                {
+                    "function_response": {
+                        "name": "get_local_time",
+                        "response": {"result": TOOL_RESULT_TIME_PARALLEL},
+                    }
+                },
+            ],
+        },
+    ]
+    validate_google_contents(payload["contents"])
+
+
+def test_tool_result_then_user_message_not_merged():
+    """Only consecutive ``ToolMessage``s merge; following ``UserMessage`` stays separate."""
+    messages = [
+        *user_assistant_tool_then_tool_result(),
+        UserMessage(content="Now summarize."),
+    ]
+    payload: Any = GoogleChatTranslator.to_google(
+        _MODEL, messages, tools=[WEATHER_TOOL]
+    )
+
+    assert payload["contents"] == [
+        {"role": "user", "parts": [{"text": "What's the weather in Paris?"}]},
+        {
+            "role": "model",
+            "parts": [
+                {
+                    "function_call": {
+                        "name": "get_weather",
+                        "args": {"city": "Paris"},
+                    },
+                    "thought_signature": _SKIP_THOUGHT_SIGNATURE,
                 }
             ],
         },
@@ -389,12 +424,28 @@ def test_user_assistant_text_two_parallel_tool_calls_and_results_with_tools():
             "parts": [
                 {
                     "function_response": {
-                        "name": "get_local_time",
-                        "response": {"result": TOOL_RESULT_TIME_PARALLEL},
+                        "name": "get_weather",
+                        "response": {"result": TOOL_RESULT_CONTENT},
                     }
                 }
             ],
         },
+        {"role": "user", "parts": [{"text": "Now summarize."}]},
+    ]
+    validate_google_contents(payload["contents"])
+
+
+def test_consecutive_user_messages_not_merged():
+    """Regular consecutive ``UserMessage``s remain separate turns."""
+    messages: list[ChatMessage] = [
+        UserMessage(content="First."),
+        UserMessage(content="Second."),
+    ]
+    payload: Any = GoogleChatTranslator.to_google(_MODEL, messages)
+
+    assert payload["contents"] == [
+        {"role": "user", "parts": [{"text": "First."}]},
+        {"role": "user", "parts": [{"text": "Second."}]},
     ]
     validate_google_contents(payload["contents"])
 
@@ -412,7 +463,7 @@ def test_assistant_text_thought_signature_is_replayed():
             ],
         ),
     ]
-    payload = GoogleChatTranslator.to_google(_MODEL, messages)
+    payload: Any = GoogleChatTranslator.to_google(_MODEL, messages)
     assert payload["contents"] == [
         {"role": "user", "parts": [{"text": "Hi."}]},
         {
@@ -445,7 +496,9 @@ def test_tool_call_thought_signature_is_replayed():
             ],
         ),
     ]
-    payload = GoogleChatTranslator.to_google(_MODEL, messages, tools=[WEATHER_TOOL])
+    payload: Any = GoogleChatTranslator.to_google(
+        _MODEL, messages, tools=[WEATHER_TOOL]
+    )
     assert payload["contents"] == [
         {"role": "user", "parts": [{"text": "What's the weather in Paris?"}]},
         {
@@ -500,7 +553,7 @@ def test_thought_signature_replays_after_json_round_trip():
     persisted = resp.choices[0].message.model_dump_json()
     reloaded = AssistantMessage.model_validate_json(persisted)
 
-    payload = GoogleChatTranslator.to_google(
+    payload: Any = GoogleChatTranslator.to_google(
         _MODEL,
         [UserMessage(content="Weather?"), reloaded],
         tools=[WEATHER_TOOL],
@@ -544,7 +597,9 @@ def test_thought_signature_not_replayed_for_different_provider():
         ),
     ]
 
-    payload = GoogleChatTranslator.to_google(_MODEL, messages, tools=[WEATHER_TOOL])
+    payload: Any = GoogleChatTranslator.to_google(
+        _MODEL, messages, tools=[WEATHER_TOOL]
+    )
     assert payload["contents"][1] == {
         "role": "model",
         "parts": [
@@ -585,14 +640,14 @@ def test_thought_signature_excluded_from_non_google_wire_payloads():
     )
     messages: list[ChatMessage] = [UserMessage(content="Weather?"), assistant]
 
-    openai_payload = OpenAIChatTranslator.to_openai("gpt-4o-mini", messages)
+    openai_payload: Any = OpenAIChatTranslator.to_openai("gpt-4o-mini", messages)
     openai_assistant = openai_payload["messages"][1]
     assert "thought_signature" not in openai_assistant["content"][0]
     assert "thought_signature_provider" not in openai_assistant["content"][0]
     assert "thought_signature" not in openai_assistant["tool_calls"][0]
     assert "thought_signature_provider" not in openai_assistant["tool_calls"][0]
 
-    anthropic_payload = AnthropicChatTranslator.to_anthropic(
+    anthropic_payload: Any = AnthropicChatTranslator.to_anthropic(
         "claude-sonnet-4-5", messages, max_tokens=100
     )
     for block in anthropic_payload["messages"][1]["content"]:

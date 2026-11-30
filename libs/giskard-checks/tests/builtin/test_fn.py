@@ -1,3 +1,4 @@
+import numpy as np
 import pytest
 from giskard.checks import (
     CheckResult,
@@ -223,7 +224,7 @@ async def test_invalid_return_type() -> None:
     """Test that invalid return type raises TypeError."""
     check = FnCheck(fn=lambda _trace: "invalid")  # pyright: ignore[reportArgumentType]
 
-    with pytest.raises(TypeError, match="must return bool or CheckResult"):
+    with pytest.raises(TypeError, match="must return bool"):
         _ = await check.run(Trace())
 
 
@@ -235,7 +236,7 @@ async def test_invalid_async_return_type() -> None:
 
     check = FnCheck(fn=invalid_fn)  # pyright: ignore[reportArgumentType]
 
-    with pytest.raises(TypeError, match="must return bool or CheckResult"):
+    with pytest.raises(TypeError, match="must return bool"):
         await check.run(Trace())
 
 
@@ -293,3 +294,41 @@ async def test_check_result_skip_status() -> None:
     assert result.status == CheckStatus.SKIP
     assert result.skipped
     assert result.message == "Skipped due to precondition"
+
+
+async def test_numpy_bool_true_passes() -> None:
+    """NumPy scalar True from a numeric threshold is accepted as PASS."""
+    latencies_ms = np.array([120.0, 180.0])
+    check = from_fn(lambda _trace: latencies_ms.mean() < 500, name="fast_enough")
+    result = await check.run(Trace())
+    assert result.status == CheckStatus.PASS
+    assert result.passed
+
+
+async def test_numpy_bool_false_fails() -> None:
+    """NumPy scalar False from a numeric threshold is accepted as FAIL."""
+    latencies_ms = np.array([120.0, 180.0])
+    check = from_fn(lambda _trace: latencies_ms.mean() > 500, name="too_slow")
+    result = await check.run(Trace())
+    assert result.status == CheckStatus.FAIL
+    assert result.failed
+
+
+async def test_async_numpy_bool_true_passes() -> None:
+    """Async callables may also return a NumPy scalar boolean."""
+
+    async def async_fn(trace: Trace[dict[str, str], dict[str, str]]) -> np.bool_:
+        return np.True_
+
+    check = FnCheck(fn=async_fn)
+    result = await check.run(Trace())
+    assert result.status == CheckStatus.PASS
+    assert result.passed
+
+
+async def test_numpy_non_bool_scalars_are_rejected() -> None:
+    """Other NumPy scalars and truthy values stay rejected."""
+    for value in (np.float64(1.0), np.int64(1), 1, "yes", np.array([True])):
+        check = FnCheck(fn=lambda _trace, v=value: v)  # pyright: ignore[reportArgumentType]
+        with pytest.raises(TypeError, match="must return bool"):
+            await check.run(Trace())

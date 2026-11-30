@@ -257,10 +257,22 @@ class GoogleChatParams(_BaseModel):
         else:
             context = info.context
 
-        return [
-            cast("ChatMessage", cast(object, m.model_dump(context=context)))
-            for m in value
-        ]
+        serialized: list[dict[str, Any]] = []
+        prev_was_tool = False
+        for m in value:
+            dumped = m.model_dump(context=context)
+            is_tool = isinstance(m, ToolMessage)
+            if is_tool and prev_was_tool:
+                # Gemini requires all parallel function_response parts in one user Content turn.
+                serialized[-1] = {
+                    **serialized[-1],
+                    "parts": [*serialized[-1]["parts"], *dumped["parts"]],
+                }
+            else:
+                serialized.append(dumped)
+            prev_was_tool = is_tool
+
+        return serialized
 
     @model_validator(mode="before")
     @classmethod
@@ -367,12 +379,9 @@ class GoogleChatTranslator:
         provider: str = PROVIDER,
     ) -> CompletionContent | ToolCall:
         sig_provider = provider if part.thought_signature is not None else None
-        if part.text is not None:
-            return TextContent(
-                text=part.text,
-                thought_signature=part.thought_signature,
-                thought_signature_provider=sig_provider,
-            )
+        # Check function_call before text: gateways/adapters may emit an empty text=""
+        # alongside function_call, while standalone text="" (e.g. trailing thought_signature)
+        # still falls through to TextContent.
         if part.function_call is not None:
             fc = part.function_call
             return ToolCall(
@@ -385,6 +394,12 @@ class GoogleChatTranslator:
                 thought_signature=part.thought_signature,
                 thought_signature_provider=sig_provider,
             )
+        if part.text is not None:
+            return TextContent(
+                text=part.text,
+                thought_signature=part.thought_signature,
+                thought_signature_provider=sig_provider,
+            )
         raise ValueError(f"Unsupported part content type: {part}")
 
     @staticmethod
@@ -394,22 +409,18 @@ class GoogleChatTranslator:
         *,
         provider: str = PROVIDER,
     ) -> tuple[Sequence[CompletionContent], Sequence[ToolCall]]:
-        content_and_tool_calls = [
-            GoogleChatTranslator.part_content_to_giskard(
+        content: list[CompletionContent] = []
+        tool_calls: list[ToolCall] = []
+        for part_index, part in enumerate(parts):
+            converted = GoogleChatTranslator.part_content_to_giskard(
                 part, num_messages, part_index, provider=provider
             )
-            for part_index, part in enumerate(parts)
-        ]
-        content = [
-            content
-            for content in content_and_tool_calls
-            if not isinstance(content, ToolCall)
-        ]
-        tool_calls = [
-            tool_call
-            for tool_call in content_and_tool_calls
-            if isinstance(tool_call, ToolCall)
-        ]
+            if isinstance(converted, ToolCall):
+                if part.text:
+                    content.append(TextContent(text=part.text))
+                tool_calls.append(converted)
+            else:
+                content.append(converted)
         return content, tool_calls
 
     @staticmethod

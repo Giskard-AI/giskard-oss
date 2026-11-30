@@ -148,4 +148,4 @@ def test_thought_signature_survives_dict_and_json_round_trip():
 
 def test_thought_signature_rejects_invalid_base64():
     with pytest.raises(ValidationError):
-        TextContent(text="Hi", thought_signature="not-valid-base64!!!")  # type: ignore[arg-type]
+        TextContent(text="Hi", thought_signature="not-valid-base64!!!")  # pyright: ignore[reportArgumentType]
