@@ -7,6 +7,7 @@ from giskard.checks import (
     Check,
     CheckStatus,
     Interaction,
+    Not,
     SemanticSimilarity,
     Trace,
 )
@@ -670,7 +671,7 @@ async def test_list_valued_key_is_rejected_instead_of_embedding_its_repr():
 
     result = await check.run(trace)
 
-    assert not result.passed
+    assert result.errored
     assert "must be a single value" in (result.message or "")
     assert "reference text" in (result.message or "")
     assert "list" in (result.message or "")
@@ -679,9 +680,9 @@ async def test_list_valued_key_is_rejected_instead_of_embedding_its_repr():
 
 @pytest.mark.asyncio
 async def test_dict_valued_actual_answer_key_is_rejected():
-    """Default-style dict outputs must fail on the actual_answer guard path.
+    """Dict outputs must produce an error before embedding the actual answer.
 
-    The list-valued reference test only exercises the first loop iteration.
+    The list-valued reference test only exercises the reference guard.
     `trace.last.outputs` often resolves to a dict; that path must reject
     before embedding too.
     """
@@ -704,11 +705,69 @@ async def test_dict_valued_actual_answer_key_is_rejected():
 
     result = await check.run(trace)
 
-    assert not result.passed
+    assert result.errored
     assert "must be a single value" in (result.message or "")
     assert "actual answer" in (result.message or "")
     assert "dict" in (result.message or "")
     assert embedded == [], "nothing should have been sent to the embedding model"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "label, key",
+    [
+        ("actual answer", "trace.last.outputs"),
+        ("reference text", "trace.last.metadata.ref"),
+    ],
+)
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param({"answer": "Paris"}, id="dict"),
+        pytest.param(["Paris"], id="list"),
+        pytest.param(("Paris",), id="tuple"),
+        pytest.param({"Paris"}, id="set"),
+    ],
+)
+async def test_collection_inputs_remain_errors_under_not(
+    label: str, key: str, value: object
+) -> None:
+    """Neither input can yield a verdict when it contains a collection."""
+    embedded: list[list[str]] = []
+    trace = Trace[str, object](
+        interactions=[
+            Interaction(
+                inputs="q",
+                outputs=value if label == "actual answer" else "Paris",
+                metadata={"ref": value if label == "reference text" else "Paris"},
+            )
+        ]
+    )
+    check = SemanticSimilarity(
+        target_key="trace.last.outputs",
+        reference_text_key="trace.last.metadata.ref",
+        threshold=0.5,
+        embedding_model=_recording_embedding_model(embedded),
+    )
+
+    inner = await check.run(trace)
+    outer = await Not(check=check).run(trace)
+
+    assert inner.errored
+    assert outer.errored
+    assert not outer.passed
+    assert inner.message == (
+        f"Value for {label} key '{key}' must be a single value, but "
+        f"found {type(value).__name__}. Use a key that resolves to one value."
+    )
+    assert outer.message == inner.message
+    assert inner.details == {
+        "reference_text_key": check.reference_text_key,
+        "target_key": check.target_key,
+        "value": str(value),
+    }
+    assert outer.details == inner.details
+    assert embedded == []
 
 
 @pytest.mark.asyncio
