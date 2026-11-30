@@ -22,7 +22,7 @@ pytestmark = pytest.mark.functional
 # -- Provider parametrization -------------------------------------------------
 
 _RESPONSE_MODELS = {
-    "openai": os.getenv("TEST_OPENAI_MODEL", "openai/gpt-4.1-nano"),
+    "openai": os.getenv("TEST_OPENAI_MODEL", "openai/gpt-4.1-mini"),
     "google": os.getenv("TEST_GOOGLE_MODEL", "google/gemini-2.5-flash"),
     "azure_foundry_v1": os.getenv(
         "TEST_AZURE_FOUNDRY_V1_MODEL", "azure_foundry_v1/gpt-4.1-nano"
@@ -130,9 +130,6 @@ async def test_respond_tool_roundtrip(provider: str):
     Unlike test_respond_stateful_with_tool_result which uses previous_id,
     this test feeds the full conversation (including tool results) as input.
     """
-    if provider == "google":
-        return pytest.skip("Google returns 'Request contains an invalid argument.'")
-
     client, model = _make_client(provider)
     resp1 = await client.aresponse(
         model, "What is 2+2? Use the add tool.", tools=[_ADD_TOOL]

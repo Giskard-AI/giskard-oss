@@ -22,20 +22,24 @@ from ..types import (
 from ..utils import deserialize_arguments
 
 if TYPE_CHECKING:
-    from google.genai._interactions.types import (
+    # Type-checking follows the locked SDK (google-genai 3.x: ``_gaos``). The same
+    # names live in ``google.genai._interactions.types`` on 2.x; these imports are
+    # never executed, so runtime stays compatible with both.
+    from google.genai._gaos.types.interactions import (
+        ContentParam,
         GenerationConfigParam,
         Interaction,
+        InteractionsInputParam,
         ModelOutputStepParam,
         StepParam,
         TextContentParam,
         ToolParam,
         UserInputStepParam,
-        interaction_create_params,
     )
     from httpx import Timeout as httpxTimeout
 
     class InteractionCreateParams(TypedDict, total=False):
-        input: Required[interaction_create_params.Input]
+        input: Required[InteractionsInputParam]
         model: Required[str]
         previous_interaction_id: str
         system_instruction: str
@@ -74,9 +78,11 @@ def _message_step(
     role: Literal["user", "assistant"],
     content: Iterable["TextContentParam"],
 ) -> "UserInputStepParam | ModelOutputStepParam":
+    # google-genai 3 types step content as a list; 2.x accepted any iterable.
+    parts: list["ContentParam"] = list(content)
     if role == "user":
-        return {"content": content, "type": "user_input"}
-    return {"content": content, "type": "model_output"}
+        return {"content": parts, "type": "user_input"}
+    return {"content": parts, "type": "model_output"}
 
 
 @ResponseInputText.register_serializer(_PROVIDER)
@@ -159,6 +165,31 @@ def serialize_output_function_call_output(
     }
 
 
+# Gemini 3 rejects a replayed ``function_call`` that carries no thought signature
+# (400 "Request contains an invalid argument"). The Interactions ``function_call``
+# step has no signature field: the signature lives on the ``thought`` step before
+# it. When no signed thought is replayed (history from another provider, or the
+# thought dropped) a ``thought`` step holding this documented sentinel makes the API
+# skip validation. https://ai.google.dev/gemini-api/docs/thought-signatures
+_SKIP_THOUGHT_SIGNATURE = "skip_thought_signature_validator"
+
+
+def _with_skip_thought_signatures(steps: list[Any]) -> list[Any]:
+    """Put a sentinel ``thought`` step before each function call run lacking one.
+
+    Parallel calls share one signature (the thought before the first call of the
+    run); every sequential round needs its own.
+    """
+    out: list[Any] = []
+    for step in steps:
+        if step.get("type") == "function_call" and (
+            not out or out[-1].get("type") not in ("thought", "function_call")
+        ):
+            out.append({"type": "thought", "signature": _SKIP_THOUGHT_SIGNATURE})
+        out.append(step)
+    return out
+
+
 def _extract_system_instruction(input: str | Sequence[ResponseInputItem]) -> str | None:
     if isinstance(input, str):
         return None
@@ -197,7 +228,9 @@ class GoogleResponseParams(_BaseModel):
             return value
 
         inputs = [item.model_dump(context=info.context) for item in value]
-        return [item for item in inputs if item is not None]
+        return _with_skip_thought_signatures(
+            [item for item in inputs if item is not None]
+        )
 
     @model_validator(mode="before")
     @classmethod
@@ -305,7 +338,8 @@ class GoogleResponseTranslator:
             )
 
         return ResponseResult(
-            id=raw.id,
+            # Interaction.id is optional on google-genai 3; ResponseResult.id is str.
+            id=raw.id or "",
             outputs=outputs,
             model=model,
             usage=usage,
