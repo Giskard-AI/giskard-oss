@@ -26,6 +26,7 @@ members = [
     "giskard-llm",
     "giskard-scan",
 ]
+constraints = [{ name = "nltk", specifier = ">=3.10.4" }]
 overrides = [{ name = "datasets", specifier = ">=5.0.1" }]
 
 [[package]]
