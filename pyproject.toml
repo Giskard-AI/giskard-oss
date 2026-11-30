@@ -66,6 +66,8 @@ exclude-newer = "7 days"
 # garak <=0.17.0 caps datasets<4, blocking the path-traversal fix (5.0.1). garak main already
 # requires datasets>=5.0.1 (NVIDIA/garak#2297); drop this once a release ships it.
 override-dependencies = ["datasets>=5.0.1"]
+# nltk <3.10.4 has known CVEs; garak 0.16.0 pins nltk==3.10.0, so keep lock refreshes from regressing.
+constraint-dependencies = ["nltk>=3.10.4"]
 
 [tool.uv.workspace]
 members = [
