@@ -173,9 +173,10 @@ class Tool(BaseModel):
         is serialized to JSON-safe Python via ``TypeAdapter.dump_python`` (this
         handles ``BaseModel``, ``datetime``, ``UUID``, ``list[BaseModel]``,
         etc.). String results are returned as-is; everything else is
-        ``json.dumps``'d. A serialization failure is routed through
-        ``self.catch`` like a function error, so ``run()`` still returns a
-        string (or propagates when ``catch`` is ``None``).
+        ``json.dumps``'d. Validation, execution, and serialization failures
+        all route through ``self.catch`` once, so ``run()`` still returns a
+        string (or propagates when ``catch`` is ``None``). If a custom
+        ``catch`` returns something unserializable, that error propagates.
 
         Parameters
         ----------
@@ -209,29 +210,20 @@ class Tool(BaseModel):
             res = self.fn(**arguments)
             if inspect.isawaitable(res):
                 res = await res
-        except Exception as error:
-            if self.catch is not None:
-                res = self.catch(error)
-            else:
-                raise
 
-        if isinstance(res, Error):
-            logfire.error("tool.run.error", error=res)
-            return str(res)
+            if isinstance(res, Error):
+                logfire.error("tool.run.error", error=res, tool=self.name)
+                return str(res)
 
-        try:
             return self._serialize_result(res)
         except Exception as error:
             if self.catch is None:
                 raise
             res = self.catch(error)
             if isinstance(res, Error):
-                logfire.error("tool.run.error", error=res)
+                logfire.error("tool.run.error", error=res, tool=self.name)
                 return str(res)
-            try:
-                return self._serialize_result(res)
-            except Exception:
-                return str(res)
+            return self._serialize_result(res)
 
 
 class ToolMethod:

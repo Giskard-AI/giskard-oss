@@ -2,7 +2,7 @@
 
 import json
 from datetime import datetime, timezone
-from typing import Annotated, List
+from typing import Annotated, Any, List
 from uuid import UUID
 
 import pytest
@@ -552,6 +552,25 @@ async def test_tool_run_unserializable_result_goes_through_catch(
     assert result == f"ERROR: Object of type {type_name} is not JSON serializable"
 
 
+async def test_tool_run_typed_return_serialization_error_goes_through_catch():
+    """A typed return failing dump_python is an Error string, not a raise."""
+
+    @tool
+    def stub(x: str) -> Any:
+        """Return an unserializable value.
+
+        Parameters
+        ----------
+        x : str
+            Ignored.
+        """
+        return {"a": object()}
+
+    result = await stub.run({"x": "ignored"})
+    assert isinstance(result, str)
+    assert result == "ERROR: Unable to serialize unknown type: <class 'object'>"
+
+
 async def test_tool_run_unserializable_result_propagates_with_catch_none():
     """With catch=None, a serialization failure propagates like any error."""
 
@@ -590,20 +609,28 @@ async def test_tool_run_serialization_error_custom_catch_dict():
     }
 
 
-async def test_tool_run_serialization_error_custom_catch_unserializable():
-    """If the catch result itself is unserializable, run() still returns str."""
+@pytest.mark.parametrize(
+    "raise_in_function",
+    [
+        pytest.param(True, id="function-error"),
+        pytest.param(False, id="serialization-error"),
+    ],
+)
+async def test_tool_run_broken_custom_catch_raises(raise_in_function):
+    """A custom catch returning an unserializable value raises on both paths."""
 
     @tool(catch=lambda error: {1})
     def stub(x: str):
-        """Return a set.
+        """Raise or return a set.
 
         Parameters
         ----------
         x : str
             Ignored.
         """
+        if raise_in_function:
+            raise ValueError("boom")
         return {2, 3}
 
-    result = await stub.run({"x": "ignored"})
-    assert isinstance(result, str)
-    assert result == "{1}"
+    with pytest.raises(TypeError, match="not JSON serializable"):
+        await stub.run({"x": "ignored"})
