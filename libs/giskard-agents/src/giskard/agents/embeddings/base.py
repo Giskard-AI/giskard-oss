@@ -82,6 +82,7 @@ class BaseEmbeddingModel(Discriminated, ABC):
         max_concurrency : int, optional
             Maximum number of embedding requests in flight at once.
             Defaults to ``DEFAULT_MAX_CONCURRENT_EMBEDDING_BATCHES``.
+            Values below 1 are treated as 1.
 
         Returns
         -------
@@ -89,7 +90,9 @@ class BaseEmbeddingModel(Discriminated, ABC):
             One embedding per input text, in input order.
 
         If a batch fails, the remaining batches are cancelled and the
-        error is raised as an ``ExceptionGroup``.
+        original error is raised (the provider's own error, not an
+        ``ExceptionGroup``), so callers catching e.g. rate-limit or auth
+        errors keep working.
         """
         if max_concurrency is None:
             max_concurrency = DEFAULT_MAX_CONCURRENT_EMBEDDING_BATCHES
@@ -105,9 +108,14 @@ class BaseEmbeddingModel(Discriminated, ABC):
 
         # asyncio.TaskGroup cancels the sibling batches when one of them
         # fails, instead of leaving their requests running in the background.
-        async with asyncio.TaskGroup() as tg:
-            for index, batch in enumerate(batches):
-                tg.create_task(embed_batch(index, batch))
+        # TaskGroup wraps failures in an ExceptionGroup; unwrap it so a
+        # failed batch raises the provider's own error, as before this PR.
+        try:
+            async with asyncio.TaskGroup() as tg:
+                for index, batch in enumerate(batches):
+                    tg.create_task(embed_batch(index, batch))
+        except* Exception as eg:
+            raise eg.exceptions[0] from None
 
         return [embedding for batch in results for embedding in batch]
 

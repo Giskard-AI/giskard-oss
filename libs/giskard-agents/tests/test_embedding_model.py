@@ -219,9 +219,16 @@ async def test_embed_max_concurrency_one_is_sequential() -> None:
 
 
 async def test_embed_cancels_sibling_batches_on_mid_batch_error() -> None:
-    """Test that a failing batch cancels the sibling batches."""
+    """Test that a failing batch cancels the sibling batches.
+
+    Deterministic: the failing batch waits until all three batches have
+    started (via an ``asyncio.Event``) before raising, and the siblings
+    wait on an event that is never set, so they can only exit by
+    cancellation — no timing assumptions.
+    """
     model = LitellmEmbeddingModel(model="test-model")
     state: dict[str, list[int]] = {"started": [], "cancelled": [], "completed": []}
+    all_started = asyncio.Event()
 
     async def mock_aembedding_side_effect(
         **kwargs: dict[str, object],
@@ -232,11 +239,16 @@ async def test_embed_cancels_sibling_batches_on_mid_batch_error() -> None:
         # the batch: t0/t1 -> 0, t2/t3 -> 1, t4/t5 -> 2.
         batch_index = int(str(input_list[0])[1:]) // 2
         state["started"].append(batch_index)
+        if len(state["started"]) == 3:
+            all_started.set()
         try:
             if batch_index == 1:
-                await asyncio.sleep(0.05)
+                # Wait until the siblings have started, then fail: the
+                # failure must cancel them, not race ahead of them.
+                await all_started.wait()
                 raise RuntimeError("boom")
-            await asyncio.sleep(0.5)
+            # Never completes on its own: only cancellation can end it.
+            await asyncio.Event().wait()
         except asyncio.CancelledError:
             state["cancelled"].append(batch_index)
             raise
@@ -247,16 +259,13 @@ async def test_embed_cancels_sibling_batches_on_mid_batch_error() -> None:
         "giskard.agents.embeddings.litellm_embedding_model.aembedding",
         side_effect=mock_aembedding_side_effect,
     ):
-        with pytest.raises(ExceptionGroup) as excinfo:
+        # The failing batch's original error propagates, not an
+        # ExceptionGroup.
+        with pytest.raises(RuntimeError, match="boom"):
             await model.embed(
                 [f"t{i}" for i in range(6)], max_batch_size=2, max_total_chars=100
             )
 
-    # The failing batch's error propagates.
-    assert any(
-        isinstance(error, RuntimeError) and str(error) == "boom"
-        for error in excinfo.value.exceptions
-    )
     # All three batches started; the siblings were cancelled, not left
     # running to completion.
     assert sorted(state["started"]) == [0, 1, 2]
