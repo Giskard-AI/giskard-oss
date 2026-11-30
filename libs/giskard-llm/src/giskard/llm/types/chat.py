@@ -39,11 +39,8 @@ class TextContent(_BaseModel):
     thought_signature: Base64Bytes | None = Field(
         default=None, repr=False
     )  # Gemini-specific
-    thought_signature_provider: str | None = Field(default=None, repr=False)
 
-    _wire_excluded: ClassVar[frozenset[str]] = frozenset(
-        {"thought_signature", "thought_signature_provider"}
-    )
+    _wire_excluded: ClassVar[frozenset[str]] = frozenset({"thought_signature"})
 
 
 class RefusalContent(_BaseModel):
@@ -72,11 +69,8 @@ class ToolCall(_BaseModel):
     thought_signature: Base64Bytes | None = Field(
         default=None, repr=False
     )  # Gemini-specific
-    thought_signature_provider: str | None = Field(default=None, repr=False)
 
-    _wire_excluded: ClassVar[frozenset[str]] = frozenset(
-        {"thought_signature", "thought_signature_provider"}
-    )
+    _wire_excluded: ClassVar[frozenset[str]] = frozenset({"thought_signature"})
 
 
 class SystemMessage(_BaseModel):

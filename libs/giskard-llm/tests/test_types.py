@@ -107,7 +107,7 @@ def test_embedding_response():
 
 
 def test_thought_signature_survives_dict_and_json_round_trip():
-    """Binary thought signatures and provider tags round-trip cleanly through dict and JSON."""
+    """Binary thought signatures round-trip cleanly through dict and JSON."""
     text_sig = b"\x80\xff\x00text-signature"
     tool_sig = b"\x00\xfe\x81tool-signature"
     msg = AssistantMessage(
@@ -115,7 +115,6 @@ def test_thought_signature_survives_dict_and_json_round_trip():
             TextContent(
                 text="Checking weather.",
                 thought_signature=text_sig,
-                thought_signature_provider="google",
             )
         ],
         tool_calls=[
@@ -125,7 +124,6 @@ def test_thought_signature_survives_dict_and_json_round_trip():
                     name="get_weather", arguments={"city": "Paris"}
                 ),
                 thought_signature=tool_sig,
-                thought_signature_provider="google",
             )
         ],
     )
@@ -140,10 +138,8 @@ def test_thought_signature_survives_dict_and_json_round_trip():
         assert isinstance(restored.content, list)
         assert isinstance(restored.content[0], TextContent)
         assert restored.content[0].thought_signature == text_sig
-        assert restored.content[0].thought_signature_provider == "google"
         assert restored.tool_calls is not None
         assert restored.tool_calls[0].thought_signature == tool_sig
-        assert restored.tool_calls[0].thought_signature_provider == "google"
 
 
 def test_thought_signature_rejects_invalid_base64():

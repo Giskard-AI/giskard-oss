@@ -76,33 +76,13 @@ def _text_content(text: str) -> "PartDict":
     return {"text": text}
 
 
-def _replayable_thought_signature(
-    signature: bytes | None,
-    sig_provider: str | None,
-    info: SerializationInfo,
-) -> bytes | None:
-    if signature is None:
-        return None
-    target_provider = (
-        info.context.get("thought_signature_provider", PROVIDER)
-        if isinstance(info.context, dict)
-        else PROVIDER
-    )
-    if sig_provider is not None and sig_provider != target_provider:
-        return None
-    return signature
-
-
 @TextContent.register_serializer(_PROVIDER)
 def serialize_text_content(
     content: TextContent, _info: SerializationInfo
 ) -> "PartDict":
     part = _text_content(content.text)
-    signature = _replayable_thought_signature(
-        content.thought_signature, content.thought_signature_provider, _info
-    )
-    if signature is not None:
-        part["thought_signature"] = signature
+    if content.thought_signature is not None:
+        part["thought_signature"] = content.thought_signature
     return part
 
 
@@ -126,15 +106,12 @@ def _assistant_content_to_parts(
 
 @ToolCall.register_serializer(_PROVIDER)
 def serialize_tool_call(tool_call: ToolCall, info: SerializationInfo) -> "PartDict":
-    signature = _replayable_thought_signature(
-        tool_call.thought_signature, tool_call.thought_signature_provider, info
-    )
     return {
         "function_call": {
             "name": tool_call.function.name,
             "args": tool_call.function.arguments,
         },
-        "thought_signature": signature or _SKIP_THOUGHT_SIGNATURE,
+        "thought_signature": tool_call.thought_signature or _SKIP_THOUGHT_SIGNATURE,
     }
 
 
@@ -332,7 +309,6 @@ class GoogleChatTranslator:
         messages: Sequence[ChatMessage],
         *,
         tools: Sequence[ToolDef] | None = None,
-        provider: str = PROVIDER,
         **params: Any,
     ) -> "GenerateContentParams":
         unknown = set(params) - KNOWN_COMPLETION_PARAMS
@@ -359,26 +335,13 @@ class GoogleChatTranslator:
 
         return cast(
             "GenerateContentParams",
-            cast(
-                object,
-                google_params.model_dump(
-                    context={
-                        "provider": _PROVIDER,
-                        "thought_signature_provider": provider,
-                    }
-                ),
-            ),
+            cast(object, google_params.model_dump(context={"provider": _PROVIDER})),
         )
 
     @staticmethod
     def part_content_to_giskard(
-        part: "Part",
-        num_messages: int,
-        part_index: int,
-        *,
-        provider: str = PROVIDER,
+        part: "Part", num_messages: int, part_index: int
     ) -> CompletionContent | ToolCall:
-        sig_provider = provider if part.thought_signature is not None else None
         # Check function_call before text: gateways/adapters may emit an empty text=""
         # alongside function_call, while standalone text="" (e.g. trailing thought_signature)
         # still falls through to TextContent.
@@ -392,28 +355,21 @@ class GoogleChatTranslator:
                     arguments=fc.args or {},
                 ),
                 thought_signature=part.thought_signature,
-                thought_signature_provider=sig_provider,
             )
         if part.text is not None:
-            return TextContent(
-                text=part.text,
-                thought_signature=part.thought_signature,
-                thought_signature_provider=sig_provider,
-            )
+            return TextContent(text=part.text, thought_signature=part.thought_signature)
         raise ValueError(f"Unsupported part content type: {part}")
 
     @staticmethod
     def parts_to_giskard(
         parts: "Sequence[Part]",
         num_messages: int,
-        *,
-        provider: str = PROVIDER,
     ) -> tuple[Sequence[CompletionContent], Sequence[ToolCall]]:
         content: list[CompletionContent] = []
         tool_calls: list[ToolCall] = []
         for part_index, part in enumerate(parts):
             converted = GoogleChatTranslator.part_content_to_giskard(
-                part, num_messages, part_index, provider=provider
+                part, num_messages, part_index
             )
             if isinstance(converted, ToolCall):
                 if part.text:
@@ -425,11 +381,7 @@ class GoogleChatTranslator:
 
     @staticmethod
     def from_google(
-        raw: "GenerateContentResponse",
-        model: str,
-        num_messages: int,
-        *,
-        provider: str = PROVIDER,
+        raw: "GenerateContentResponse", model: str, num_messages: int
     ) -> CompletionResponse:
         choices: list[Choice] = []
         if not raw.candidates:
@@ -461,7 +413,6 @@ class GoogleChatTranslator:
                 content, tool_calls = GoogleChatTranslator.parts_to_giskard(
                     candidate.content.parts,
                     num_messages,
-                    provider=provider,
                 )
                 if tool_calls:
                     finish_reason = "tool_calls"

@@ -19,7 +19,7 @@ from ._serialization import get_serializer, register_serializer
 class _BaseModel(BaseModel):
     """Shared base for all giskard-llm response models. Defaults model_dump to exclude None fields."""
 
-    # Fields kept on the model but never sent to a provider API.
+    # Fields kept on the model but never sent to a provider API; every provider dump must pass `provider` in context so these are stripped.
     _wire_excluded: ClassVar[frozenset[str]] = frozenset()
 
     def model_dump(self, **kwargs: Any) -> dict[str, Any]:
