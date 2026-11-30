@@ -235,10 +235,22 @@ class GoogleChatParams(_BaseModel):
         else:
             context = info.context
 
-        return [
-            cast("ChatMessage", cast(object, m.model_dump(context=context)))
-            for m in value
-        ]
+        serialized: list[dict[str, Any]] = []
+        prev_was_tool = False
+        for m in value:
+            dumped = m.model_dump(context=context)
+            is_tool = isinstance(m, ToolMessage)
+            if is_tool and prev_was_tool:
+                # Gemini requires all parallel function_response parts in one user Content turn.
+                serialized[-1] = {
+                    **serialized[-1],
+                    "parts": [*serialized[-1]["parts"], *dumped["parts"]],
+                }
+            else:
+                serialized.append(dumped)
+            prev_was_tool = is_tool
+
+        return serialized
 
     @model_validator(mode="before")
     @classmethod
@@ -335,8 +347,9 @@ class GoogleChatTranslator:
         *,
         ignore_unsupported_content: bool = False,
     ) -> CompletionContent | ToolCall | None:
-        if part.text is not None:
-            return TextContent(text=part.text, thought_signature=part.thought_signature)
+        # Check function_call before text: gateways/adapters may emit an empty text=""
+        # alongside function_call, while standalone text="" (e.g. trailing thought_signature)
+        # still falls through to TextContent.
         if part.function_call is not None:
             fc = part.function_call
             return ToolCall(
@@ -348,6 +361,8 @@ class GoogleChatTranslator:
                 ),
                 thought_signature=part.thought_signature,
             )
+        if part.text is not None:
+            return TextContent(text=part.text, thought_signature=part.thought_signature)
         # Parts have no type tag: report which fields are set (e.g. code_execution_result).
         handle_unsupported_content(
             PROVIDER,
@@ -374,6 +389,8 @@ class GoogleChatTranslator:
                 ignore_unsupported_content=ignore_unsupported_content,
             )
             if isinstance(converted, ToolCall):
+                if part.text:
+                    content.append(TextContent(text=part.text))
                 tool_calls.append(converted)
             elif converted is not None:
                 content.append(converted)
