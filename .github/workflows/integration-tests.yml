@@ -16,12 +16,18 @@ jobs:
   authorize:
     name: authorize
     runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read # list changed files for the Renovate dependency-only check
     steps:
       - name: Check authorization
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
           ACTOR: ${{ github.actor }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
           AUTHOR_ASSOC: ${{ github.event.pull_request.author_association }}
           EVENT_ACTION: ${{ github.event.action }}
           LABEL_NAME: ${{ github.event.label.name }}
@@ -40,6 +46,19 @@ jobs:
           if [[ "$AUTHOR_ASSOC" =~ ^(MEMBER|COLLABORATOR|OWNER)$ ]]; then
             echo "Internal contributor — authorized."
             exit 0
+          fi
+
+          # Renovate is a GitHub App, so its author_association is never MEMBER/OWNER.
+          # Trust it only for dependency-only PRs (lock/pyproject files); a PR touching
+          # workflows, the Makefile or tests still needs the label. The `ci` environment
+          # reviewer approval still gates secrets for every run.
+          if [[ "$PR_AUTHOR" == "renovate[bot]" && "$PR_AUTHOR_TYPE" == "Bot" && "$ACTOR" == "renovate[bot]" ]]; then
+            files=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[].filename')
+            if [[ -n "$files" ]] && ! grep -qvE '^(uv\.lock|pyproject\.toml|libs/[^/]+/pyproject\.toml)$' <<<"$files"; then
+              echo "Renovate dependency-only PR — authorized."
+              exit 0
+            fi
+            echo "Renovate PR touches non-dependency files — label required."
           fi
 
           # External contributors: only when a maintainer adds the 'safe for build' label
