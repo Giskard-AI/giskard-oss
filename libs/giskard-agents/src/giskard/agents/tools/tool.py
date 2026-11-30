@@ -137,6 +137,23 @@ class Tool(BaseModel):
         """
         return self.fn(*args, **kwargs)
 
+    def _serialize_result(self, res: Any) -> str:
+        """Serialize a tool result to a string.
+
+        Parameters
+        ----------
+        res : Any
+            The value to serialize.
+
+        Returns
+        -------
+        str
+            The serialized result.
+        """
+        if self._return_adapter is not None:
+            res = self._return_adapter.dump_python(res, mode="json")
+        return res if isinstance(res, str) else json.dumps(res)
+
     @logfire.instrument("tool.run")
     async def run(
         self, arguments: dict[str, Any], ctx: RunContext | None = None
@@ -156,7 +173,10 @@ class Tool(BaseModel):
         is serialized to JSON-safe Python via ``TypeAdapter.dump_python`` (this
         handles ``BaseModel``, ``datetime``, ``UUID``, ``list[BaseModel]``,
         etc.). String results are returned as-is; everything else is
-        ``json.dumps``'d.
+        ``json.dumps``'d. Validation, execution, and serialization failures
+        all route through ``self.catch`` once, so ``run()`` still returns a
+        string (or propagates when ``catch`` is ``None``). If a custom
+        ``catch`` returns something unserializable, that error propagates.
 
         Parameters
         ----------
@@ -190,20 +210,20 @@ class Tool(BaseModel):
             res = self.fn(**arguments)
             if inspect.isawaitable(res):
                 res = await res
+
+            if isinstance(res, Error):
+                logfire.error("tool.run.error", error=res, tool=self.name)
+                return str(res)
+
+            return self._serialize_result(res)
         except Exception as error:
-            if self.catch is not None:
-                res = self.catch(error)
-            else:
+            if self.catch is None:
                 raise
-
-        if isinstance(res, Error):
-            logfire.error("tool.run.error", error=res)
-            return str(res)
-
-        if self._return_adapter is not None:
-            res = self._return_adapter.dump_python(res, mode="json")
-
-        return res if isinstance(res, str) else json.dumps(res)
+            res = self.catch(error)
+            if isinstance(res, Error):
+                logfire.error("tool.run.error", error=res, tool=self.name)
+                return str(res)
+            return self._serialize_result(res)
 
 
 class ToolMethod:
