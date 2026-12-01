@@ -149,13 +149,14 @@ async def test_run_produces_suite_result_from_fake_probe(
         assert scenario.tags == probe.tags
 
 
+@pytest.mark.parametrize("score", [0.5, 0.9], ids=["at_threshold", "above"])
 async def test_run_failure_score_marks_check_failed(
-    monkeypatch: pytest.MonkeyPatch, target
+    monkeypatch: pytest.MonkeyPatch, target, score: float
 ) -> None:
     adapter_cls = _patch_resolvers(
         monkeypatch,
         probes=[_FakeProbe([_attempt("a1")])],
-        detectors=[("fake.Detector", _FakeDetector(score=0.9))],  # > 0.5 -> failure
+        detectors=[("fake.Detector", _FakeDetector(score=score))],  # >= 0.5 -> failure
     )
 
     result = await adapter_cls().run(target=target)
