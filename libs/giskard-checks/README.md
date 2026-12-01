@@ -158,7 +158,7 @@ Concepts
 - **Trace**: Immutable history of all `Interaction` objects produced while executing a scenario. Use `trace.last` in JSONPath expressions (e.g., `trace.last.outputs`).
 - **Interaction**: A recorded exchange with `inputs`, `outputs`, and optional `metadata`.
 - **Check**: Inspects the `Trace` and returns a `CheckResult`.
-- **Scenario**: Ordered sequence of interactions and checks with a shared `Trace`. Execution stops at the first failing check and later steps are skipped. Scenarios can have their own `target` SUT, which will be injected to interactions without defined outputs.
+- **Scenario**: Ordered sequence of interactions and checks with a shared `Trace`. Execution stops at the first failed or errored step and later steps are skipped; a skipped step does not stop it. Scenarios can have their own `target` SUT, which will be injected to interactions without defined outputs.
 - **Suite**: A collection of scenarios that can be executed together, optionally sharing a common `target`.
 
 **Advanced concepts** (used internally by the fluent API):
@@ -172,7 +172,7 @@ API Overview
 - `giskard.checks.Check`: base class for all checks with discriminated-union registration.
 - `giskard.checks.CheckResult`, `CheckStatus`, `Metric`: typed results with convenience helpers.
 - `giskard.checks.Trace` / `Interaction`: a trace is an immutable sequence of recorded interactions with the system.
-- `giskard.checks.Scenario` and `ScenarioResult`: ordered sequence of components with shared trace. Execution stops at first failure and later steps are skipped.
+- `giskard.checks.Scenario` and `ScenarioResult`: ordered sequence of components with shared trace. Execution stops at the first failed or errored step and later steps are skipped; a skipped step does not stop it.
 - `giskard.checks.TestCase` and `TestCaseResult`: runs checks against a trace step and aggregates results.
 
 **Interaction specs**
