@@ -10,8 +10,7 @@ import numpy as np
 import tenacity as t
 from pydantic import Field
 
-from ..generators._any_llm_models import client_kwargs
-from ..generators.any_llm_generator import _import_any_llm, _should_retry, _split_model
+from ..generators._any_llm_models import create_client, import_any_llm, should_retry
 from ..generators.middleware import RetryPolicy
 from .base import BaseEmbeddingModel, EmbeddingParams
 
@@ -42,7 +41,7 @@ class AnyLLMEmbeddingModel(BaseEmbeddingModel):
     def model_post_init(self, __context: Any) -> None:
         """Fail fast if any-llm is not installed."""
         super().model_post_init(__context)
-        _import_any_llm()
+        import_any_llm()
 
     async def _embed(
         self, texts: list[str], params: EmbeddingParams | None = None
@@ -51,24 +50,10 @@ class AnyLLMEmbeddingModel(BaseEmbeddingModel):
         if params is not None:
             params_.update(params.model_dump(exclude_unset=True))
 
-        provider, model = _split_model(self.model)
-        # unified_exceptions: raise any-llm's own exceptions, not the SDK's.
-        client = _import_any_llm().AnyLLM.create(
-            provider,
-            unified_exceptions=True,
-            **client_kwargs(self.model, self.api_base, self.api_version),
-        )
+        client, model = create_client(self.model, self.api_base, self.api_version)
         policy = self.retry_policy or RetryPolicy(max_attempts=1)
-        wait_kwargs: dict[str, float] = {"multiplier": policy.base_delay}
-        if policy.max_delay is not None:
-            wait_kwargs["max"] = policy.max_delay
-        retrier = t.AsyncRetrying(
-            stop=t.stop_after_attempt(policy.max_attempts),
-            wait=t.wait_exponential(**wait_kwargs),
-            retry=t.retry_if_exception(
-                lambda e: isinstance(e, Exception) and _should_retry(e)
-            ),
-            reraise=True,
+        retrier = policy.retrying(
+            t.retry_if_exception(lambda e: isinstance(e, Exception) and should_retry(e))
         )
         response = await retrier(
             client.aembedding, model=model, inputs=texts, **params_

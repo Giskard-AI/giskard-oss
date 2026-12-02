@@ -1,5 +1,10 @@
 import importlib
+import json
 import os
+import threading
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
 
 import pytest
 from giskard.agents.embeddings import EmbeddingModel
@@ -88,3 +93,50 @@ def embedding_model():
         model=os.getenv("TEST_EMBEDDING_MODEL", "google/gemini-embedding-001"),
         params=EmbeddingParams(dimensions=1536),
     )
+
+
+# --- fake OpenAI-compatible server shared by the any-llm contract tests ---
+
+
+class FakeServer:
+    """Scripted OpenAI-compatible server: each request pops the next reply."""
+
+    def __init__(self) -> None:
+        self.requests: list[dict[str, Any]] = []
+        self.replies: list[tuple[int, dict[str, Any]]] = []
+        fake = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:  # noqa: N802
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                fake.requests.append(body)
+                status, payload = fake.replies.pop(0)
+                data = json.dumps(payload).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, format: str, *args: Any) -> None:
+                pass
+
+        self._httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self._httpd.server_address[1]}/v1"
+        threading.Thread(target=self._httpd.serve_forever, daemon=True).start()
+
+    @staticmethod
+    def error(status: int, message: str) -> tuple[int, dict[str, Any]]:
+        return status, {"error": {"message": message, "type": "x", "code": None}}
+
+    def close(self) -> None:
+        self._httpd.shutdown()
+        self._httpd.server_close()
+
+
+@pytest.fixture
+def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeServer]:
+    monkeypatch.setenv("OPENAI_API_KEY", "fake-key")
+    srv = FakeServer()
+    yield srv
+    srv.close()

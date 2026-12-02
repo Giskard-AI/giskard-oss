@@ -6,10 +6,7 @@ OpenAI-compatible server, so no API key or network is needed. Marked
 """
 
 import json
-import threading
-from collections.abc import Iterator
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from giskard.agents.errors import ModelRefusalError, WorkflowError
@@ -25,46 +22,19 @@ from giskard.llm.types import (
 )
 from pydantic import BaseModel
 
+if TYPE_CHECKING:
+    from .conftest import FakeServer
+
 any_llm = pytest.importorskip("any_llm")
 
+from giskard.agents.generators._any_llm_models import (
+    split_model as _split_model,  # noqa: E402
+)
 from giskard.agents.generators.any_llm_generator import (  # noqa: E402
     AnyLLMGenerator,
-    _split_model,
 )
 
 pytestmark = pytest.mark.any_llm
-
-
-class FakeServer:
-    """Scripted OpenAI-compatible server: each request pops the next reply."""
-
-    def __init__(self) -> None:
-        self.requests: list[dict[str, Any]] = []
-        self.replies: list[tuple[int, dict[str, Any]]] = []
-        fake = self
-
-        class Handler(BaseHTTPRequestHandler):
-            def do_POST(self) -> None:  # noqa: N802
-                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                fake.requests.append(body)
-                status, payload = fake.replies.pop(0)
-                data = json.dumps(payload).encode()
-                self.send_response(status)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(data)))
-                self.end_headers()
-                self.wfile.write(data)
-
-            def log_message(self, format: str, *args: Any) -> None:
-                pass
-
-        self._httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.url = f"http://127.0.0.1:{self._httpd.server_address[1]}/v1"
-        threading.Thread(target=self._httpd.serve_forever, daemon=True).start()
-
-    def close(self) -> None:
-        self._httpd.shutdown()
-        self._httpd.server_close()
 
 
 def _completion(
@@ -85,26 +55,14 @@ def _completion(
     }
 
 
-def _error(status: int, message: str) -> tuple[int, dict[str, Any]]:
-    return status, {"error": {"message": message, "type": "x", "code": None}}
-
-
 @pytest.fixture
-def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeServer]:
-    monkeypatch.setenv("OPENAI_API_KEY", "fake-key")
-    srv = FakeServer()
-    yield srv
-    srv.close()
-
-
-@pytest.fixture
-def generator(server: FakeServer) -> AnyLLMGenerator:
+def generator(server: "FakeServer") -> AnyLLMGenerator:
     return AnyLLMGenerator(model="openai/fake", api_base=server.url).with_retries(
         3, base_delay=0.001
     )
 
 
-async def test_plain_completion(server: FakeServer, generator: AnyLLMGenerator):
+async def test_plain_completion(server: "FakeServer", generator: AnyLLMGenerator):
     server.replies = [_completion({"content": "hello"})]
 
     response = await generator.complete([UserMessage(content="hi")])
@@ -135,7 +93,7 @@ def test_model_alias(model: str, expected: tuple[str, str]):
 
 
 async def test_tool_call_and_replay_with_json_string_arguments(
-    server: FakeServer, generator: AnyLLMGenerator
+    server: "FakeServer", generator: AnyLLMGenerator
 ):
     @tool
     def add(a: int, b: int) -> int:
@@ -182,7 +140,7 @@ async def test_tool_call_and_replay_with_json_string_arguments(
 
 
 async def test_replay_state_is_passed_back_unchanged(
-    server: FakeServer, generator: AnyLLMGenerator
+    server: "FakeServer", generator: AnyLLMGenerator
 ):
     # The openai route only forwards the "google" namespace; others are any-llm's call.
     msg_state = {"google": {"thought_signature": "sig-abc"}}
@@ -244,9 +202,11 @@ def test_replay_state_is_excluded_from_legacy_provider_wire():
 
 @pytest.mark.parametrize("status", [500, 503, 429])
 async def test_transient_errors_are_retried(
-    server: FakeServer, generator: AnyLLMGenerator, status: int
+    server: "FakeServer", generator: AnyLLMGenerator, status: int
 ):
-    server.replies = [_error(status, "boom")] * 6 + [_completion({"content": "ok"})]
+    server.replies = [server.error(status, "boom")] * 6 + [
+        _completion({"content": "ok"})
+    ]
     # The OpenAI SDK retries internally too, so only assert the final outcome.
     response = await generator.with_retries(5).complete([UserMessage(content="hi")])
     assert response.choices[0].message.content == "ok"
@@ -260,13 +220,13 @@ async def test_transient_errors_are_retried(
     ],
 )
 async def test_client_errors_surface_unretried_and_unmapped(
-    server: FakeServer,
+    server: "FakeServer",
     generator: AnyLLMGenerator,
     status: int,
     exc_name: str,
     message: str,
 ):
-    server.replies = [_error(status, message), _completion({"content": "never"})]
+    server.replies = [server.error(status, message), _completion({"content": "never"})]
 
     with pytest.raises(getattr(any_llm, exc_name)) as info:
         await generator.complete([UserMessage(content="hi")])
@@ -282,6 +242,7 @@ def test_retry_predicate():
         ProviderError,
         RateLimitError,
     )
+    from any_llm.exceptions import GatewayTimeoutError, UpstreamProviderError
 
     should_retry = AnyLLMGenerator(model="openai/fake")._create_retry_middleware()
     assert should_retry is not None
@@ -289,6 +250,10 @@ def test_retry_predicate():
     assert r(RateLimitError())
     assert r(ProviderError(status_code=None))  # timeout / connection error
     assert r(ProviderError(status_code=502))
+    assert r(GatewayTimeoutError())
+    assert r(UpstreamProviderError())  # HTTP 502 by definition
+    assert r(UpstreamProviderError(status_code=503))
+    assert not r(UpstreamProviderError(status_code=400))
     assert not r(ProviderError(status_code=418))
     assert not r(AuthenticationError())
     assert not r(InvalidRequestError())
@@ -296,7 +261,7 @@ def test_retry_predicate():
 
 
 async def test_reasoning_level_is_forwarded_unchanged(
-    server: FakeServer, generator: AnyLLMGenerator
+    server: "FakeServer", generator: AnyLLMGenerator
 ):
     server.replies = [_completion({"content": "ok"})]
 
@@ -308,7 +273,7 @@ async def test_reasoning_level_is_forwarded_unchanged(
 
 
 async def test_reasoning_level_is_omitted_when_unset(
-    server: FakeServer, generator: AnyLLMGenerator
+    server: "FakeServer", generator: AnyLLMGenerator
 ):
     server.replies = [_completion({"content": "ok"})]
 
@@ -327,7 +292,7 @@ class Person(BaseModel):
 
 
 async def test_structured_output_with_nested_models(
-    server: FakeServer, generator: AnyLLMGenerator
+    server: "FakeServer", generator: AnyLLMGenerator
 ):
     payload = {"name": "Ada", "addresses": [{"city": "London"}]}
     server.replies = [_completion({"content": json.dumps(payload)})]
@@ -341,7 +306,7 @@ async def test_structured_output_with_nested_models(
 
 
 async def test_refusal_is_surfaced_as_refusal_not_parse_error(
-    server: FakeServer, generator: AnyLLMGenerator
+    server: "FakeServer", generator: AnyLLMGenerator
 ):
     server.replies = [
         _completion({"content": None, "refusal": "I can't help with that."})
@@ -355,7 +320,7 @@ async def test_refusal_is_surfaced_as_refusal_not_parse_error(
 
 
 async def test_reasoning_is_exposed_but_not_judged_or_replayed(
-    server: FakeServer, generator: AnyLLMGenerator
+    server: "FakeServer", generator: AnyLLMGenerator
 ):
     server.replies = [
         _completion({"content": "42", "reasoning": "secret thoughts"}),
@@ -393,7 +358,7 @@ def test_unknown_prefix_names_supported_ones():
 
 
 async def test_azure_ai_alias_routes_to_v1_without_api_version(
-    server: FakeServer, monkeypatch: pytest.MonkeyPatch
+    server: "FakeServer", monkeypatch: pytest.MonkeyPatch
 ):
     monkeypatch.setenv("AZURE_AI_API_KEY", "fake-key")
     monkeypatch.setenv("AZURE_AI_ENDPOINT", server.url.removesuffix("/v1"))
@@ -417,7 +382,7 @@ def test_azure_foundry_host_resolves_to_v1_route(host: str):
 
 
 async def test_dated_api_version_warns_and_does_not_fail(
-    server: FakeServer,
+    server: "FakeServer",
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ):
@@ -453,6 +418,19 @@ def test_azure_api_version_env_is_dropped_with_warning(
         kwargs = client_kwargs("azure_ai/x", "http://h", None)
     assert "default_query" not in kwargs and "api_version" not in kwargs
     assert "2024-10-21" in caplog.text
+
+
+def test_native_azureopenai_api_version_dropped_with_warning(
+    caplog: pytest.LogCaptureFixture,
+):
+    from giskard.agents.generators._any_llm_models import client_kwargs
+
+    with caplog.at_level("WARNING"):
+        kwargs = client_kwargs("azureopenai/x", "http://h", "2024-10-21")
+    assert "default_query" not in kwargs and "api_version" not in kwargs
+    assert "2024-10-21" in caplog.text
+    preview = client_kwargs("azureopenai/x", "http://h", "preview")
+    assert preview["default_query"] == {"api-version": "preview"}
 
 
 def test_giskard_llm_name_still_loads_existing_generator():

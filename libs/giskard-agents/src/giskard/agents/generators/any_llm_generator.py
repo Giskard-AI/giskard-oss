@@ -18,32 +18,10 @@ from giskard.llm.types import ChatMessage, CompletionResponse, ToolDefParam
 from pydantic import Field
 
 from ..tools import Tool
-from ._any_llm_models import client_kwargs
-from ._any_llm_models import split_model as _split_model  # noqa: F401  (re-exported)
+from ._any_llm_models import create_client, import_any_llm, should_retry
 from ._types import GenerationParams
 from .base import BaseGenerator
 from .middleware import CompletionMiddleware, RetryMiddleware, RetryPolicy
-
-
-def _import_any_llm() -> Any:
-    try:
-        import any_llm
-
-        return any_llm
-    except ImportError as exc:
-        raise ImportError(
-            "AnyLLMGenerator requires the optional 'any-llm' dependency. "
-            "Install it with: pip install giskard-agents[any-llm]"
-        ) from exc
-
-
-def _should_retry(err: Exception) -> bool:
-    any_llm = _import_any_llm()
-    # status_code None means a timeout or connection error (see any_llm.exceptions).
-    status = getattr(err, "status_code", None)
-    return isinstance(err, any_llm.RateLimitError) or (
-        isinstance(err, any_llm.ProviderError) and (status is None or status >= 500)
-    )
 
 
 @CompletionMiddleware.register("any_llm_retry")
@@ -52,7 +30,7 @@ class AnyLLMRetryMiddleware(RetryMiddleware):
 
     @override
     def _should_retry(self, err: Exception) -> bool:
-        return _should_retry(err)
+        return should_retry(err)
 
 
 def _to_wire(message: ChatMessage) -> dict[str, Any]:
@@ -96,7 +74,7 @@ class AnyLLMGenerator(BaseGenerator):
     def model_post_init(self, __context: Any) -> None:
         """Fail fast if any-llm is not installed."""
         super().model_post_init(__context)
-        _import_any_llm()
+        import_any_llm()
 
     @override
     def _create_retry_middleware(self) -> AnyLLMRetryMiddleware | None:
@@ -124,17 +102,10 @@ class AnyLLMGenerator(BaseGenerator):
         params: GenerationParams,
         metadata: dict[str, Any] | None = None,
     ) -> CompletionResponse:
-        any_llm = _import_any_llm()
         kwargs = params.model_dump(exclude={"tools"}, exclude_unset=True)
         if params.tools:
             kwargs["tools"] = self._serialize_tools(params.tools)
-        provider, model = _split_model(self.model)
-        # unified_exceptions: raise any-llm's own exceptions, not the SDK's.
-        client = any_llm.AnyLLM.create(
-            provider,
-            unified_exceptions=True,
-            **client_kwargs(self.model, self.api_base, self.api_version),
-        )
+        client, model = create_client(self.model, self.api_base, self.api_version)
         response = await client.acompletion(
             model=model,
             messages=[_to_wire(m) for m in messages],

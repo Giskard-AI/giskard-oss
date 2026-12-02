@@ -63,6 +63,20 @@ class RetryPolicy(BaseModel):
     base_delay: float = Field(default=1.0)
     max_delay: float | None = Field(default=None)
 
+    def retrying(
+        self, retry: Callable[[t.RetryCallState], bool] | t.retry_base
+    ) -> t.AsyncRetrying:
+        """Build the tenacity retrier shared by completions and embeddings."""
+        wait_kwargs: dict[str, float] = {"multiplier": self.base_delay}
+        if self.max_delay is not None:
+            wait_kwargs["max"] = self.max_delay
+        return t.AsyncRetrying(
+            stop=t.stop_after_attempt(self.max_attempts),
+            wait=t.wait_exponential(**wait_kwargs),
+            retry=retry,
+            reraise=True,
+        )
+
 
 @CompletionMiddleware.register("retry")
 class RetryMiddleware(CompletionMiddleware):
@@ -84,17 +98,7 @@ class RetryMiddleware(CompletionMiddleware):
         metadata: dict[str, Any] | None,
         next_fn: NextFn,
     ) -> CompletionResponse:
-        policy = self.retry_policy
-        wait_kwargs: dict[str, float] = {"multiplier": policy.base_delay}
-        if policy.max_delay is not None:
-            wait_kwargs["max"] = policy.max_delay
-
-        retrier = t.AsyncRetrying(
-            stop=t.stop_after_attempt(policy.max_attempts),
-            wait=t.wait_exponential(**wait_kwargs),
-            retry=self._tenacity_retry_condition,
-            reraise=True,
-        )
+        retrier = self.retry_policy.retrying(self._tenacity_retry_condition)
 
         return await retrier(next_fn, messages, params, metadata)
 

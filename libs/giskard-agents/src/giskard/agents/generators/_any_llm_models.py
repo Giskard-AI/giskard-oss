@@ -21,6 +21,46 @@ _AZURE_ENV = {
 }
 
 
+def import_any_llm() -> Any:
+    """Import any-llm lazily with an actionable error when the extra is missing."""
+    try:
+        import any_llm
+
+        return any_llm
+    except ImportError as exc:
+        raise ImportError(
+            "any-llm backends require the optional 'any-llm' dependency. "
+            "Install it with: pip install giskard-agents[any-llm]"
+        ) from exc
+
+
+def should_retry(err: Exception) -> bool:
+    """Retry rate limits, timeouts and 5xx; never auth or invalid-request errors."""
+    import_any_llm()
+    from any_llm import ProviderError, RateLimitError
+    from any_llm.exceptions import GatewayTimeoutError, UpstreamProviderError
+
+    if isinstance(err, RateLimitError | GatewayTimeoutError):
+        return True
+    # status_code None means a timeout or connection error (see any_llm.exceptions).
+    status = getattr(err, "status_code", None)
+    return isinstance(err, ProviderError | UpstreamProviderError) and (
+        status is None or status >= 500
+    )
+
+
+def create_client(model: str, api_base: str | None, api_version: str | None) -> Any:
+    """Build the any-llm client for ``model``; returns ``(client, bare_model_name)``."""
+    provider, name = split_model(model)
+    # unified_exceptions: raise any-llm's own exceptions, not the SDK's.
+    client = import_any_llm().AnyLLM.create(
+        provider,
+        unified_exceptions=True,
+        **client_kwargs(model, api_base, api_version),
+    )
+    return client, name
+
+
 def split_model(model: str) -> tuple[str, str]:
     """Split ``provider/model`` into any-llm ``(provider, model)``, aliasing legacy names."""
     from any_llm import AnyLLM
@@ -48,16 +88,23 @@ def client_kwargs(
     model: str, api_base: str | None, api_version: str | None
 ) -> dict[str, Any]:
     """Keyword arguments for ``AnyLLM.create`` (beyond the provider name)."""
-    env = _AZURE_ENV.get(model.partition("/")[0])
-    if env is None:
+    prefix = model.partition("/")[0]
+    env = _AZURE_ENV.get(prefix)
+    if env is None and prefix != "azureopenai":
         return {"api_base": api_base}
-    key_var, base_var, version_var = env
     kwargs: dict[str, Any] = {}
+    if env is None:  # native azureopenai: any-llm reads its own env; only map version
+        return {"api_base": api_base, **_version_kwargs(api_version)}
+    key_var, base_var, version_var = env
     if api_key := os.environ.get(key_var):
         kwargs["api_key"] = api_key
     api_base = api_base or os.environ.get(base_var)
     kwargs["api_base"] = _v1_endpoint(api_base) if api_base else None
-    version = api_version or os.environ.get(version_var)
+    return {**kwargs, **_version_kwargs(api_version or os.environ.get(version_var))}
+
+
+def _version_kwargs(version: str | None) -> dict[str, Any]:
+    kwargs: dict[str, Any] = {}
     if version == "preview":
         kwargs["default_query"] = {"api-version": "preview"}
     elif version not in (None, "", "v1"):
