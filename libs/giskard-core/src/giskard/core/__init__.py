@@ -7,6 +7,7 @@ definitions, configuration patterns, and serialization utilities.
 
 import importlib.util
 
+from . import messages
 from .discriminated import Discriminated, discriminated_base
 from .errors import Error
 from .rate_limiter import (
@@ -45,6 +46,7 @@ __version__ = get_lib_version("giskard-core")
 
 __all__ = [
     "__version__",
+    "messages",
     # Discriminated unions
     "Discriminated",
     "discriminated_base",
