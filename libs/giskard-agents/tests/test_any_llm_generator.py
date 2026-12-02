@@ -290,3 +290,94 @@ def test_retry_predicate():
     assert not r(AuthenticationError())
     assert not r(InvalidRequestError())
     assert not r(ValueError())
+
+
+# --- ENG-2249: aliases, azure options, giskard_llm name ---
+
+
+@pytest.mark.parametrize("prefix", ["google", "azure", "azure_ai", "gemini", "openai"])
+def test_alias_resolves_to_a_real_any_llm_provider(prefix: str):
+    provider, name = _split_model(f"{prefix}/m")
+    assert provider in any_llm.AnyLLM.get_supported_providers()
+    assert name == "m"
+
+
+def test_unknown_prefix_names_supported_ones():
+    with pytest.raises(ValueError) as info:
+        _split_model("nope/model")
+    message = str(info.value)
+    assert "nope" in message
+    for supported in ("google", "azure_ai", "openai", "gemini"):
+        assert supported in message
+
+
+async def test_azure_ai_alias_routes_to_v1_without_api_version(
+    server: FakeServer, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("AZURE_AI_API_KEY", "fake-key")
+    monkeypatch.setenv("AZURE_AI_ENDPOINT", server.url.removesuffix("/v1"))
+    server.replies = [_completion({"content": "ok"})]
+    generator = AnyLLMGenerator(model="azure_ai/gpt-4.1-nano")
+
+    response = await generator.complete([UserMessage(content="hi")])
+
+    assert response.choices[0].message.content == "ok"
+    assert server.requests[0]["model"] == "gpt-4.1-nano"
+
+
+@pytest.mark.parametrize(
+    "host", ["res.cognitiveservices.azure.com", "res.services.ai.azure.com"]
+)
+def test_azure_foundry_host_resolves_to_v1_route(host: str):
+    from giskard.agents.generators._any_llm_models import client_kwargs
+
+    for base in (f"https://{host}", f"https://{host}/", f"https://{host}/models"):
+        assert client_kwargs("azure_ai/x", base, None)["api_base"] == f"https://{host}"
+
+
+async def test_dated_api_version_warns_and_does_not_fail(
+    server: FakeServer,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    monkeypatch.setenv("AZURE_API_KEY", "fake-key")
+    server.replies = [_completion({"content": "ok"})]
+    generator = AnyLLMGenerator(
+        model="azure/dep", api_base=server.url, api_version="2024-10-21"
+    )
+
+    with caplog.at_level("WARNING"):
+        response = await generator.complete([UserMessage(content="hi")])
+
+    assert response.choices[0].message.content == "ok"
+    assert "2024-10-21" in caplog.text
+
+
+def test_api_version_options():
+    from giskard.agents.generators._any_llm_models import client_kwargs
+
+    assert "default_query" not in client_kwargs("azure/x", "http://h", "v1")
+    assert client_kwargs("azure/x", "http://h", "preview")["default_query"] == {
+        "api-version": "preview"
+    }
+
+
+def test_azure_api_version_env_is_dropped_with_warning(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    from giskard.agents.generators._any_llm_models import client_kwargs
+
+    monkeypatch.setenv("AZURE_AI_API_VERSION", "2024-10-21")
+    with caplog.at_level("WARNING"):
+        kwargs = client_kwargs("azure_ai/x", "http://h", None)
+    assert "default_query" not in kwargs and "api_version" not in kwargs
+    assert "2024-10-21" in caplog.text
+
+
+def test_giskard_llm_name_still_loads_existing_generator():
+    from giskard.agents.generators import GiskardLLMGenerator
+
+    generator = BaseGenerator.model_validate(
+        {"kind": "giskard_llm", "model": "azure_ai/gpt-4.1-nano"}
+    )
+    assert isinstance(generator, GiskardLLMGenerator)
