@@ -6,7 +6,7 @@ are deprecated. Nothing is removed yet.
 
 ## What is deprecated
 
-- the `giskard-llm` package (importing `giskard.llm` emits a `DeprecationWarning`);
+- the `giskard-llm` package (using its top-level API emits a `DeprecationWarning`);
 - `giskard.agents.generators.GiskardLLMGenerator`, also exposed as `giskard.agents.Generator`
   (instantiating it emits a `DeprecationWarning`).
 

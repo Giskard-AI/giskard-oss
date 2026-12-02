@@ -1,5 +1,5 @@
 import numpy as np
-from giskard.llm import aembedding
+from giskard.llm.routing import aembedding
 from pydantic import Field
 
 from .base import BaseEmbeddingModel, EmbeddingParams

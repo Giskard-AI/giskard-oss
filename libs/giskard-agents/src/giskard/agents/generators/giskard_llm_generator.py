@@ -2,8 +2,9 @@ import warnings
 from collections.abc import Sequence
 from typing import Any, override
 
-from giskard.llm import CompletionResponse, acompletion, should_retry
-from giskard.llm.types import ChatMessage, ToolDefParam
+from giskard.llm.retry import should_retry
+from giskard.llm.routing import acompletion
+from giskard.llm.types import ChatMessage, CompletionResponse, ToolDefParam
 from pydantic import Field
 
 from ..tools import Tool

@@ -1,21 +1,29 @@
-"""Importing giskard-llm warns once, naming the replacement and the removal release."""
+"""Using giskard-llm's top-level API warns once, naming the replacement and removal."""
 
 import subprocess
 import sys
 
-CODE = "import giskard.llm, giskard.llm.chat, giskard.llm.types"
 
-
-def test_import_emits_one_deprecation_warning():
-    # Fresh interpreter: the import warning fires at first import only, even with
-    # the "always" filter and several submodule imports.
-    proc = subprocess.run(
-        [sys.executable, "-W", "always::DeprecationWarning", "-c", CODE],
+def _run(code: str) -> str:
+    return subprocess.run(
+        [sys.executable, "-W", "always::DeprecationWarning", "-c", code],
         capture_output=True,
         text=True,
         check=True,
+    ).stderr
+
+
+def test_submodule_imports_are_silent():
+    # giskard-agents/-checks/-scan rely on this: they import types from submodules.
+    assert "DeprecationWarning" not in _run(
+        "import giskard.llm, giskard.llm.chat, giskard.llm.types, giskard.llm.routing"
     )
-    assert proc.stderr.count("DeprecationWarning") == 1
+
+
+def test_top_level_api_emits_one_deprecation_warning():
+    # Fresh interpreter, "always" filter: still exactly one warning across accesses.
+    stderr = _run("from giskard.llm import acompletion, LLMClient; import giskard.llm")
+    assert stderr.count("DeprecationWarning") == 1
     for needle in (
         "giskard-llm is deprecated",
         "giskard-agents[any-llm]",
@@ -23,4 +31,4 @@ def test_import_emits_one_deprecation_warning():
         "the next major release",
         "docs/support-policy.md",
     ):
-        assert needle in proc.stderr
+        assert needle in stderr

@@ -23,12 +23,12 @@ changes and are not re-released. Nothing is removed in these releases.
 
 ### Deprecated
 
-- `giskard-llm` (1.1.0): importing `giskard.llm` emits a `DeprecationWarning`.
-  The package behaves as before otherwise (warn-only).
+- `giskard-llm` (1.1.0): using its top-level API (`from giskard.llm import acompletion`, ...) emits a
+  `DeprecationWarning`, once per process; its submodules (`giskard.llm.types`, ...)
+  stay silent because giskard-agents, -checks and -scan still use them. The package behaves as before otherwise (warn-only).
 - `giskard-agents` (1.1.0): instantiating `GiskardLLMGenerator` (generator kind
   `giskard_llm`, also exposed as `giskard.agents.Generator`) emits a
-  `DeprecationWarning`, once per process. Importing `giskard.agents` also
-  triggers the `giskard-llm` import warning while it depends on it.
+  `DeprecationWarning`, once per process. Importing `giskard.agents` is silent.
 - Both warnings name the replacement (the any-llm generator,
   `giskard-agents[any-llm]`) and the planned removal in the next major
   release of `giskard-agents`, `giskard-checks` and `giskard-scan`. Until

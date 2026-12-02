@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from giskard.agents.embeddings.base import BaseEmbeddingModel, EmbeddingParams
 from giskard.agents.embeddings.litellm_embedding_model import LitellmEmbeddingModel
-from giskard.llm import EmbeddingData, EmbeddingResponse
+from giskard.llm.types import EmbeddingData, EmbeddingResponse
 
 
 def _make_embedding_response(embeddings: list[list[float]]) -> EmbeddingResponse:
