@@ -10,6 +10,7 @@ import numpy as np
 import tenacity as t
 from pydantic import Field
 
+from ..generators._any_llm_models import client_kwargs
 from ..generators.any_llm_generator import _import_any_llm, _should_retry, _split_model
 from ..generators.middleware import RetryPolicy
 from .base import BaseEmbeddingModel, EmbeddingParams
@@ -31,6 +32,11 @@ class AnyLLMEmbeddingModel(BaseEmbeddingModel):
     api_base: str | None = Field(
         default=None, description="Override the provider base URL."
     )
+    api_version: str | None = Field(
+        default=None,
+        description="Azure only: dated versions are ignored with a warning; "
+        "'preview' selects the preview query value.",
+    )
     retry_policy: RetryPolicy | None = Field(default_factory=RetryPolicy)
 
     def model_post_init(self, __context: Any) -> None:
@@ -48,7 +54,9 @@ class AnyLLMEmbeddingModel(BaseEmbeddingModel):
         provider, model = _split_model(self.model)
         # unified_exceptions: raise any-llm's own exceptions, not the SDK's.
         client = _import_any_llm().AnyLLM.create(
-            provider, api_base=self.api_base, unified_exceptions=True
+            provider,
+            unified_exceptions=True,
+            **client_kwargs(self.model, self.api_base, self.api_version),
         )
         policy = self.retry_policy or RetryPolicy(max_attempts=1)
         wait_kwargs: dict[str, float] = {"multiplier": policy.base_delay}
