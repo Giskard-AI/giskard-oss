@@ -48,6 +48,10 @@ markers = [
     "anthropic: marks tests requiring the anthropic provider SDK",
     "litellm: marks tests requiring the optional litellm SDK",
     "any_llm: marks tests requiring the optional any-llm SDK",
+    "azure_ai: live any-llm tests against Azure AI Foundry",
+    "deepseek: live any-llm tests for DeepSeek on Azure AI Foundry",
+    "gemini_live: live any-llm tests against Gemini",
+    "anthropic_live: live any-llm tests against Anthropic",
     "giskard_llm: marks tests requiring the giskard-llm routing layer",
 ]
 
