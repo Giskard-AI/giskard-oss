@@ -1,7 +1,9 @@
 """Model-string aliasing and Azure client options for any-llm (reusable, no giskard deps)."""
 
+import asyncio
 import logging
 import os
+import weakref
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -56,9 +58,36 @@ def create_client(model: str, api_base: str | None, api_version: str | None) -> 
     client = import_any_llm().AnyLLM.create(
         provider,
         unified_exceptions=True,
+        max_retries=0,  # RetryPolicy is the only retry layer; SDK retries would multiply it
         **client_kwargs(model, api_base, api_version),
     )
     return client, name
+
+
+class LoopClients:
+    """Caches one any-llm client per running event loop.
+
+    A client's connection pool is bound to the loop it first ran on, so a
+    generator used from several loops (tests, worker-thread bridges) must not
+    share one. Entries die with their loop.
+    """
+
+    def __init__(self) -> None:
+        self._by_loop: weakref.WeakKeyDictionary[
+            asyncio.AbstractEventLoop, tuple[tuple[Any, ...], Any]
+        ] = weakref.WeakKeyDictionary()
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> "LoopClients":
+        return LoopClients()  # loops and live clients cannot be copied
+
+    def get(self, model: str, api_base: str | None, api_version: str | None) -> Any:
+        """Return ``(client, bare_model_name)``, rebuilt if the settings changed."""
+        key = (model, api_base, api_version)
+        loop = asyncio.get_running_loop()
+        cached = self._by_loop.get(loop)
+        if cached is None or cached[0] != key:
+            cached = self._by_loop[loop] = (key, create_client(*key))
+        return cached[1]
 
 
 def split_model(model: str) -> tuple[str, str]:

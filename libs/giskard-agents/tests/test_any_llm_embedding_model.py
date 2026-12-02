@@ -80,10 +80,29 @@ async def test_dimensions_rejection_message_unchanged(
 async def test_transient_errors_retried(
     server: "FakeServer", model: AnyLLMEmbeddingModel, status: int
 ):
-    # The OpenAI SDK retries internally too, so only assert the final outcome.
-    server.replies = [server.error(status, "boom")] * 6 + [_embeddings(1, 2)]
+    server.replies = [server.error(status, "boom")] * 4 + [_embeddings(1, 2)]
 
     assert len(await model.embed(["a"])) == 1
+    assert len(server.requests) == 5
+
+
+async def test_client_is_reused_across_calls(
+    server: "FakeServer", model: AnyLLMEmbeddingModel, monkeypatch: pytest.MonkeyPatch
+):
+    created: list[Any] = []
+    real_create = any_llm.AnyLLM.create
+
+    def create(*args: Any, **kwargs: Any) -> Any:
+        created.append(args)
+        return real_create(*args, **kwargs)
+
+    monkeypatch.setattr(any_llm.AnyLLM, "create", staticmethod(create))
+    server.replies = [_embeddings(1, 2), _embeddings(1, 2)]
+
+    await model.embed(["a"])
+    await model.embed(["b"])
+
+    assert len(created) == 1
 
 
 async def test_auth_error_not_retried(

@@ -5,6 +5,7 @@ OpenAI-compatible server, so no API key or network is needed. Marked
 ``any_llm`` so it is skipped when the optional ``any-llm`` extra is missing.
 """
 
+import asyncio
 import json
 from typing import TYPE_CHECKING, Any
 
@@ -204,12 +205,57 @@ def test_replay_state_is_excluded_from_legacy_provider_wire():
 async def test_transient_errors_are_retried(
     server: "FakeServer", generator: AnyLLMGenerator, status: int
 ):
-    server.replies = [server.error(status, "boom")] * 6 + [
+    server.replies = [server.error(status, "boom")] * 4 + [
         _completion({"content": "ok"})
     ]
-    # The OpenAI SDK retries internally too, so only assert the final outcome.
     response = await generator.with_retries(5).complete([UserMessage(content="hi")])
     assert response.choices[0].message.content == "ok"
+
+
+async def test_retry_policy_is_the_only_retry_layer(
+    server: "FakeServer", generator: AnyLLMGenerator
+):
+    server.replies = [server.error(500, "boom")] * 9
+
+    with pytest.raises(any_llm.ProviderError):
+        await generator.with_retries(2, base_delay=0.001).complete(
+            [UserMessage(content="hi")]
+        )
+
+    assert len(server.requests) == 2  # not 2 x the SDK's own retries
+
+
+async def test_client_is_reused_across_calls(
+    server: "FakeServer", generator: AnyLLMGenerator, monkeypatch: pytest.MonkeyPatch
+):
+    created: list[Any] = []
+    real_create = any_llm.AnyLLM.create
+
+    def create(*args: Any, **kwargs: Any) -> Any:
+        created.append(args)
+        return real_create(*args, **kwargs)
+
+    monkeypatch.setattr(any_llm.AnyLLM, "create", staticmethod(create))
+    server.replies = [_completion({"content": "a"}), _completion({"content": "b"})]
+
+    await generator.complete([UserMessage(content="1")])
+    await generator.complete([UserMessage(content="2")])
+
+    assert len(created) == 1
+
+
+def test_client_is_not_shared_across_event_loops(
+    server: "FakeServer", generator: AnyLLMGenerator
+):
+    # A pool bound to a closed loop fails with "Event loop is closed".
+    server.replies = [_completion({"content": "a"}), _completion({"content": "b"})]
+
+    for _ in range(2):
+        response = asyncio.run(generator.complete([UserMessage(content="hi")]))
+        assert response.choices[0].message.content in {"a", "b"}
+
+    assert len(server.requests) == 2
+    assert generator.model_copy(deep=True).model == generator.model
 
 
 @pytest.mark.parametrize(

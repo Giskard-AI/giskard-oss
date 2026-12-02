@@ -15,10 +15,10 @@ from collections.abc import Sequence
 from typing import Any, override
 
 from giskard.llm.types import ChatMessage, CompletionResponse, ToolDefParam
-from pydantic import Field
+from pydantic import Field, PrivateAttr
 
 from ..tools import Tool
-from ._any_llm_models import create_client, import_any_llm, should_retry
+from ._any_llm_models import LoopClients, import_any_llm, should_retry
 from ._types import GenerationParams
 from .base import BaseGenerator
 from .middleware import CompletionMiddleware, RetryMiddleware, RetryPolicy
@@ -70,6 +70,7 @@ class AnyLLMGenerator(BaseGenerator):
         "'preview' selects the preview query value; 'v1' is accepted.",
     )
     retry_policy: RetryPolicy | None = Field(default_factory=RetryPolicy)
+    _clients: LoopClients = PrivateAttr(default_factory=LoopClients)
 
     def model_post_init(self, __context: Any) -> None:
         """Fail fast if any-llm is not installed."""
@@ -105,7 +106,7 @@ class AnyLLMGenerator(BaseGenerator):
         kwargs = params.model_dump(exclude={"tools"}, exclude_unset=True)
         if params.tools:
             kwargs["tools"] = self._serialize_tools(params.tools)
-        client, model = create_client(self.model, self.api_base, self.api_version)
+        client, model = self._clients.get(self.model, self.api_base, self.api_version)
         response = await client.acompletion(
             model=model,
             messages=[_to_wire(m) for m in messages],

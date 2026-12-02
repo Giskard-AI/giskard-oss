@@ -8,9 +8,9 @@ from typing import Any
 
 import numpy as np
 import tenacity as t
-from pydantic import Field
+from pydantic import Field, PrivateAttr
 
-from ..generators._any_llm_models import create_client, import_any_llm, should_retry
+from ..generators._any_llm_models import LoopClients, import_any_llm, should_retry
 from ..generators.middleware import RetryPolicy
 from .base import BaseEmbeddingModel, EmbeddingParams
 
@@ -37,6 +37,7 @@ class AnyLLMEmbeddingModel(BaseEmbeddingModel):
         "'preview' selects the preview query value.",
     )
     retry_policy: RetryPolicy | None = Field(default_factory=RetryPolicy)
+    _clients: LoopClients = PrivateAttr(default_factory=LoopClients)
 
     def model_post_init(self, __context: Any) -> None:
         """Fail fast if any-llm is not installed."""
@@ -50,7 +51,7 @@ class AnyLLMEmbeddingModel(BaseEmbeddingModel):
         if params is not None:
             params_.update(params.model_dump(exclude_unset=True))
 
-        client, model = create_client(self.model, self.api_base, self.api_version)
+        client, model = self._clients.get(self.model, self.api_base, self.api_version)
         policy = self.retry_policy or RetryPolicy(max_attempts=1)
         retrier = policy.retrying(
             t.retry_if_exception(lambda e: isinstance(e, Exception) and should_retry(e))
