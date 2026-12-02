@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from typing import ClassVar, Literal, Protocol
+from typing import Any, ClassVar, Literal, Protocol
 
 from pydantic import Field
 
@@ -67,6 +67,10 @@ class ToolCall(_BaseModel):
     thought_signature: bytes | None = Field(
         default=None, exclude=True, repr=False
     )  # Gemini-specific
+    # Opaque provider replay state (e.g. any-llm's Gemini thought_signature).
+    extra_content: dict[str, Any] | None = Field(default=None, repr=False)
+
+    _wire_excluded: ClassVar[frozenset[str]] = frozenset({"extra_content"})
 
 
 class SystemMessage(_BaseModel):
@@ -117,8 +121,10 @@ class AssistantMessage(_BaseModel):
     # and judges evaluate, and must only contain the visible answer. It is also never
     # sent back to a provider.
     reasoning: str | None = None
+    # Opaque provider replay state (e.g. any-llm's Anthropic thinking signature).
+    extra_content: dict[str, Any] | None = Field(default=None, repr=False)
 
-    _wire_excluded: ClassVar[frozenset[str]] = frozenset({"reasoning"})
+    _wire_excluded: ClassVar[frozenset[str]] = frozenset({"reasoning", "extra_content"})
 
     @property
     def is_refusal(self) -> bool:
