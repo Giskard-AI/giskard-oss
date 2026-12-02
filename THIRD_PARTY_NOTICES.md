@@ -19,6 +19,7 @@ Find a list of packages below
 |✔|aiosignal|
 |✔|annotated-types|
 |✔|anthropic|
+|✔|any-llm-sdk|
 |✔|anyio|
 |✔|attrs|
 |✔|backoff|
@@ -72,6 +73,7 @@ Find a list of packages below
 |✔|nltk|
 |✔|numpy|
 |✔|openai|
+|✔|openresponses-types|
 |✔|opentelemetry-api|
 |✔|packaging|
 |✔|posthog|
@@ -142,6 +144,13 @@ Find a list of packages below
 - HomePage:
 - Author: Anthropic
 - License: Apache Software License
+- Compatible: True
+
+### any-llm-sdk
+
+- HomePage:
+- Author:
+- License: Apache-2.0
 - Compatible: True
 
 ### anyio
@@ -513,6 +522,13 @@ Find a list of packages below
 - HomePage:
 - Author: OpenAI
 - License: Apache Software License
+- Compatible: True
+
+### openresponses-types
+
+- HomePage:
+- Author: mozilla.ai
+- License: Apache-2.0
 - Compatible: True
 
 ### opentelemetry-api

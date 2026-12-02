@@ -1,0 +1,292 @@
+"""Unit contract suite for ``AnyLLMGenerator``.
+
+Everything goes through ``generator.complete`` against a fake local
+OpenAI-compatible server, so no API key or network is needed. Marked
+``any_llm`` so it is skipped when the optional ``any-llm`` extra is missing.
+"""
+
+import json
+import threading
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+
+import pytest
+from giskard.agents.generators import BaseGenerator, GenerationParams
+from giskard.agents.tools import tool
+from giskard.llm.types import (
+    AssistantMessage,
+    ToolCall,
+    ToolCallFunction,
+    ToolMessage,
+    UserMessage,
+)
+
+any_llm = pytest.importorskip("any_llm")
+
+from giskard.agents.generators.any_llm_generator import (  # noqa: E402
+    AnyLLMGenerator,
+    _split_model,
+)
+
+pytestmark = pytest.mark.any_llm
+
+
+class FakeServer:
+    """Scripted OpenAI-compatible server: each request pops the next reply."""
+
+    def __init__(self) -> None:
+        self.requests: list[dict[str, Any]] = []
+        self.replies: list[tuple[int, dict[str, Any]]] = []
+        fake = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:  # noqa: N802
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                fake.requests.append(body)
+                status, payload = fake.replies.pop(0)
+                data = json.dumps(payload).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, format: str, *args: Any) -> None:
+                pass
+
+        self._httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self._httpd.server_address[1]}/v1"
+        threading.Thread(target=self._httpd.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        self._httpd.shutdown()
+        self._httpd.server_close()
+
+
+def _completion(
+    message: dict[str, Any], finish: str = "stop"
+) -> tuple[int, dict[str, Any]]:
+    return 200, {
+        "id": "chatcmpl-1",
+        "object": "chat.completion",
+        "created": 0,
+        "model": "fake",
+        "choices": [
+            {
+                "index": 0,
+                "finish_reason": finish,
+                "message": {"role": "assistant", **message},
+            }
+        ],
+    }
+
+
+def _error(status: int, message: str) -> tuple[int, dict[str, Any]]:
+    return status, {"error": {"message": message, "type": "x", "code": None}}
+
+
+@pytest.fixture
+def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeServer]:
+    monkeypatch.setenv("OPENAI_API_KEY", "fake-key")
+    srv = FakeServer()
+    yield srv
+    srv.close()
+
+
+@pytest.fixture
+def generator(server: FakeServer) -> AnyLLMGenerator:
+    return AnyLLMGenerator(model="openai/fake", api_base=server.url).with_retries(
+        3, base_delay=0.001
+    )
+
+
+async def test_plain_completion(server: FakeServer, generator: AnyLLMGenerator):
+    server.replies = [_completion({"content": "hello"})]
+
+    response = await generator.complete([UserMessage(content="hi")])
+
+    assert response.choices[0].message.content == "hello"
+    assert server.requests[0]["model"] == "fake"
+    assert server.requests[0]["messages"] == [{"role": "user", "content": "hi"}]
+
+
+async def test_registry_name():
+    generator = BaseGenerator.model_validate(
+        {"kind": "any_llm", "model": "openai/fake"}
+    )
+    assert isinstance(generator, AnyLLMGenerator)
+
+
+@pytest.mark.parametrize(
+    "model, expected",
+    [
+        ("google/gemini-3.5-flash", ("gemini", "gemini-3.5-flash")),
+        ("azure/my-deployment", ("azureopenai", "my-deployment")),
+        ("azure_ai/gpt-4.1-nano", ("azureopenai", "gpt-4.1-nano")),
+        ("anthropic/claude-haiku-4-5", ("anthropic", "claude-haiku-4-5")),
+    ],
+)
+def test_model_alias(model: str, expected: tuple[str, str]):
+    assert _split_model(model) == expected
+
+
+async def test_tool_call_and_replay_with_json_string_arguments(
+    server: FakeServer, generator: AnyLLMGenerator
+):
+    @tool
+    def add(a: int, b: int) -> int:
+        """Add two numbers."""
+        return a + b
+
+    server.replies = [
+        _completion(
+            {
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": "call_1",
+                        "type": "function",
+                        "function": {"name": "add", "arguments": '{"a": 1, "b": 2}'},
+                    }
+                ],
+            },
+            finish="tool_calls",
+        ),
+        _completion({"content": "3"}),
+    ]
+    first = await generator.complete(
+        [UserMessage(content="1+2?")], GenerationParams(tools=[add])
+    )
+    assistant = first.choices[0].message
+    assert assistant.tool_calls
+    assert assistant.tool_calls[0].function.arguments == {"a": 1, "b": 2}
+    sent_tools = server.requests[0]["tools"]
+    assert sent_tools[0]["function"]["name"] == "add"
+
+    second = await generator.complete(
+        [
+            UserMessage(content="1+2?"),
+            assistant,
+            ToolMessage(content="3", tool_call_id="call_1"),
+        ]
+    )
+
+    assert second.choices[0].message.content == "3"
+    replayed = server.requests[1]["messages"]
+    assert replayed[1]["tool_calls"][0]["function"]["arguments"] == '{"a": 1, "b": 2}'
+    assert replayed[2] == {"role": "tool", "content": "3", "tool_call_id": "call_1"}
+
+
+async def test_replay_state_is_passed_back_unchanged(
+    server: FakeServer, generator: AnyLLMGenerator
+):
+    # The openai route only forwards the "google" namespace; others are any-llm's call.
+    msg_state = {"google": {"thought_signature": "sig-abc"}}
+    call_state = {"google": {"thought_signature": "ts-xyz"}}
+    server.replies = [
+        _completion(
+            {
+                "content": None,
+                "extra_content": msg_state,
+                "tool_calls": [
+                    {
+                        "id": "call_1",
+                        "type": "function",
+                        "extra_content": call_state,
+                        "function": {"name": "f", "arguments": "{}"},
+                    }
+                ],
+            },
+            finish="tool_calls",
+        ),
+        _completion({"content": "done"}),
+    ]
+    first = await generator.complete([UserMessage(content="go")])
+    assistant = first.choices[0].message
+    assert assistant.extra_content == msg_state
+    assert assistant.tool_calls and assistant.tool_calls[0].extra_content == call_state
+
+    await generator.complete(
+        [
+            UserMessage(content="go"),
+            assistant,
+            ToolMessage(content="ok", tool_call_id="call_1"),
+        ]
+    )
+
+    sent = server.requests[1]["messages"][1]
+    assert sent["extra_content"] == msg_state
+    assert sent["tool_calls"][0]["extra_content"] == call_state
+
+
+def test_replay_state_is_excluded_from_legacy_provider_wire():
+    message = AssistantMessage(
+        content="x",
+        extra_content={"a": 1},
+        tool_calls=[
+            ToolCall(
+                id="1",
+                function=ToolCallFunction(name="f", arguments={}),
+                extra_content={"b": 2},
+            )
+        ],
+    )
+
+    wire = message.model_dump(context={"provider": "openai/chat"})
+
+    assert "extra_content" not in wire
+    assert "extra_content" not in wire["tool_calls"][0]
+
+
+@pytest.mark.parametrize("status", [500, 503, 429])
+async def test_transient_errors_are_retried(
+    server: FakeServer, generator: AnyLLMGenerator, status: int
+):
+    server.replies = [_error(status, "boom")] * 6 + [_completion({"content": "ok"})]
+    # The OpenAI SDK retries internally too, so only assert the final outcome.
+    response = await generator.with_retries(5).complete([UserMessage(content="hi")])
+    assert response.choices[0].message.content == "ok"
+
+
+@pytest.mark.parametrize(
+    "status, exc_name, message",
+    [
+        (401, "AuthenticationError", "bad key"),
+        (400, "InvalidRequestError", "bad request body"),
+    ],
+)
+async def test_client_errors_surface_unretried_and_unmapped(
+    server: FakeServer,
+    generator: AnyLLMGenerator,
+    status: int,
+    exc_name: str,
+    message: str,
+):
+    server.replies = [_error(status, message), _completion({"content": "never"})]
+
+    with pytest.raises(getattr(any_llm, exc_name)) as info:
+        await generator.complete([UserMessage(content="hi")])
+
+    assert message in str(info.value)
+    assert len(server.requests) == 1
+
+
+def test_retry_predicate():
+    from any_llm import (
+        AuthenticationError,
+        InvalidRequestError,
+        ProviderError,
+        RateLimitError,
+    )
+
+    should_retry = AnyLLMGenerator(model="openai/fake")._create_retry_middleware()
+    assert should_retry is not None
+    r = should_retry._should_retry
+    assert r(RateLimitError())
+    assert r(ProviderError(status_code=None))  # timeout / connection error
+    assert r(ProviderError(status_code=502))
+    assert not r(ProviderError(status_code=418))
+    assert not r(AuthenticationError())
+    assert not r(InvalidRequestError())
+    assert not r(ValueError())
