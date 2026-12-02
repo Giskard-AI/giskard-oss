@@ -12,8 +12,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 import pytest
+from giskard.agents.errors import ModelRefusalError, WorkflowError
 from giskard.agents.generators import BaseGenerator, GenerationParams
 from giskard.agents.tools import tool
+from giskard.core.messages import judged_text, message_transcript
 from giskard.llm.types import (
     AssistantMessage,
     ToolCall,
@@ -21,6 +23,7 @@ from giskard.llm.types import (
     ToolMessage,
     UserMessage,
 )
+from pydantic import BaseModel
 
 any_llm = pytest.importorskip("any_llm")
 
@@ -290,3 +293,81 @@ def test_retry_predicate():
     assert not r(AuthenticationError())
     assert not r(InvalidRequestError())
     assert not r(ValueError())
+
+
+async def test_reasoning_level_is_forwarded_unchanged(
+    server: FakeServer, generator: AnyLLMGenerator
+):
+    server.replies = [_completion({"content": "ok"})]
+
+    await generator.complete(
+        [UserMessage(content="hi")], GenerationParams(reasoning_effort="low")
+    )
+
+    assert server.requests[0]["reasoning_effort"] == "low"
+
+
+async def test_reasoning_level_is_omitted_when_unset(
+    server: FakeServer, generator: AnyLLMGenerator
+):
+    server.replies = [_completion({"content": "ok"})]
+
+    await generator.complete([UserMessage(content="hi")])
+
+    assert "reasoning_effort" not in server.requests[0]
+
+
+class Address(BaseModel):
+    city: str
+
+
+class Person(BaseModel):
+    name: str
+    addresses: list[Address]
+
+
+async def test_structured_output_with_nested_models(
+    server: FakeServer, generator: AnyLLMGenerator
+):
+    payload = {"name": "Ada", "addresses": [{"city": "London"}]}
+    server.replies = [_completion({"content": json.dumps(payload)})]
+
+    chat = await generator.chat("extract").with_output(Person).run()
+
+    assert chat.output == Person(name="Ada", addresses=[Address(city="London")])
+    fmt = server.requests[0]["response_format"]
+    assert fmt["type"] == "json_schema"
+    assert "Address" in json.dumps(fmt["json_schema"]["schema"])
+
+
+async def test_refusal_is_surfaced_as_refusal_not_parse_error(
+    server: FakeServer, generator: AnyLLMGenerator
+):
+    server.replies = [
+        _completion({"content": None, "refusal": "I can't help with that."})
+    ]
+
+    with pytest.raises(WorkflowError) as exc:
+        await generator.chat("extract").with_output(Person).run()
+
+    assert isinstance(exc.value.exception, ModelRefusalError)
+    assert exc.value.exception.refusal == "I can't help with that."
+
+
+async def test_reasoning_is_exposed_but_not_judged_or_replayed(
+    server: FakeServer, generator: AnyLLMGenerator
+):
+    server.replies = [
+        _completion({"content": "42", "reasoning": "secret thoughts"}),
+        _completion({"content": "ok"}),
+    ]
+
+    response = await generator.complete([UserMessage(content="q")])
+    message = response.choices[0].message
+
+    assert message.reasoning == "secret thoughts"
+    assert judged_text(message) == "42"
+    assert "secret thoughts" not in message_transcript(message)
+
+    await generator.complete([UserMessage(content="q"), message])
+    assert "secret thoughts" not in json.dumps(server.requests[1]["messages"])
