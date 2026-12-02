@@ -13,8 +13,13 @@ Giskard Agents is a lightweight library that orchestrates LLM completions and ag
 Install the package:
 
 ```bash
-uv add giskard-agents
+uv add "giskard-agents[any-llm]"
 ```
+
+The any-llm generator (`AnyLLMGenerator`, generator kind `any_llm`) is the supported way to call
+models. `giskard_llm` / `GiskardLLMGenerator` is deprecated: see the
+[support policy](../../docs/support-policy.md). The LiteLLM generator remains available as an
+optional extra (`giskard-agents[litellm]`).
 
 For development, install with dev dependencies:
 
@@ -56,9 +61,9 @@ configuration needs to survive serialization.
 ### Running a chat
 
 ```python
-from giskard import agents
+from giskard.agents.generators import AnyLLMGenerator
 
-generator = agents.Generator(model="openai/gpt-4o-mini")
+generator = AnyLLMGenerator(model="openai/gpt-4o-mini")
 
 # generator.chat automatically creates a workflow that can be run.
 chat = await generator.chat("Hello, how are you?").run()
@@ -92,12 +97,12 @@ Generators have built-in support for retries and rate limiting via dedicated fie
 
 ### Retries
 
-By default, `GiskardLLMGenerator` retries failed requests with exponential backoff. You can customize the retry policy:
+By default, generators retry failed requests with exponential backoff. You can customize the retry policy:
 
 ```python
 from giskard.agents.generators.middleware import RetryPolicy
 
-generator = agents.Generator(
+generator = AnyLLMGenerator(
     model="openai/gpt-4o-mini",
     retry_policy=RetryPolicy(max_attempts=5, base_delay=2.0, max_delay=30.0),
 )
@@ -106,7 +111,7 @@ generator = agents.Generator(
 Or use the convenience method:
 
 ```python
-generator = agents.Generator(model="openai/gpt-4o-mini").with_retries(
+generator = AnyLLMGenerator(model="openai/gpt-4o-mini").with_retries(
     5, base_delay=2.0, max_delay=30.0
 )
 ```
@@ -116,7 +121,7 @@ generator = agents.Generator(model="openai/gpt-4o-mini").with_retries(
 ```python
 from giskard.core import MinIntervalRateLimiter
 
-generator = agents.Generator(
+generator = AnyLLMGenerator(
     model="openai/gpt-4o-mini",
     rate_limiter=MinIntervalRateLimiter.from_rpm(60, max_concurrent=5),
 )
@@ -158,7 +163,7 @@ class LoggingMiddleware(CompletionMiddleware):
         return response
 
 
-generator = agents.Generator(
+generator = AnyLLMGenerator(
     model="openai/gpt-4o-mini",
     middlewares=[LoggingMiddleware()],
 )

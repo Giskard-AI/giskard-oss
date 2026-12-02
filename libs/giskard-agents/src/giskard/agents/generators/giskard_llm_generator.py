@@ -1,3 +1,4 @@
+import warnings
 from collections.abc import Sequence
 from typing import Any, override
 
@@ -9,6 +10,24 @@ from ..tools import Tool
 from ._types import GenerationParams
 from .base import BaseGenerator
 from .middleware import CompletionMiddleware, RetryMiddleware, RetryPolicy
+
+_warned = False
+
+
+def _warn_deprecated() -> None:
+    global _warned
+    if _warned:
+        return
+    _warned = True
+    warnings.warn(
+        "GiskardLLMGenerator (giskard-llm) is deprecated and will be removed in "
+        "the next major release. Use the any-llm generator instead (`any_llm` "
+        "generator kind, install with `pip install giskard-agents[any-llm]`). "
+        "Until then it only receives critical and security fixes; see "
+        "https://github.com/Giskard-AI/giskard-oss/blob/main/docs/support-policy.md",
+        DeprecationWarning,
+        stacklevel=3,
+    )
 
 
 @CompletionMiddleware.register("giskard_llm_retry")
@@ -28,6 +47,11 @@ class GiskardLLMGenerator(BaseGenerator):
         description="The model identifier to use (e.g. 'google/gemini-3.5-flash')"
     )
     retry_policy: RetryPolicy | None = Field(default_factory=RetryPolicy)
+
+    @override
+    def model_post_init(self, context: Any, /) -> None:
+        super().model_post_init(context)
+        _warn_deprecated()
 
     @override
     def _create_retry_middleware(self) -> GiskardLLMRetryMiddleware | None:

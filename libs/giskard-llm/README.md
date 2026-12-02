@@ -1,5 +1,10 @@
 # giskard-llm
 
+> [!WARNING]
+> **Deprecated.** Use the any-llm generator of `giskard-agents` (`pip install "giskard-agents[any-llm]"`).
+> `giskard-llm` is removed in the next major release and only receives critical and security fixes until
+> then. See the [support policy](../../docs/support-policy.md).
+
 Lightweight LLM routing layer over native provider SDKs. Routes `provider/model` strings to the correct async SDK (OpenAI, Google Gemini, Anthropic, Azure OpenAI, Azure AI Foundry).
 
 ## Installation

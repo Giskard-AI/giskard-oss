@@ -1,5 +1,7 @@
 """giskard-llm -- lightweight LLM routing over native provider SDKs."""
 
+import warnings
+
 from giskard.core.utils import get_lib_version
 
 from . import chat
@@ -36,6 +38,17 @@ from .types import (
 )
 
 __version__ = get_lib_version("giskard-llm")
+
+warnings.warn(
+    "giskard-llm is deprecated and will be removed in the next major release "
+    "of giskard-agents, giskard-checks and giskard-scan. Use the any-llm "
+    "generator of giskard-agents instead (`any_llm` generator kind, install "
+    "with `pip install giskard-agents[any-llm]`). Until then it only receives "
+    "critical and security fixes; see "
+    "https://github.com/Giskard-AI/giskard-oss/blob/main/docs/support-policy.md",
+    DeprecationWarning,
+    stacklevel=2,
+)
 
 __all__ = [
     "__version__",

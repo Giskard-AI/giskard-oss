@@ -6,6 +6,40 @@ Giskard v3 is a new, incompatible generation of the project. It is a
 rewrite for testing, evaluating, and red-teaming AI agents. It is not an
 in-place upgrade of the v2 API.
 
+## Unreleased: any-llm backend, phase 1 (minor releases)
+
+Prepared for release as `giskard-llm` 1.1.0, `giskard-agents` 1.1.0 and
+`giskard-core` 1.1.0. `giskard-checks` and `giskard-scan` have no source
+changes and are not re-released. Nothing is removed in these releases.
+
+### Added
+
+- `giskard-agents` (1.1.0): an opt-in any-llm generator, `AnyLLMGenerator`
+  (generator kind `any_llm`), installed with `giskard-agents[any-llm]`. The
+  `google/`, `azure/` and `azure_ai/` model prefixes keep working. The
+  LiteLLM generator stays available as an optional extra.
+- `giskard-core` (1.1.0): a `messages` module.
+- A [support policy](docs/support-policy.md) for deprecated components.
+
+### Deprecated
+
+- `giskard-llm` (1.1.0): importing `giskard.llm` emits a `DeprecationWarning`.
+  The package behaves as before otherwise (warn-only).
+- `giskard-agents` (1.1.0): instantiating `GiskardLLMGenerator` (generator kind
+  `giskard_llm`, also exposed as `giskard.agents.Generator`) emits a
+  `DeprecationWarning`, once per process. Importing `giskard.agents` also
+  triggers the `giskard-llm` import warning while it depends on it.
+- Both warnings name the replacement (the any-llm generator,
+  `giskard-agents[any-llm]`) and the planned removal in the next major
+  release of `giskard-agents`, `giskard-checks` and `giskard-scan`. Until
+  then, deprecated components receive critical and security fixes only;
+  provider-quirk bugs are answered with "use the any-llm generator".
+
+### Documentation
+
+- The README and the `giskard-agents` and `giskard-checks` READMEs show the
+  any-llm generator as the supported path.
+
 ## [3.0.0] - Unreleased
 
 ### Breaking changes
