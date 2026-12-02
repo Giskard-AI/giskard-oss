@@ -18,16 +18,11 @@ from giskard.llm.types import ChatMessage, CompletionResponse, ToolDefParam
 from pydantic import Field
 
 from ..tools import Tool
+from ._any_llm_models import client_kwargs
+from ._any_llm_models import split_model as _split_model  # noqa: F401  (re-exported)
 from ._types import GenerationParams
 from .base import BaseGenerator
 from .middleware import CompletionMiddleware, RetryMiddleware, RetryPolicy
-
-# Legacy giskard-llm provider prefixes -> any-llm provider names.
-_PROVIDER_ALIASES = {
-    "google": "gemini",
-    "azure": "azureopenai",
-    "azure_ai": "azureopenai",
-}
 
 
 def _import_any_llm() -> Any:
@@ -40,12 +35,6 @@ def _import_any_llm() -> Any:
             "AnyLLMGenerator requires the optional 'any-llm' dependency. "
             "Install it with: pip install giskard-agents[any-llm]"
         ) from exc
-
-
-def _split_model(model: str) -> tuple[str, str]:
-    """Split ``provider/model`` into any-llm ``(provider, model)``, aliasing legacy names."""
-    provider, _, name = model.partition("/")
-    return _PROVIDER_ALIASES.get(provider, provider), name
 
 
 def _should_retry(err: Exception) -> bool:
@@ -97,6 +86,11 @@ class AnyLLMGenerator(BaseGenerator):
     api_base: str | None = Field(
         default=None, description="Override the provider base URL."
     )
+    api_version: str | None = Field(
+        default=None,
+        description="Azure only: dated versions are dropped with a warning; "
+        "'preview' selects the preview query value; 'v1' is accepted.",
+    )
     retry_policy: RetryPolicy | None = Field(default_factory=RetryPolicy)
 
     def model_post_init(self, __context: Any) -> None:
@@ -137,7 +131,9 @@ class AnyLLMGenerator(BaseGenerator):
         provider, model = _split_model(self.model)
         # unified_exceptions: raise any-llm's own exceptions, not the SDK's.
         client = any_llm.AnyLLM.create(
-            provider, api_base=self.api_base, unified_exceptions=True
+            provider,
+            unified_exceptions=True,
+            **client_kwargs(self.model, self.api_base, self.api_version),
         )
         response = await client.acompletion(
             model=model,
