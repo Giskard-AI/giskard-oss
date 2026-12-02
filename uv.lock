@@ -249,6 +249,24 @@ wheels = [
 ]
 
 [[package]]
+name = "any-llm-sdk"
+version = "1.54.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "anthropic" },
+    { name = "httpx" },
+    { name = "openai" },
+    { name = "openresponses-types" },
+    { name = "pydantic" },
+    { name = "rich" },
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/cc/9a/5144fc4b2701a12f879f083e523098287de7f551f5ef98f23ef690325039/any_llm_sdk-1.54.0.tar.gz", hash = "sha256:3812573ee0b7df23eff52bf2e2d06c53f24b5b0548d6ff458e624596ef32d1e7", size = 351209, upload-time = "2026-11-24T03:03:54.666Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b5/b6/cb808fc4af7221dfa0b4a3395610c938a8bb288060cb151b40d06703306a/any_llm_sdk-1.54.0-py3-none-any.whl", hash = "sha256:774180d67008ae78d3525a8da0f593c80a06777581e172a14fe861231808db9f", size = 423277, upload-time = "2026-11-24T03:03:53.087Z" },
+]
+
+[[package]]
 name = "anyio"
 version = "4.14.2"
 source = { registry = "https://pypi.org/simple" }
@@ -1252,6 +1270,9 @@ all-llms = [
 anthropic = [
     { name = "giskard-llm", extra = ["anthropic"] },
 ]
+any-llm = [
+    { name = "giskard-agents", extra = ["any-llm"] },
+]
 azure = [
     { name = "giskard-llm", extra = ["azure"] },
 ]
@@ -1259,7 +1280,7 @@ deepteam = [
     { name = "giskard-scan", extra = ["deepteam"] },
 ]
 full = [
-    { name = "giskard-agents", extra = ["litellm"] },
+    { name = "giskard-agents", extra = ["any-llm", "litellm"] },
     { name = "giskard-checks", extra = ["all"] },
     { name = "giskard-llm", extra = ["all"] },
     { name = "giskard-scan" },
@@ -1316,7 +1337,8 @@ test = [
 
 [package.metadata]
 requires-dist = [
-    { name = "giskard", extras = ["all-llms", "all-checks", "scan", "litellm"], marker = "extra == 'full'" },
+    { name = "giskard", extras = ["all-llms", "all-checks", "scan", "litellm", "any-llm"], marker = "extra == 'full'" },
+    { name = "giskard-agents", extras = ["any-llm"], marker = "extra == 'any-llm'", editable = "libs/giskard-agents" },
     { name = "giskard-agents", extras = ["litellm"], marker = "extra == 'litellm'", editable = "libs/giskard-agents" },
     { name = "giskard-checks", editable = "libs/giskard-checks" },
     { name = "giskard-checks", extras = ["all"], marker = "extra == 'all-checks'", editable = "libs/giskard-checks" },
@@ -1330,7 +1352,7 @@ requires-dist = [
     { name = "giskard-scan", extras = ["deepteam"], marker = "extra == 'deepteam'", editable = "libs/giskard-scan" },
     { name = "giskard-scan", extras = ["garak"], marker = "extra == 'garak'", editable = "libs/giskard-scan" },
 ]
-provides-extras = ["openai", "google", "anthropic", "azure", "litellm", "regorus", "scan", "garak", "deepteam", "all-llms", "all-checks", "full"]
+provides-extras = ["openai", "google", "anthropic", "azure", "any-llm", "litellm", "regorus", "scan", "garak", "deepteam", "all-llms", "all-checks", "full"]
 
 [package.metadata.requires-dev]
 deepteam-test = [
@@ -1386,6 +1408,9 @@ all = [
 anthropic = [
     { name = "giskard-llm", extra = ["anthropic"] },
 ]
+any-llm = [
+    { name = "any-llm-sdk" },
+]
 google = [
     { name = "giskard-llm", extra = ["google"] },
 ]
@@ -1398,6 +1423,7 @@ openai = [
 
 [package.metadata]
 requires-dist = [
+    { name = "any-llm-sdk", marker = "extra == 'any-llm'", specifier = ">=1.54.0,<2" },
     { name = "giskard-core", editable = "libs/giskard-core" },
     { name = "giskard-llm", editable = "libs/giskard-llm" },
     { name = "giskard-llm", extras = ["all"], marker = "extra == 'all'", editable = "libs/giskard-llm" },
@@ -1413,7 +1439,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.11.0,<3" },
     { name = "tenacity", specifier = ">=9.1.0,<10" },
 ]
-provides-extras = ["openai", "google", "anthropic", "litellm", "all"]
+provides-extras = ["openai", "google", "anthropic", "any-llm", "litellm", "all"]
 
 [[package]]
 name = "giskard-checks"
@@ -3112,6 +3138,18 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/50/9a/8c75e8c8a5b407a0586faeb2afac91674ff955c191ecc1d6d3b6669f6788/openai-2.54.0.tar.gz", hash = "sha256:e3e6f8bc1ba30ddf381ace1a14340eed381cb984a1a59bd0f34b5be3b5d49cfa", size = 1100285, upload-time = "2026-08-11T18:46:59.035Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/64/a8/bb76c7356de8ad57f59d5ff993d434df0607f07f08bcc9c9a5c275e399c0/openai-2.54.0-py3-none-any.whl", hash = "sha256:89089789197ccdb87f173a03145ed1598d00795220c93e96cf712b1cbf5e5f2b", size = 1660351, upload-time = "2026-08-11T18:46:56.684Z" },
+]
+
+[[package]]
+name = "openresponses-types"
+version = "2.4.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pydantic" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/db/eb/cb4a855a27c6cf04af2d47c896b6549040a86bb75e6a59cb687a8bcf19aa/openresponses_types-2.4.0.tar.gz", hash = "sha256:cd55e7fa17230d8edd46e254ef34666ca6f250b7efa3712a110aac546c7dc8d5", size = 22101, upload-time = "2026-08-05T12:22:46.167Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/5b/ef/2605d7219b0fa648e66ab15043bae492f4e8d3c4de4fdad85fc5eadb95a3/openresponses_types-2.4.0-py3-none-any.whl", hash = "sha256:186406592bc115bf12d9ee88320f8051ab1ade0a8fa8941fd1e44b0be16684f1", size = 15097, upload-time = "2026-08-05T12:22:45.044Z" },
 ]
 
 [[package]]

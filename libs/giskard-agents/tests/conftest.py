@@ -18,6 +18,7 @@ _PROVIDER_PACKAGES = {
     "google": "google.genai",
     "anthropic": "anthropic",
     "litellm": "litellm",
+    "any_llm": "any_llm",
 }
 
 
