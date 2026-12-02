@@ -211,6 +211,7 @@ Runtime overrides take precedence over environment settings. Pass `None` to
 For example, keep generation on an LLM while judging with a System One Model:
 
 ```python
+from giskard.agents.generators import AnyLLMGenerator
 from giskard.checks import (
     set_default_embedding_model,
     set_default_generator,
@@ -218,7 +219,7 @@ from giskard.checks import (
 )
 
 set_default_embedding_model("azure_ai/text-embedding-3-small")
-set_default_generator("azure_ai/gpt-5.6-luna")
+set_default_generator(AnyLLMGenerator(model="azure_ai/gpt-5.6-luna"))
 set_default_judge("typesafe/jev")
 ```
 
@@ -508,9 +509,10 @@ User simulation
 Use `UserSimulator` for LLM-powered user personas in multi-turn scenarios. Supports predefined personas (e.g., ``frustrated_customer``, ``helpful_user``) or custom descriptions.
 
 ```python
+from giskard.agents.generators import AnyLLMGenerator
 from giskard.checks import Scenario, UserSimulator, set_default_generator
 
-set_default_generator("openai/gpt-4o-mini")
+set_default_generator(AnyLLMGenerator(model="openai/gpt-4o-mini"))
 
 result = await (
     Scenario("user-simulation")
@@ -526,6 +528,7 @@ LLM-based checks
 ----------------
 
 ```python
+from giskard.agents.generators import AnyLLMGenerator
 from giskard.checks import (
     Conformity,
     LLMJudge,
@@ -534,7 +537,7 @@ from giskard.checks import (
 )
 
 # Configure the default LLM generator
-set_default_generator("openai/gpt-4o-mini")
+set_default_generator(AnyLLMGenerator(model="openai/gpt-4o-mini"))
 
 result = await (
     Scenario("llm-example")

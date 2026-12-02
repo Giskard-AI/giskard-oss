@@ -32,7 +32,7 @@
 ```sh
 pip install giskard           # checks (+ agents, llm, core)
 pip install "giskard[scan]"   # + vulnerability / quality scan
-pip install "giskard[openai]" # provider SDK for LLM judges / generators
+pip install "giskard[any-llm]" # any-llm backend for LLM judges / generators
 ```
 
 Requires Python 3.12+.
@@ -41,7 +41,9 @@ Requires Python 3.12+.
 | --- | --- |
 | *(none)* | `giskard-checks` and dependencies |
 | `scan` | `giskard-scan` |
-| `openai` / `anthropic` / … | provider SDKs (see `pyproject.toml` optional deps) |
+| `any-llm` | any-llm backend, the supported way to call models |
+| `litellm` | optional LiteLLM generator |
+| `openai` / `anthropic` / … | deprecated `giskard-llm` provider SDKs, see the [support policy](docs/support-policy.md) |
 
 **Telemetry:** optional aggregated analytics via `giskard-core`. No prompts or outputs are sent.
 Opt out with `export DO_NOT_TRACK=1` or `export GISKARD_TELEMETRY_DISABLED=1` (or the same keys in a `.env` file in the working directory). Set them before import to skip creating `~/.giskard/id`; setting them later still stops further sends.
@@ -56,7 +58,7 @@ Giskard is an open-source Python library for **testing and evaluating agentic sy
 | ✅ Stable      | `giskard-checks` | Testing & evaluation — scenario API, built-in checks, LLM-as-judge                                                                                                       |
 | ✅ Stable      | `giskard-scan`   | Agent vulnerability scanner + RAG/quality evaluation — red teaming, prompt injection, jailbreaks & harmful content (`vulnerability_scan`, successor of [v2 Scan](https://legacy-docs.giskard.ai/en/stable/open_source/scan/index.html)), plus knowledge-base quality eval (`quality_scan`, successor of [v2 RAGET](https://legacy-docs.giskard.ai/en/stable/open_source/testset_generation/index.html)) |
 
-These build on three foundational libraries — `giskard-core` (shared utilities & telemetry), `giskard-llm` (provider-agnostic LLM routing), and `giskard-agents` (agent & workflow orchestration) — which are pulled in automatically and rarely used directly.
+These build on three foundational libraries — `giskard-core` (shared utilities & telemetry), `giskard-llm` (deprecated LLM routing, see the [support policy](docs/support-policy.md)), and `giskard-agents` (agent & workflow orchestration) — which are pulled in automatically and rarely used directly.
 
 ## Giskard Checks — create and apply evals for testing agents
 
@@ -118,7 +120,16 @@ result = await scenario.run()
 result.print_report()
 ```
 
-`Groundedness` is an LLM judge — install a provider extra (e.g. `pip install "giskard[openai]"`) and set the matching API key. Default model: `openai/gpt-4o-mini`.
+`Groundedness` is an LLM judge — install the any-llm extra (`pip install "giskard[any-llm]"`), set the matching API key, and select the any-llm generator:
+
+```python
+from giskard.agents.generators import AnyLLMGenerator
+from giskard.checks import set_default_generator
+
+set_default_generator(AnyLLMGenerator(model="openai/gpt-4o-mini"))
+```
+
+Default model: `openai/gpt-4o-mini`.
 
 See the [full docs](https://docs.giskard.ai/oss/checks) for `Suites`, `LLMJudge`, multi-turn scenarios, and more.
 

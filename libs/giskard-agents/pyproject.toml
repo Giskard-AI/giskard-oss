@@ -22,6 +22,7 @@ dependencies = [
 openai = ["giskard-llm[openai]>=1.0.3,<2"]
 google = ["giskard-llm[google]>=1.0.3,<2"]
 anthropic = ["giskard-llm[anthropic]>=1.0.3,<2"]
+any-llm = ["any-llm-sdk>=1.54.0,<2"]
 litellm = ["litellm>=1.95.0,!=1.107.0,<2"]
 all = ["giskard-llm[all]>=1.0.3,<2"]
 
@@ -46,6 +47,11 @@ markers = [
     "google: marks tests requiring the google-genai provider SDK",
     "anthropic: marks tests requiring the anthropic provider SDK",
     "litellm: marks tests requiring the optional litellm SDK",
+    "any_llm: marks tests requiring the optional any-llm SDK",
+    "azure_ai: live any-llm tests against Azure AI Foundry",
+    "deepseek: live any-llm tests for DeepSeek on Azure AI Foundry",
+    "gemini_live: live any-llm tests against Gemini",
+    "anthropic_live: live any-llm tests against Anthropic",
     "giskard_llm: marks tests requiring the giskard-llm routing layer",
 ]
 

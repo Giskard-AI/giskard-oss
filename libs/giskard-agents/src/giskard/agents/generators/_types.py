@@ -23,6 +23,10 @@ class GenerationParams(BaseModel):
     temperature: float = Field(default=1.0)
     max_tokens: int | None = Field(default=None)
     response_format: type[BaseModel] | None = Field(default=None)
+    reasoning_effort: str | None = Field(
+        default=None,
+        description="Requested reasoning level, forwarded to the backend unchanged.",
+    )
     tools: list[Tool] = Field(default_factory=list)
     timeout: float | int | None = Field(default=None)
 
