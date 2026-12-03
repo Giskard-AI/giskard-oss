@@ -87,7 +87,8 @@ def test_resolve_value_env_var(monkeypatch):
 
 
 def test_resolve_value_env_var_missing():
-    assert _resolve_value("os.environ/NONEXISTENT_VAR_XYZ") is None
+    with pytest.raises(ValueError, match="NONEXISTENT_VAR_XYZ"):
+        _resolve_value("os.environ/NONEXISTENT_VAR_XYZ")
 
 
 # -- _create_provider ----------------------------------------------------------
