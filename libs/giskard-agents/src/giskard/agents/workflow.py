@@ -405,7 +405,7 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
         return self.model_copy(update={"error_policy": error_policy})
 
     @asynccontextmanager
-    async def steps(self, max_steps: int | None = None) -> AsyncIterator[StepGenerator]:
+    async def steps(self, max_steps: int | None = 25) -> AsyncIterator[StepGenerator]:
         """Create an async context for iterating workflow steps.
 
         Parameters
@@ -441,7 +441,7 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
         )
 
     @logfire.instrument("chat_workflow.run")
-    async def run(self, max_steps: int | None = None) -> Chat[OutputType]:
+    async def run(self, max_steps: int | None = 25) -> Chat[OutputType]:
         """Runs the workflow.
 
         Parameters
@@ -499,7 +499,7 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
 
     @logfire.instrument("chat_workflow.run_many")
     async def run_many(
-        self, n: int, max_steps: int | None = None
+        self, n: int, max_steps: int | None = 25
     ) -> list[Chat[OutputType]]:
         """Run multiple completions in parallel.
 
@@ -533,7 +533,7 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
 
     @logfire.instrument("chat_workflow.run_batch")
     async def run_batch(
-        self, inputs: list[dict[str, Any]], max_steps: int | None = None
+        self, inputs: list[dict[str, Any]], max_steps: int | None = 25
     ) -> list[Chat[OutputType]]:
         """Run a batch of completions with different parameters.
 
@@ -565,7 +565,7 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
         return chats
 
     async def stream_many(
-        self, n: int, max_steps: int | None = None
+        self, n: int, max_steps: int | None = 25
     ) -> AsyncIterator[Chat[OutputType]]:
         """Stream multiple completions as they complete.
 
@@ -593,7 +593,7 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
             yield result
 
     async def stream_batch(
-        self, inputs: list[dict[str, Any]], max_steps: int | None = None
+        self, inputs: list[dict[str, Any]], max_steps: int | None = 25
     ) -> AsyncIterator[Chat[OutputType]]:
         """Stream a batch of completions as they complete.
 
