@@ -203,7 +203,7 @@ class SemanticSimilarity[InputType, OutputType, TraceType: Trace](  # pyright: i
         """
         if not isinstance(value, (list, tuple, set, dict)):
             return None
-        return CheckResult.failure(
+        return CheckResult.error(
             message=(
                 f"Value for {label} key '{key}' must be a single value, but "
                 f"found {type(value).__name__}. Use a key that resolves to "

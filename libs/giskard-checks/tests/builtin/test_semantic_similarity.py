@@ -671,6 +671,7 @@ async def test_list_valued_key_is_rejected_instead_of_embedding_its_repr():
     result = await check.run(trace)
 
     assert not result.passed
+    assert result.status == CheckStatus.ERROR
     assert "must be a single value" in (result.message or "")
     assert "reference text" in (result.message or "")
     assert "list" in (result.message or "")
@@ -705,6 +706,7 @@ async def test_dict_valued_actual_answer_key_is_rejected():
     result = await check.run(trace)
 
     assert not result.passed
+    assert result.status == CheckStatus.ERROR
     assert "must be a single value" in (result.message or "")
     assert "actual answer" in (result.message or "")
     assert "dict" in (result.message or "")
