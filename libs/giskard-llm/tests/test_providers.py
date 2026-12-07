@@ -272,6 +272,7 @@ def test_openai_provider_forwards_transport_config():
     assert kwargs["timeout"] == 12
     assert kwargs["http_client"] is http_client
     assert kwargs["default_headers"] == default_headers
+    assert kwargs["max_retries"] == 0
 
 
 def test_openai_provider_supports_azure_foundry_v1_base_url():
@@ -362,6 +363,7 @@ def test_anthropic_provider_forwards_transport_config():
     assert kwargs["timeout"] == 12
     assert kwargs["http_client"] is http_client
     assert kwargs["default_headers"] == default_headers
+    assert kwargs["max_retries"] == 0
 
 
 async def test_sdk_v1_async_anthropic_accepts_httpx2_http_client():

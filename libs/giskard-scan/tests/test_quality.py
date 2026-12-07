@@ -511,3 +511,29 @@ async def test_quality_scan_finishes_telemetry_when_scan_raises(
     ]
     assert events[1][1] == {**events[0][1], "outcome": "error"}
     assert private_error not in repr(events)
+
+
+async def test_quality_scan_bounds_default_max_concurrency(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    recorded: dict[str, object] = {}
+
+    class _RecordingSuite:
+        async def run(self, *_: object, **kwargs: object) -> SuiteResult:
+            recorded.update(kwargs)
+            return SuiteResult(results=[], duration_ms=0)
+
+    async def generate_suite_spy(**_: object) -> _RecordingSuite:
+        return _RecordingSuite()
+
+    monkeypatch.setattr(quality_module, "generate_suite", generate_suite_spy)
+    monkeypatch.setattr(SuiteResult, "print_report", lambda self, **_: None)
+
+    await quality_scan(
+        target=lambda inputs: inputs,
+        description="description",
+        languages=[],
+        knowledge_base=["kb"],
+    )
+
+    assert recorded["max_concurrency"] == 16

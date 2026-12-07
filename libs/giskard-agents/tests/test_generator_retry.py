@@ -300,3 +300,32 @@ async def test_retries_exponential_backoff_with_max_delay():
     assert len(sleep_times) == 5  # 5 sleeps for 6 attempts
     for sleep_time in sleep_times[2:]:
         assert sleep_time <= 5.0
+
+
+async def test_retries_exponential_backoff_applies_jitter():
+    """RetryMiddleware adds bounded jitter derived from base_delay."""
+    generator = _make_generator(max_attempts=3, base_delay=2.0)
+    generator._call_model_mock.side_effect = [
+        RetriableError("Test error"),
+        RetriableError("Test error"),
+        CompletionResponse(
+            choices=[
+                Choice(
+                    message=AssistantMessage(content="ok"),
+                    finish_reason="stop",
+                    index=0,
+                )
+            ]
+        ),
+    ]
+
+    with (
+        patch("tenacity.wait.random.uniform", return_value=0.3),
+        patch("asyncio.sleep", new_callable=AsyncMock) as mock_sleep,
+    ):
+        res = await generator.complete(
+            messages=[{"role": "user", "content": "Test message"}]
+        )
+
+    assert res.choices[0].message.content == "ok"
+    assert [call.args[0] for call in mock_sleep.call_args_list] == [2.3, 4.3]
