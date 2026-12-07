@@ -85,13 +85,13 @@ class RetryMiddleware(CompletionMiddleware):
         next_fn: NextFn,
     ) -> CompletionResponse:
         policy = self.retry_policy
-        wait_kwargs: dict[str, float] = {"multiplier": policy.base_delay}
+        wait_kwargs: dict[str, float] = {"initial": policy.base_delay}
         if policy.max_delay is not None:
             wait_kwargs["max"] = policy.max_delay
 
         retrier = t.AsyncRetrying(
             stop=t.stop_after_attempt(policy.max_attempts),
-            wait=t.wait_exponential(**wait_kwargs),
+            wait=t.wait_exponential_jitter(**wait_kwargs),
             retry=self._tenacity_retry_condition,
             reraise=True,
         )
