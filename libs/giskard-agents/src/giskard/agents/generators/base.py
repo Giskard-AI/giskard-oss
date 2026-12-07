@@ -1,4 +1,3 @@
-import asyncio
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, Sequence
 
@@ -6,6 +5,7 @@ from giskard.core import BaseRateLimiter, Discriminated, discriminated_base
 from giskard.llm.types import ChatMessage, ChatMessageParam, CompletionResponse
 from pydantic import ConfigDict, Field, TypeAdapter
 
+from .._async import gather_cancel_on_error
 from ._types import GenerationParams
 from .middleware import (
     CompletionMiddleware,
@@ -177,8 +177,9 @@ class BaseGenerator(Discriminated, ABC):
         list[CompletionResponse]
             A list of model's responses.
         """
-        completion_requests = [self.complete(m, params, metadata) for m in messages]
-        responses = await asyncio.gather(*completion_requests)
+        responses = await gather_cancel_on_error(
+            self.complete(m, params, metadata) for m in messages
+        )
         return responses
 
     def chat(

@@ -27,6 +27,7 @@ from giskard.llm.types import ChatMessageParam
 from giskard.llm.utils import deserialize_arguments
 from pydantic import BaseModel, Field, ValidationError
 
+from ._async import gather_cancel_on_error
 from .chat import LegacyChat
 from .compat import BaseGeneratorField, ChatField, ChatMessageField
 from .context import RunContext
@@ -554,9 +555,8 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
         WorkflowError
             If the workflow fails and the error policy is RAISE (default).
         """
-        results = await asyncio.gather(
-            *[self.run(max_steps=max_steps) for _ in range(n)],
-            return_exceptions=False,
+        results = await gather_cancel_on_error(
+            self.run(max_steps=max_steps) for _ in range(n)
         )
 
         # If the error mode is SKIP, we return only the successful chats.
@@ -588,9 +588,8 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
             for params in inputs
         ]
 
-        chats = await asyncio.gather(
-            *[workflow.run(max_steps=max_steps) for workflow in workflows],
-            return_exceptions=False,
+        chats = await gather_cancel_on_error(
+            workflow.run(max_steps=max_steps) for workflow in workflows
         )
 
         if self.error_policy == ErrorPolicy.SKIP:

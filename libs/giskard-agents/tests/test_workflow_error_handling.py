@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Sequence
 from typing import Any, override
 
@@ -369,3 +370,56 @@ async def test_stream_batch_skips_error():
     assert len(results[0].messages) == 2
     assert results[0].last.role == "assistant"
     assert results[0].last.content == "Test response 1"
+
+
+class SlowAndFailingGenerator(agents.generators.BaseGenerator):
+    _cancelled: asyncio.Event = PrivateAttr(default_factory=asyncio.Event)
+    _started: asyncio.Event = PrivateAttr(default_factory=asyncio.Event)
+    _num_calls: int = PrivateAttr(default=0)
+
+    @override
+    async def _call_model(
+        self,
+        messages: Sequence[ChatMessage],
+        params: agents.generators.GenerationParams,
+        metadata: dict[str, Any] | None = None,
+    ) -> CompletionResponse:
+        call_idx = self._num_calls
+        self._num_calls += 1
+        if call_idx == 0:
+            self._started.set()
+            try:
+                await asyncio.sleep(10)
+            except asyncio.CancelledError:
+                self._cancelled.set()
+                raise
+        await self._started.wait()
+        raise ValueError("Boom")
+
+
+async def test_batch_complete_cancels_sibling_tasks_on_error():
+    generator = SlowAndFailingGenerator()
+    with pytest.raises(ValueError, match="Boom"):
+        await generator.batch_complete(
+            [
+                [{"role": "user", "content": "slow"}],
+                [{"role": "user", "content": "fast-fail"}],
+            ]
+        )
+    assert generator._cancelled.is_set()
+
+
+async def test_run_many_cancels_sibling_tasks_on_error():
+    generator = SlowAndFailingGenerator()
+    workflow = agents.ChatWorkflow(generator=generator)
+    with pytest.raises(WorkflowError):
+        await workflow.chat("Hello!", role="user").run_many(n=2)
+    assert generator._cancelled.is_set()
+
+
+async def test_run_batch_cancels_sibling_tasks_on_error():
+    generator = SlowAndFailingGenerator()
+    workflow = agents.ChatWorkflow(generator=generator)
+    with pytest.raises(WorkflowError):
+        await workflow.chat("Hello!", role="user").run_batch(inputs=[{}, {}])
+    assert generator._cancelled.is_set()
