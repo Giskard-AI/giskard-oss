@@ -192,8 +192,11 @@ class BaseGenerator(Discriminated, ABC):
         list[CompletionResponse]
             A list of model's responses.
         """
-        completion_requests = [self.complete(m, params, metadata) for m in messages]
-        responses = await asyncio.gather(*completion_requests)
+        async with asyncio.TaskGroup() as tg:
+            tasks = [
+                tg.create_task(self.complete(m, params, metadata)) for m in messages
+            ]
+        responses = [task.result() for task in tasks]
         return responses
 
     def chat(
