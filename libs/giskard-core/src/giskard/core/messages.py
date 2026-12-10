@@ -4,7 +4,7 @@ Structurally typed on purpose: giskard-core cannot import ``giskard.llm`` (it
 depends on us), and the new any-llm path reuses these over its own message types.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Protocol
 
 
@@ -12,7 +12,7 @@ class _Function(Protocol):
     @property
     def name(self) -> str: ...
     @property
-    def arguments(self) -> object: ...
+    def arguments(self) -> "str | Mapping[str, object]": ...
 
 
 class _ToolCall(Protocol):
