@@ -11,11 +11,16 @@ import threading
 from typing import Any
 
 import pytest
-from any_llm.exceptions import AuthenticationError, ModelNotFoundError
-from giskard.agents import LLMGenerator, tool
-from giskard.agents._v2.chat import InputMessage
-from giskard.agents.generators import GenerationParams
-from pydantic import BaseModel
+
+# Collected even with -m "not functional", so skip the module without the extra.
+exceptions = pytest.importorskip("any_llm.exceptions")
+AuthenticationError = exceptions.AuthenticationError
+ModelNotFoundError = exceptions.ModelNotFoundError
+
+from giskard.agents import LLMGenerator, tool  # noqa: E402
+from giskard.agents._v2.chat import InputMessage  # noqa: E402
+from giskard.agents.generators import GenerationParams  # noqa: E402
+from pydantic import BaseModel  # noqa: E402
 
 pytestmark = [pytest.mark.functional, pytest.mark.any_llm]
 
