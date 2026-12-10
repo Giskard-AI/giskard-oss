@@ -22,32 +22,33 @@ class _ToolCall(Protocol):
     def function(self) -> _Function: ...
 
 
+class _Part(Protocol):
+    @property
+    def type(self) -> str: ...
+    @property
+    def text(self) -> str | None: ...
+
+
 class _Message(Protocol):
     """Any chat message; ``refusal`` / ``tool_calls`` are read optionally."""
 
     @property
     def role(self) -> str: ...
     @property
-    def content(self) -> "str | Sequence[object] | None": ...
+    def content(self) -> "str | Sequence[_Part] | None": ...
 
 
-def _part_text(part: object) -> str | None:
-    if isinstance(part, str):
-        return part
-    text: object = getattr(part, "text", None)
-    return text if isinstance(text, str) else None
-
-
-def _content_text(content: "str | Sequence[object] | None") -> str | None:
+def _content_text(content: "str | Sequence[_Part] | None") -> str | None:
     if content is None or isinstance(content, str):
         return content
-    texts = [t for t in map(_part_text, content) if t is not None]
+    texts = [t for t in (p.text for p in content) if t is not None]
     return "\n".join(texts) if texts else None
 
 
 def _refusal(message: _Message) -> str | None:
-    refusal: object = getattr(message, "refusal", None)
-    return refusal if isinstance(refusal, str) else None
+    # shortcut: getattr, as user/system messages have no refusal; type per-role when a 2nd message family needs it
+    refusal: str | None = getattr(message, "refusal", None)
+    return refusal
 
 
 def is_refusal(message: _Message) -> bool:
@@ -57,7 +58,7 @@ def is_refusal(message: _Message) -> bool:
     content = message.content
     if content is None or isinstance(content, str):
         return False
-    return any(getattr(p, "type", None) == "refusal" for p in content)
+    return any(p.type == "refusal" for p in content)
 
 
 def judged_text(message: _Message) -> str | None:
@@ -74,6 +75,7 @@ def judged_text(message: _Message) -> str | None:
 def transcript(message: _Message) -> str:
     """``[role]: text`` line, with one extra line per tool call."""
     out = f"[{message.role}]: {judged_text(message) or 'empty'}"
+    # shortcut: getattr, as only assistant messages have tool_calls; same upgrade as _refusal
     calls: Sequence[_ToolCall] = getattr(message, "tool_calls", None) or []
     for call in calls:
         out += (
