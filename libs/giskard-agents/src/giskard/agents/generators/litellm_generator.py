@@ -10,7 +10,13 @@ Importing this module is safe without litellm; instantiation raises ImportError.
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, cast, override
 
-from giskard.llm.types import AssistantMessage, ChatMessage, Choice, CompletionResponse
+from giskard.llm.types import (
+    AssistantMessage,
+    ChatMessage,
+    Choice,
+    CompletionResponse,
+    Usage,
+)
 from giskard.llm.utils import sanitize_schema_name
 from pydantic import Field
 
@@ -145,12 +151,16 @@ class LiteLLMGenerator(BaseGenerator):
             ),
         )
 
+        usage = getattr(raw, "usage", None)
         return CompletionResponse(
             choices=[
                 Choice(
                     message=self._deserialize_response(choice.message),
                     finish_reason=choice.finish_reason,
+                    index=choice.index,
                 )
                 for choice in raw.choices
-            ]
+            ],
+            model=raw.model,
+            usage=Usage.model_validate(usage.model_dump()) if usage else None,
         )
