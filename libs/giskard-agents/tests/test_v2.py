@@ -334,3 +334,49 @@ def test_retries_are_on_by_default_and_can_be_disabled():
 
     assert LLMGenerator(model="fake/m").retry_policy is not None
     assert LLMGenerator(model="fake/m", retry_policy=None).retry_policy is None
+
+
+@pytest.mark.parametrize(
+    "error_name",
+    ["RateLimitError", "ProviderError", "UpstreamProviderError", "GatewayTimeoutError"],
+)
+async def test_every_transient_error_type_is_retried(fake_backend, error_name):
+    import any_llm.exceptions as exc
+    from giskard.agents import LLMGenerator
+
+    failures = [getattr(exc, error_name)("boom")]
+
+    def reply():
+        if failures:
+            raise failures.pop()
+        return _completion("pong")
+
+    fake_backend.reply = reply
+    generator = LLMGenerator(model="fake/m").with_retries(2, base_delay=0.001)
+
+    assert (await generator.complete([])).choices[0].message.content == "pong"
+
+
+async def test_rate_limiter_throttles_every_retry_attempt(fake_backend):
+    from any_llm.exceptions import RateLimitError
+    from giskard.agents import LLMGenerator
+    from giskard.core import MinIntervalRateLimiter
+
+    failures = [RateLimitError("slow down")]
+
+    def reply():
+        if failures:
+            raise failures.pop()
+        return _completion("pong")
+
+    fake_backend.reply = reply
+    generator = (
+        LLMGenerator(model="fake/m")
+        .with_retries(2, base_delay=0.001)
+        .with_rate_limiter(MinIntervalRateLimiter(min_interval=0.2))
+    )
+    start = time.monotonic()
+    await generator.complete([])
+
+    # Retry sits outside the limiter, so the retried attempt waits for its slot too.
+    assert time.monotonic() - start >= 0.15

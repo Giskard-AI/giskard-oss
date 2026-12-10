@@ -1,7 +1,6 @@
 import asyncio
 import weakref
 from collections.abc import Sequence
-from functools import reduce
 from typing import Any, Literal, Self, override
 
 from any_llm import AnyLLM
@@ -18,10 +17,11 @@ from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 from ..generators._types import GenerationParams
 from ..generators.middleware import (
     CompletionMiddleware,
-    NextFn,
     RateLimiterMiddleware,
     RetryMiddleware,
     RetryPolicy,
+    compose_middlewares,
+    update_retry_policy,
 )
 from .chat import Chat, InputMessage, Message, to_wire
 
@@ -120,13 +120,7 @@ class LLMGenerator(BaseModel):
             mws.append(RateLimiterMiddleware(rate_limiter=self.rate_limiter))
         mws += self.middlewares
 
-        def wrap(next_fn: NextFn, mw: CompletionMiddleware) -> NextFn:
-            async def wrapped(m: Sequence[Any], p: GenerationParams | None, md: Any):
-                return await mw.call(m, p, md, next_fn)
-
-            return wrapped
-
-        return await reduce(wrap, reversed(mws), self._complete)(
+        return await compose_middlewares(self._complete, mws)(
             messages, params, metadata
         )
 
@@ -138,12 +132,9 @@ class LLMGenerator(BaseModel):
         max_delay: float | None = None,
     ) -> Self:
         """Return a copy with an updated retry policy."""
-        updates: dict[str, Any] = {"max_attempts": max_attempts}
-        if base_delay is not None:
-            updates["base_delay"] = base_delay
-        if max_delay is not None:
-            updates["max_delay"] = max_delay
-        policy = (self.retry_policy or RetryPolicy()).model_copy(update=updates)
+        policy = update_retry_policy(
+            self.retry_policy, max_attempts, base_delay, max_delay
+        )
         return self.model_copy(update={"retry_policy": policy})
 
     def with_rate_limiter(self, rate_limiter: BaseRateLimiter | str | None) -> Self:
