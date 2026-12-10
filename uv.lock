@@ -1407,7 +1407,7 @@ anthropic = [
 any-llm = [
     { name = "any-llm-sdk" },
 ]
-any-llm-azure = [
+azure = [
     { name = "any-llm-sdk" },
 ]
 google = [
@@ -1423,7 +1423,7 @@ openai = [
 [package.metadata]
 requires-dist = [
     { name = "any-llm-sdk", marker = "extra == 'any-llm'", specifier = ">=1.54.0,<2" },
-    { name = "any-llm-sdk", extras = ["azureopenai"], marker = "extra == 'any-llm-azure'", specifier = ">=1.54.0,<2" },
+    { name = "any-llm-sdk", extras = ["azureopenai"], marker = "extra == 'azure'", specifier = ">=1.54.0,<2" },
     { name = "giskard-core", editable = "libs/giskard-core" },
     { name = "giskard-llm", editable = "libs/giskard-llm" },
     { name = "giskard-llm", extras = ["all"], marker = "extra == 'all'", editable = "libs/giskard-llm" },
@@ -1439,7 +1439,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.11.0,<3" },
     { name = "tenacity", specifier = ">=9.1.0,<10" },
 ]
-provides-extras = ["openai", "google", "anthropic", "any-llm", "any-llm-azure", "litellm", "all"]
+provides-extras = ["openai", "google", "anthropic", "any-llm", "azure", "litellm", "all"]
 
 [[package]]
 name = "giskard-checks"

@@ -23,7 +23,8 @@ openai = ["giskard-llm[openai]>=1.0.3,<2"]
 google = ["giskard-llm[google]>=1.0.3,<2"]
 anthropic = ["giskard-llm[anthropic]>=1.0.3,<2"]
 any-llm = ["any-llm-sdk>=1.54.0,<2"]
-any-llm-azure = ["any-llm-sdk[azureopenai]>=1.54.0,<2"]
+# Azure goes through any-llm; anthropic is still via giskard-llm but is planned to move to any-llm.
+azure = ["any-llm-sdk[azureopenai]>=1.54.0,<2"]
 litellm = ["litellm>=1.95.0,!=1.107.0,<2"]
 all = ["giskard-llm[all]>=1.0.3,<2"]
 
