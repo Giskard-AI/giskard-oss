@@ -3,6 +3,14 @@
     "executionEnvironments": [
       { "root": "libs/giskard-core/src" },
       { "root": "libs/giskard-llm/src" },
+      {
+        "root": "libs/giskard-agents/src/giskard/agents/_v2",
+        "reportMissingImports": "none"
+      },
+      {
+        "root": "libs/giskard-agents/tests/test_v2.py",
+        "reportMissingImports": "none"
+      },
       { "root": "libs/giskard-agents/src" },
       { "root": "libs/giskard-checks/src" },
       {

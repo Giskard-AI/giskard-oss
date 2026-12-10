@@ -55,7 +55,7 @@ class Chat[OutputType: BaseModel](BaseModel):
         last = self.last
         if not isinstance(last, ChatCompletionMessage):
             raise ValueError("Last message is not an assistant message")
-        if last.content is None:
+        if not isinstance(last.content, str):
             raise ValueError("Last message has no output text")
         return self.output_model.model_validate_json(last.content)
 
