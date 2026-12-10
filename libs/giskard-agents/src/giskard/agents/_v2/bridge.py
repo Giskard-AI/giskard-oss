@@ -45,9 +45,7 @@ def _message(m: legacy.ChatMessage) -> Message:
                         id=tc.id,
                         function=Function(
                             name=tc.function.name,
-                            arguments=tc.function.arguments
-                            if isinstance(tc.function.arguments, str)
-                            else json.dumps(tc.function.arguments),
+                            arguments=json.dumps(tc.function.arguments),
                         ),
                     )
                     for tc in m.tool_calls

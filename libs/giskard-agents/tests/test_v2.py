@@ -335,10 +335,13 @@ async def test_converted_chat_continues_on_new_path(fake_backend):
     from giskard.agents import LLMGenerator
     from giskard.agents._v2 import from_legacy
     from giskard.agents._v2.chat import InputMessage
+    from giskard.agents._v2.generator import ChatRun
 
     chat = from_legacy(_legacy_chat())
-    run = LLMGenerator(model="fake/m").chat("again")
-    run.messages = [*chat.messages, InputMessage(role="user", content="again")]
+    run = ChatRun(
+        LLMGenerator(model="fake/m"),
+        [*chat.messages, InputMessage(role="user", content="again")],
+    )
     result = await run.run()
     sent = fake_backend[-1]["messages"]
     assert [m["role"] for m in sent] == [
