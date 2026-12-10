@@ -22,10 +22,11 @@ pytestmark = [pytest.mark.functional, pytest.mark.any_llm]
 
 def _azure_kwargs() -> dict[str, Any]:
     base = os.getenv("AZURE_API_BASE")
-    if not (base and os.getenv("AZURE_API_KEY")):
+    key = os.getenv("AZURE_API_KEY")
+    if base is None or key is None:
         pytest.skip("AZURE_API_KEY / AZURE_API_BASE not set")
     # any-llm's azureopenai provider reads AZURE_OPENAI_API_KEY.
-    os.environ.setdefault("AZURE_OPENAI_API_KEY", os.environ["AZURE_API_KEY"])
+    os.environ.setdefault("AZURE_OPENAI_API_KEY", key)
     return {"api_base": base.rstrip("/") + "/openai/v1/"}
 
 

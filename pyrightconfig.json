@@ -11,6 +11,10 @@
         "root": "libs/giskard-agents/tests/test_v2.py",
         "reportMissingImports": "none"
       },
+      {
+        "root": "libs/giskard-agents/tests/functional",
+        "reportMissingImports": "none"
+      },
       { "root": "libs/giskard-agents/src" },
       { "root": "libs/giskard-checks/src" },
       {
