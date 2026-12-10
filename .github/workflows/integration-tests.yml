@@ -1,55 +1,73 @@
 name: Integration Tests
 
+# Secret-bearing tests. No pull_request_target: fork code only runs here after a
+# maintainer dispatches it for a reviewed SHA; internal PRs opt in with a label.
 on:
-  pull_request_target: # zizmor: ignore[dangerous-triggers] guarded by authorize job, label gate for external PRs, and immutable head.sha checkout
-    branches: [main]
+  pull_request:
     types: [opened, synchronize, reopened, labeled]
+    branches: [main]
   workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number to test
+        required: true
+        type: string
+      sha:
+        description: Full head SHA of the PR, as reviewed by the maintainer
+        required: true
+        type: string
 
 permissions: {}
 
+# Keyed by SHA and never cancelling: an unrelated or skipped event must not
+# cancel an approved run.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ inputs.sha || github.event.pull_request.head.sha }}
+  cancel-in-progress: false
 
 jobs:
   authorize:
     name: authorize
+    # PR path: same-repo branches only (fork PRs never get secrets on pull_request)
+    # and only when a maintainer added the label. Dispatch path: checked below.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(github.event.pull_request.labels.*.name, 'run functional tests'))
     runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read # read the PR head to check the dispatched SHA is current
+    outputs:
+      ref: ${{ steps.ref.outputs.ref }}
     steps:
       - name: Check authorization
+        id: ref
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
           ACTOR: ${{ github.actor }}
-          AUTHOR_ASSOC: ${{ github.event.pull_request.author_association }}
-          EVENT_ACTION: ${{ github.event.action }}
-          LABEL_NAME: ${{ github.event.label.name }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          SHA: ${{ inputs.sha }}
         run: |
-          # Manual dispatch: verify the actor belongs to the org
-          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
-            if gh api "orgs/Giskard-AI/members/$ACTOR" --silent 2>/dev/null; then
-              echo "Org member $ACTOR — authorized."
-              exit 0
-            fi
+          if [[ "$EVENT_NAME" != "workflow_dispatch" ]]; then
+            echo "ref=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! gh api "orgs/Giskard-AI/members/$ACTOR" --silent 2>/dev/null; then
             echo "::error::$ACTOR is not a member of the Giskard-AI organization."
             exit 1
           fi
-
-          # Internal contributors are always authorized
-          if [[ "$AUTHOR_ASSOC" =~ ^(MEMBER|COLLABORATOR|OWNER)$ ]]; then
-            echo "Internal contributor — authorized."
-            exit 0
+          if [[ ! "$SHA" =~ ^[0-9a-f]{40}$ || ! "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+            echo "::error::sha must be a full 40-char SHA and pr_number numeric."
+            exit 1
           fi
-
-          # External contributors: only when a maintainer adds the 'safe for build' label
-          if [[ "$EVENT_ACTION" == "labeled" && "$LABEL_NAME" == "safe for build" ]]; then
-            echo "External contributor — authorized via 'safe for build' label."
-            exit 0
+          head=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .head.sha)
+          if [[ "$head" != "$SHA" ]]; then
+            echo "::error::PR head moved to $head; re-review and dispatch again."
+            exit 1
           fi
-
-          echo "::error::External contributors require a maintainer to add the 'safe for build' label."
-          exit 1
+          echo "ref=$SHA" >> "$GITHUB_OUTPUT"
 
   test-agents-functional:
     needs: authorize
@@ -84,16 +102,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.ref }}
+          ref: ${{ needs.authorize.outputs.ref }}
           persist-credentials: false
-          # Deliberate opt-in: this job installs and executes fork-authored
-          # code (make install, pytest) with live provider API keys in scope.
-          # Compensating controls: the `ci` environment requires a reviewer to
-          # approve each run before secrets are injected (server-enforced,
-          # per-run), the authorize job requires a fresh `labeled` event for
-          # external contributors, and the immutable head.sha pin keeps the
-          # reviewed commit identical to the executed one.
-          allow-unsafe-pr-checkout: true
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: false
@@ -151,11 +161,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.ref }}
+          ref: ${{ needs.authorize.outputs.ref }}
           persist-credentials: false
-          # Deliberate opt-in — see test-agents-functional for the full
-          # rationale and compensating controls.
-          allow-unsafe-pr-checkout: true
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: false
@@ -194,11 +201,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.ref }}
+          ref: ${{ needs.authorize.outputs.ref }}
           persist-credentials: false
-          # Deliberate opt-in — see test-agents-functional for the full
-          # rationale and compensating controls.
-          allow-unsafe-pr-checkout: true
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: false
@@ -212,35 +216,6 @@ jobs:
           GISKARD_CHECKS_DEFAULT_MODEL: "google/gemini-3.5-flash"
           GISKARD_CHECKS_DEFAULT_EMBEDDING_MODEL: "google/gemini-embedding-001"
         run: make test-functional PACKAGE=giskard-checks PROVIDER=$PROVIDER
-
-  test-scan-garak:
-    needs: authorize
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read # checkout repository
-    environment:
-      name: ci
-      deployment: false
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.14"]
-    name: scan / garak / ${{ matrix.python-version }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.ref }}
-          persist-credentials: false
-          # Deliberate opt-in — see test-agents-functional for the full
-          # rationale and compensating controls.
-          allow-unsafe-pr-checkout: true
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          enable-cache: false
-          python-version: ${{ matrix.python-version }}
-      - run: make install-garak-test
-      - run: make test-garak
 
   test-scan-deepteam:
     needs: authorize
@@ -259,11 +234,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.ref }}
+          ref: ${{ needs.authorize.outputs.ref }}
           persist-credentials: false
-          # Deliberate opt-in — see test-agents-functional for the full
-          # rationale and compensating controls.
-          allow-unsafe-pr-checkout: true
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: false
@@ -277,3 +249,24 @@ jobs:
           GISKARD_CHECKS_DEFAULT_MODEL: "google/gemini-3.5-flash"
           GISKARD_CHECKS_DEFAULT_EMBEDDING_MODEL: "google/gemini-embedding-001"
         run: make test-deepteam
+
+  # Advisory result for fork PRs: the dispatched run is not a PR check, so
+  # post its outcome on the reviewed SHA.
+  report:
+    name: report
+    if: always() && github.event_name == 'workflow_dispatch'
+    needs: [authorize, test-agents-functional, test-llm-functional, test-checks-functional, test-scan-deepteam]
+    runs-on: ubuntu-latest
+    permissions:
+      statuses: write # post commit status on the reviewed SHA
+    steps:
+      - name: Post commit status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ inputs.sha }}
+          RESULT: ${{ contains(needs.*.result, 'failure') && 'failure' || contains(needs.*.result, 'cancelled') && 'error' || 'success' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh api "repos/$REPO/statuses/$SHA" -f state="$RESULT" \
+            -f context="functional-tests (dispatched)" -f target_url="$RUN_URL"

@@ -1,8 +1,8 @@
 name: Pull Request Labeler
 
 on:
-  pull_request_target: # zizmor: ignore[dangerous-triggers] no checkout, no run steps — only applies labels via actions/labeler
-    types: [opened, synchronize]
+  pull_request:
+    types: [opened, synchronize] # fork PRs get a read-only token: labels apply to same-repo PRs only
 
 permissions: {}
 
