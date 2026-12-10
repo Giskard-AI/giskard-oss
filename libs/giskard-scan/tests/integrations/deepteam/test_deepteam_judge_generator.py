@@ -5,17 +5,13 @@ import pytest
 pytest.importorskip("deepteam")
 
 from deepeval.models import DeepEvalBaseLLM
+from giskard.llm.types import AssistantMessage
 from giskard.scan.integrations.deepteam._judge_generator import make_deepeval_llm
-
-
-class _FakeMessage:
-    def __init__(self, text):
-        self.text = text
 
 
 class _FakeChoice:
     def __init__(self, text):
-        self.message = _FakeMessage(text)
+        self.message = AssistantMessage(content=text)
 
 
 class _FakeResponse:
