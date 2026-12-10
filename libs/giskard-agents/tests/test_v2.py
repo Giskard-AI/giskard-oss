@@ -320,3 +320,17 @@ async def test_rate_limiter_and_user_middleware_run(fake_backend):
     await asyncio.gather(*(generator.complete([], metadata={"k": 1}) for _ in range(3)))
     assert seen == [{"k": 1}] * 3
     assert time.monotonic() - start >= 0.35  # 2 enforced gaps of 0.2s
+
+
+def test_unknown_field_is_rejected():
+    from giskard.agents import LLMGenerator
+
+    with pytest.raises(ValueError, match="retry_polcy"):
+        LLMGenerator.model_validate({"model": "fake/m", "retry_polcy": None})
+
+
+def test_retries_are_on_by_default_and_can_be_disabled():
+    from giskard.agents import LLMGenerator
+
+    assert LLMGenerator(model="fake/m").retry_policy is not None
+    assert LLMGenerator(model="fake/m", retry_policy=None).retry_policy is None

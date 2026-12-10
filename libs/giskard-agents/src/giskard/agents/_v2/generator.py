@@ -13,7 +13,7 @@ from any_llm.exceptions import (
 )
 from any_llm.types.completion import ChatCompletion
 from giskard.core import BaseRateLimiter
-from pydantic import BaseModel, Field, PrivateAttr
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 from ..generators._types import GenerationParams
 from ..generators.middleware import (
@@ -67,14 +67,21 @@ class ChatRun:
 
 
 class LLMGenerator(BaseModel):
-    """Generator on any-llm's OpenAI-shaped types (opt-in, ``any-llm`` extra)."""
+    """Generator on any-llm's OpenAI-shaped types (opt-in, ``any-llm`` extra).
+
+    Unknown fields are rejected so a typo'd ``retry_polcy`` is an error, not a
+    silently dropped setting (same rule as ``BaseGenerator``).
+    """
+
+    model_config = ConfigDict(extra="forbid")
 
     model: str = Field(
         description="'<provider>/<model>', e.g. 'gemini/gemini-3.5-flash'"
     )
     api_base: str | None = None
     params: GenerationParams = Field(default_factory=GenerationParams)
-    retry_policy: RetryPolicy | None = None
+    # Retries on by default, like ``GiskardLLMGenerator``; pass ``None`` to disable.
+    retry_policy: RetryPolicy | None = Field(default_factory=RetryPolicy)
     rate_limiter: BaseRateLimiter | None = None
     # Receive any-llm types: ``Sequence[Message]`` in, ``ChatCompletion`` out.
     middlewares: list[CompletionMiddleware] = Field(default_factory=list)
