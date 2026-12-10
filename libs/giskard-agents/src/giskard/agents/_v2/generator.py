@@ -55,6 +55,9 @@ class LLMGenerator(BaseModel):
         if not name:
             raise ValueError(f"Expected '<provider>/<model>', got {self.model!r}")
         loop = asyncio.get_running_loop()
+        # A client holds its loop, so the weak key alone never frees a closed one.
+        for closed in [lp for lp in self._clients if lp.is_closed()]:
+            del self._clients[closed]
         key = (self.model, self.api_base)
         cached = self._clients.get(loop)
         if cached is None or cached[0] != key:

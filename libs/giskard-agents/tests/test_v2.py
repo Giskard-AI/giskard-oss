@@ -1,3 +1,4 @@
+import asyncio
 import subprocess
 import sys
 from typing import Any
@@ -39,6 +40,10 @@ def fake_backend(monkeypatch):
     calls = _Calls()
 
     class Fake:
+        def __init__(self):
+            # Like a real httpx client, hold the loop the client was created on.
+            self.loop = asyncio.get_running_loop()
+
         async def acompletion(self, **kwargs):
             calls.append(kwargs)
             return calls.reply()
@@ -197,6 +202,17 @@ def test_client_is_cached_per_loop_and_rebuilt_on_model_change(fake_backend):
 
     asyncio.run(change_model_midway())
     assert len(creates()) == 4  # same loop, new model: rebuilt
+
+
+def test_clients_of_closed_loops_are_evicted(fake_backend):
+    from giskard.agents import LLMGenerator
+
+    generator = LLMGenerator(model="fake/m")
+    for _ in range(3):
+        asyncio.run(generator.complete([]))
+
+    # Each client holds its loop, so a weak key alone never frees closed loops.
+    assert len(generator._clients) == 1
 
 
 _USER_WITH_IMAGE = {
