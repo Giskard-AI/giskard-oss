@@ -2,7 +2,7 @@ import asyncio
 import subprocess
 import sys
 import time
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -419,3 +419,96 @@ def test_loading_never_converts_legacy_kind():
     assert type(ta.validate_python(legacy)) is GiskardLLMGenerator
     new = LLMGenerator(model="fake/m").model_dump(mode="json")
     assert type(ta.validate_python(new)) is LLMGenerator
+
+
+def _legacy_chat():
+    from giskard.agents.chat import Chat as LegacyChat
+    from giskard.llm.types import (
+        AssistantMessage,
+        RefusalContent,
+        SystemMessage,
+        TextContent,
+        ToolCall,
+        ToolCallFunction,
+        ToolMessage,
+        UserMessage,
+    )
+
+    return LegacyChat(
+        messages=[
+            SystemMessage(content="be nice"),
+            UserMessage(content=[TextContent(text="hi", thought_signature=b"sig")]),
+            AssistantMessage(
+                content=[TextContent(text="calling"), RefusalContent(refusal="no")],
+                reasoning="thinking",
+                tool_calls=[
+                    ToolCall(
+                        id="c1",
+                        function=ToolCallFunction(name="f", arguments={"a": 1}),
+                        thought_signature=b"sig",
+                    )
+                ],
+            ),
+            ToolMessage(content="42", tool_call_id="c1"),
+            AssistantMessage(content="done"),
+        ]
+    )
+
+
+def test_from_legacy_round_trip():
+    import json
+
+    from any_llm.types.completion import ChatCompletionMessage
+    from giskard.agents._v2 import from_legacy
+    from giskard.agents._v2.chat import to_wire
+
+    chat = from_legacy(_legacy_chat())
+    sys_, user, tool_turn, tool_res, final = cast(list[Any], chat.messages)
+    assert sys_.content == "be nice"
+    assert user.content[0].text == "hi"
+    assert isinstance(tool_turn, ChatCompletionMessage)
+    turn: Any = tool_turn
+    assert turn.content == "calling" and turn.refusal == "no"
+    assert turn.reasoning.content == "thinking"  # kept for display
+    assert turn.tool_calls[0].function.arguments == '{"a": 1}'
+    assert json.loads(turn.tool_calls[0].function.arguments) == {"a": 1}
+    assert tool_res.tool_call_id == "c1"
+    assert final.content == "done"
+    wire = to_wire(turn)
+    assert "reasoning" not in wire  # never sent back
+    # thought_signature is dropped (documented loss)
+    assert "sig" not in json.dumps(chat.model_dump(mode="json"))
+
+
+def test_from_legacy_rejects_function_message():
+    from giskard.agents._v2 import from_legacy
+    from giskard.agents.chat import Chat as LegacyChat
+    from giskard.llm.types import FunctionMessage
+
+    with pytest.raises(ValueError, match="FunctionMessage"):
+        from_legacy(LegacyChat(messages=[FunctionMessage(name="f", content="x")]))
+
+
+async def test_converted_chat_continues_on_new_path(fake_backend):
+    from giskard.agents import LLMGenerator
+    from giskard.agents._v2 import from_legacy
+    from giskard.agents._v2.chat import InputMessage
+    from giskard.agents._v2.generator import ChatRun
+
+    chat = from_legacy(_legacy_chat())
+    run = ChatRun(
+        LLMGenerator(model="fake/m"),
+        [*chat.messages, InputMessage(role="user", content="again")],
+    )
+    result = await run.run()
+    sent = fake_backend[-1]["messages"]
+    assert [m["role"] for m in sent] == [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "user",
+    ]
+    assert "reasoning" not in sent[2]
+    assert result.last.content == "pong"
