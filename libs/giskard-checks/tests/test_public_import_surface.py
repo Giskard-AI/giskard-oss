@@ -3,6 +3,8 @@ from pathlib import Path
 
 PACKAGE_SRC = Path(__file__).resolve().parents[1] / "src"
 UPSTREAM_ROOTS = ("giskard.agents",)
+# Documented public module for path-agnostic unions (not re-exported at the root).
+ALLOWED_SUBMODULES = ("giskard.agents.compat",)
 
 
 def _iter_python_files(root: Path):
@@ -32,7 +34,9 @@ def _violating_imports(path: Path):
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
             module = node.module or ""
-            if any(module.startswith(f"{root}.") for root in UPSTREAM_ROOTS):
+            if module not in ALLOWED_SUBMODULES and any(
+                module.startswith(f"{root}.") for root in UPSTREAM_ROOTS
+            ):
                 yield node.lineno, _format_import_statement(node)
         elif isinstance(node, ast.Import):
             violating_names = [
