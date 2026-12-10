@@ -7,6 +7,7 @@ from giskard.agents import (
     BaseSOM,
     ChatWorkflow,
     Generator,
+    LegacyBaseGenerator,
     MessageTemplate,
     TemplateReference,
     get_prompts_manager,
@@ -251,8 +252,8 @@ class BaseJudge(Discriminated):
             return cls.model_validate(payload)
         if isinstance(kind, str) and kind in BaseSOM.kinds():
             return cls._som_judge_from_provider_dict(payload)
-        if isinstance(kind, str) and kind in BaseGenerator.kinds():
-            return LLMChatJudge(generator=BaseGenerator.model_validate(payload))
+        if isinstance(kind, str) and kind in LegacyBaseGenerator.kinds():
+            return LLMChatJudge(generator=LegacyBaseGenerator.model_validate(payload))
         if "kind" in payload:
             raise ValueError(f"Kind {kind!r} is not registered for class {cls}")
 

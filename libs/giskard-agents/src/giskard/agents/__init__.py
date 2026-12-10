@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any
 from giskard.core.utils import get_lib_version
 
 if TYPE_CHECKING:
+    from ._v2 import LLMGenerator
     from .chat import Chat, LegacyChat
     from .context import RunContext
     from .embeddings import BaseEmbeddingModel, EmbeddingModel
@@ -29,6 +30,7 @@ if TYPE_CHECKING:
     from .workflow import ChatWorkflow, ErrorPolicy, StepType, TemplateReference
 
 _LAZY: dict[str, str] = {
+    "LLMGenerator": "._v2",
     "Chat": ".chat",
     "LegacyChat": ".chat",
     "RunContext": ".context",
@@ -81,6 +83,7 @@ __all__ = [
     "LegacyChat",
     "LegacyBaseGenerator",
     "LegacyGenerator",
+    "LLMGenerator",
     "Tool",
     "tool",
     "MessageTemplate",

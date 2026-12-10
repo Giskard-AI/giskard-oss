@@ -22,6 +22,7 @@ dependencies = [
 openai = ["giskard-llm[openai]>=1.0.3,<2"]
 google = ["giskard-llm[google]>=1.0.3,<2"]
 anthropic = ["giskard-llm[anthropic]>=1.0.3,<2"]
+any-llm = ["any-llm-sdk>=1.54.0,<2"]
 litellm = ["litellm>=1.95.0,!=1.107.0,<2"]
 all = ["giskard-llm[all]>=1.0.3,<2"]
 
@@ -46,6 +47,7 @@ markers = [
     "google: marks tests requiring the google-genai provider SDK",
     "anthropic: marks tests requiring the anthropic provider SDK",
     "litellm: marks tests requiring the optional litellm SDK",
+    "any_llm: marks tests requiring the optional any-llm SDK",
     "giskard_llm: marks tests requiring the giskard-llm routing layer",
 ]
 
@@ -63,6 +65,9 @@ select = ["I", "F401"]
 
 [tool.deptry]
 known_first_party = ["giskard"]  # giskard.* is a PEP 420 namespace shared by all workspace libs
+
+[tool.deptry.package_module_name_map]
+any-llm-sdk = "any_llm"  # optional extra, not installed in the lint env, so deptry can't discover the module name
 
 [tool.deptry.per_rule_ignores]
 "DEP002" = [

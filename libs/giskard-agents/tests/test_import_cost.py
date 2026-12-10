@@ -1,6 +1,7 @@
 import os
 import subprocess
 import sys
+from importlib.util import find_spec
 
 import pytest
 
@@ -38,6 +39,8 @@ def test_public_names_still_resolve():
     import giskard.agents as ga
 
     for name in ga.__all__:
+        if name == "LLMGenerator" and find_spec("any_llm") is None:
+            continue  # optional extra; its ImportError is covered in test_v2.py
         assert getattr(ga, name) is not None
     assert {"ChatWorkflow", "Generator", "MessageTemplate"} <= set(dir(ga))
     assert {"__version__", "__name__"} <= set(dir(ga))
