@@ -38,7 +38,8 @@ class _Message(Protocol):
     def content(self) -> "str | Sequence[_Part] | None": ...
 
 
-def _content_text(content: "str | Sequence[_Part] | None") -> str | None:
+def content_text(content: "str | Sequence[_Part] | None") -> str | None:
+    """Join the text of each content part with newlines; None if there is none."""
     if content is None or isinstance(content, str):
         return content
     texts = [t for t in (p.text for p in content) if t is not None]
@@ -67,7 +68,7 @@ def judged_text(message: _Message) -> str | None:
     Returns None when the message has neither; empty content is kept as ``""``.
     """
     parts = [
-        t for t in (_refusal(message), _content_text(message.content)) if t is not None
+        t for t in (_refusal(message), content_text(message.content)) if t is not None
     ]
     return "\n".join(parts) if parts else None
 

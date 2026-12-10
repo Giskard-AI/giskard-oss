@@ -1,7 +1,9 @@
-from giskard.core.messages import is_refusal, judged_text, transcript
+from giskard.core.messages import content_text, is_refusal, judged_text, transcript
 from giskard.llm.types import (
     AssistantMessage,
+    DeveloperMessage,
     RefusalContent,
+    SystemMessage,
     TextContent,
     ToolCall,
     ToolCallFunction,
@@ -44,3 +46,18 @@ def test_transcript_tool_calls():
     )
     assert transcript(m) == m.transcript
     assert transcript(m).splitlines()[1].startswith(">[tool_call:f:c1]: ")
+
+
+def test_content_text_joins_parts_and_keeps_plain_strings():
+    assert content_text("hi") == "hi"
+    assert content_text(None) is None
+    assert content_text([TextContent(text="a"), TextContent(text="b")]) == "a\nb"
+    assert content_text([]) is None
+
+
+def test_non_assistant_messages_share_core_text_and_transcript():
+    parts = [TextContent(text="a"), TextContent(text="b")]
+    for cls in (SystemMessage, DeveloperMessage, UserMessage):
+        m = cls(content=parts)
+        assert m.text == content_text(parts) == "a\nb"
+        assert m.transcript == transcript(m) == f"[{m.role}]: a\nb"
