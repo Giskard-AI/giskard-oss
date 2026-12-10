@@ -499,7 +499,7 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
         # Raise an error if the error mode is RAISE.
         if self.error_policy == ErrorPolicy.RAISE:
             raise WorkflowError(
-                "Step processing failed",
+                f"Step processing failed: {err}",
                 last_step=last_step,
                 exception=err,
             ) from err

@@ -4,6 +4,7 @@ import json
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from giskard.agents.errors import WorkflowError
 from giskard.agents.generators import BaseGenerator
 from giskard.agents.templates.prompts_manager import PromptsManager
 from giskard.agents.tools import tool
@@ -242,3 +243,10 @@ async def test_generator_response_format_param_retries_invalid_output(monkeypatc
     chat = await wf.chat("go").run()
 
     assert chat.output == Answer(value=3)
+
+
+async def test_workflow_error_message_includes_underlying_cause(start):
+    wf = start([("not json", [])])
+
+    with pytest.raises(WorkflowError, match="validation error"):
+        await wf.chat("go").with_output(Answer, num_retries=0).run()
