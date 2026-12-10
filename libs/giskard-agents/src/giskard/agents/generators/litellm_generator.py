@@ -15,6 +15,7 @@ from giskard.llm.utils import sanitize_schema_name
 from pydantic import Field
 
 from ..tools import Tool
+from ._deprecation import warn_once
 from ._types import GenerationParams
 from .base import BaseGenerator
 from .middleware import CompletionMiddleware, RetryMiddleware, RetryPolicy
@@ -68,6 +69,7 @@ class LiteLLMGenerator(BaseGenerator):
         """Fail fast if litellm is not installed."""
         super().model_post_init(__context)
         _import_litellm()
+        warn_once("generator", "The legacy LiteLLMGenerator")
 
     @override
     def _create_retry_middleware(self) -> LiteLLMRetryMiddleware | None:

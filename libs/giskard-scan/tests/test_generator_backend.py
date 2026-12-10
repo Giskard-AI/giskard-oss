@@ -10,7 +10,11 @@ pytest.importorskip("any_llm")
 async def test_recommendation_with_each_backend(
     backend: GeneratorBackend, monkeypatch: pytest.MonkeyPatch
 ):
-    from any_llm.types.completion import ChatCompletion, ChatCompletionMessage, Choice
+    from any_llm.types.completion import (  # pyright: ignore[reportMissingImports]
+        ChatCompletion,
+        ChatCompletionMessage,
+        Choice,
+    )
     from giskard.agents import Generator, LLMGenerator
     from giskard.llm.types import AssistantMessage, CompletionResponse
     from giskard.llm.types import Choice as LegacyChoice
