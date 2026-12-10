@@ -1,27 +1,37 @@
-from types import SimpleNamespace
-from typing import Any
+from typing import Any, Literal
 
 from any_llm.types.completion import ChatCompletionMessage
 from giskard.core.messages import transcript
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from ..context import RunContext
 from ..errors.serializable import Error
 
-# OpenAI-shaped: assistant turns are any-llm models, everything else plain dicts.
-type Message = ChatCompletionMessage | dict[str, Any]
+
+class ContentPart(BaseModel):
+    """One part of a multimodal turn; extra keys (``image_url``...) pass through."""
+
+    model_config = ConfigDict(extra="allow")
+
+    type: str
+    text: str | None = None
 
 
-def _view(message: Message) -> Any:
-    """Attribute view of a message so the shared ``core.messages`` helpers apply."""
-    if isinstance(message, ChatCompletionMessage):
-        return message
-    content = message.get("content")
-    if isinstance(content, list):
-        content = [
-            SimpleNamespace(type=p.get("type"), text=p.get("text")) for p in content
-        ]
-    return SimpleNamespace(role=message["role"], content=content)
+class InputMessage(BaseModel):
+    """A non-assistant turn (user, system, developer or tool) sent to the model."""
+
+    role: Literal["user", "system", "developer", "tool"]
+    content: str | list[ContentPart]
+    tool_call_id: str | None = None
+
+
+# Assistant turns are the provider's reply type; everything else is ours.
+type Message = ChatCompletionMessage | InputMessage
+
+
+def to_wire(message: Message) -> dict[str, Any]:
+    """OpenAI-format dict for any-llm, without unset (None) fields."""
+    return message.model_dump(exclude_none=True)
 
 
 class Chat[OutputType: BaseModel](BaseModel):
@@ -36,7 +46,7 @@ class Chat[OutputType: BaseModel](BaseModel):
 
     @property
     def transcript(self) -> str:
-        return "\n".join(transcript(_view(m)) for m in self.messages)
+        return "\n".join(transcript(m) for m in self.messages)
 
     @property
     def output(self) -> OutputType:

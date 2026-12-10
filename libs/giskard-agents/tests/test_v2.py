@@ -1,12 +1,13 @@
 import subprocess
 import sys
+from typing import Any
 
 import pytest
 
 pytestmark = pytest.mark.any_llm
 
 
-def _completion(text: str):
+def _completion(text: str | None, choices: int = 1):
     from any_llm.types.completion import ChatCompletion, ChatCompletionMessage, Choice
 
     return ChatCompletion(
@@ -20,20 +21,27 @@ def _completion(text: str):
                 finish_reason="stop",
                 message=ChatCompletionMessage(role="assistant", content=text),
             )
-        ],
+        ][:choices],
     )
+
+
+class _Calls(list[dict[str, Any]]):
+    """Recorded backend calls; ``reply`` builds the next completion."""
+
+    def reply(self):
+        return _completion("pong")
 
 
 @pytest.fixture
 def fake_backend(monkeypatch):
     from any_llm import AnyLLM
 
-    calls = []
+    calls = _Calls()
 
     class Fake:
         async def acompletion(self, **kwargs):
             calls.append(kwargs)
-            return _completion("pong")
+            return calls.reply()
 
     def create(provider, **kwargs):
         calls.append({"provider": provider, **kwargs})
@@ -45,9 +53,10 @@ def fake_backend(monkeypatch):
 
 async def test_complete(fake_backend):
     from giskard.agents import LLMGenerator
+    from giskard.agents._v2.chat import InputMessage
 
     response = await LLMGenerator(model="fake/m").complete(
-        [{"role": "user", "content": "ping"}]
+        [InputMessage(role="user", content="ping")]
     )
     assert response.choices[0].message.content == "pong"
     assert fake_backend[0]["provider"] == "fake"
@@ -84,6 +93,7 @@ def test_compat_unions_include_both_paths():
 
 
 def test_new_chat_output():
+    from any_llm.types.completion import ChatCompletionMessage
     from giskard.agents._v2 import Chat
     from pydantic import BaseModel
 
@@ -91,9 +101,10 @@ def test_new_chat_output():
         a: int
 
     chat = Chat(
-        messages=[{"role": "assistant", "content": '{"a": 1}'}], output_model=Out
+        messages=[ChatCompletionMessage(role="assistant", content='{"a": 1}')],
+        output_model=Out,
     )
-    assert chat.output == Out(a=1)  # dict assistant turn is promoted to the model
+    assert chat.output == Out(a=1)
 
 
 def test_without_extra_names_the_extra_and_base_imports_survive():
@@ -107,3 +118,130 @@ def test_without_extra_names_the_extra_and_base_imports_survive():
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
     assert "giskard-agents[any-llm]" in out.stdout
+
+
+async def test_run_exposes_structured_output(fake_backend):
+    from giskard.agents import LLMGenerator
+    from giskard.agents.generators import GenerationParams
+    from pydantic import BaseModel
+
+    class Out(BaseModel):
+        a: int
+
+    fake_backend.reply = lambda: _completion('{"a": 1}')
+    generator = LLMGenerator(
+        model="fake/m", params=GenerationParams(response_format=Out)
+    )
+
+    chat = await generator.chat("ping").run()
+
+    assert chat.output == Out(a=1)
+
+
+async def test_run_raises_clear_error_on_empty_choices(fake_backend):
+    from giskard.agents import LLMGenerator
+
+    fake_backend.reply = lambda: _completion(None, choices=0)
+
+    with pytest.raises(ValueError, match="no choices"):
+        await LLMGenerator(model="fake/m").chat("ping").run()
+
+
+async def test_complete_sends_tools_as_function_dicts_and_only_set_params(
+    fake_backend,
+):
+    from giskard.agents import LLMGenerator, tool
+    from giskard.agents._v2.chat import InputMessage
+    from giskard.agents.generators import GenerationParams
+
+    @tool
+    def add(a: int, b: int) -> int:
+        """Add two numbers."""
+        return a + b
+
+    await LLMGenerator(model="fake/m").complete(
+        [InputMessage(role="user", content="x")],
+        GenerationParams(tools=[add], max_tokens=5),
+    )
+
+    sent = fake_backend[1]
+    assert sent["max_tokens"] == 5
+    assert "temperature" not in sent  # unset params are not sent
+    assert [t["function"]["name"] for t in sent["tools"]] == ["add"]
+    assert sent["tools"][0]["type"] == "function"
+
+
+def test_client_is_cached_per_loop_and_rebuilt_on_model_change(fake_backend):
+    import asyncio
+
+    from giskard.agents import LLMGenerator
+
+    generator = LLMGenerator(model="fake/m")
+
+    async def two_calls():
+        await generator.complete([])
+        await generator.complete([])
+
+    def creates():
+        return [c for c in fake_backend if "provider" in c]
+
+    asyncio.run(two_calls())
+    assert len(creates()) == 1  # same loop: reused
+    asyncio.run(two_calls())
+    assert len(creates()) == 2  # new loop: new client
+
+    async def change_model_midway():
+        await generator.complete([])
+        generator.model = "fake/other"
+        await generator.complete([])
+
+    asyncio.run(change_model_midway())
+    assert len(creates()) == 4  # same loop, new model: rebuilt
+
+
+_USER_WITH_IMAGE = {
+    "role": "user",
+    "content": [
+        {"type": "text", "text": "what is this?"},
+        {"type": "image_url", "image_url": {"url": "http://x/y.png"}},
+    ],
+}
+
+
+def test_transcript_covers_multimodal_user_and_tool_turns():
+    from any_llm.types.completion import ChatCompletionMessage
+    from giskard.agents._v2 import Chat
+    from giskard.agents._v2.chat import InputMessage
+
+    chat = Chat(
+        messages=[
+            InputMessage.model_validate(_USER_WITH_IMAGE),
+            ChatCompletionMessage(role="assistant", content="a cat"),
+            InputMessage(role="tool", tool_call_id="1", content="r"),
+        ]
+    )
+
+    assert chat.transcript == "[user]: what is this?\n[assistant]: a cat\n[tool]: r"
+
+
+async def test_complete_sends_messages_in_openai_wire_format(fake_backend):
+    from any_llm.types.completion import ChatCompletionMessage
+    from giskard.agents import LLMGenerator
+    from giskard.agents._v2 import Chat
+    from giskard.agents._v2.chat import InputMessage
+
+    chat = Chat(
+        messages=[
+            InputMessage.model_validate(_USER_WITH_IMAGE),
+            ChatCompletionMessage(role="assistant", content="a cat"),
+            InputMessage(role="tool", tool_call_id="1", content="r"),
+        ]
+    )
+
+    await LLMGenerator(model="fake/m").complete(chat.messages)
+
+    assert fake_backend[1]["messages"] == [
+        _USER_WITH_IMAGE,
+        {"role": "assistant", "content": "a cat"},
+        {"role": "tool", "tool_call_id": "1", "content": "r"},
+    ]

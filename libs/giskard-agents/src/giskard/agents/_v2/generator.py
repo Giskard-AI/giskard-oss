@@ -8,7 +8,9 @@ from any_llm.types.completion import ChatCompletion
 from pydantic import BaseModel, Field, PrivateAttr
 
 from ..generators._types import GenerationParams
-from .chat import Chat, Message
+from .chat import Chat, InputMessage, Message, to_wire
+
+Role = Literal["user", "system", "developer"]
 
 
 class ChatRun:
@@ -21,14 +23,20 @@ class ChatRun:
         self.generator = generator
         self.messages = messages
 
-    def chat(self, message: str, role: str = "user") -> "ChatRun":
+    def chat(self, message: str, role: Role = "user") -> "ChatRun":
         return ChatRun(
-            self.generator, [*self.messages, {"role": role, "content": message}]
+            self.generator,
+            [*self.messages, InputMessage(role=role, content=message)],
         )
 
     async def run(self) -> Chat[Any]:
         response = await self.generator.complete(self.messages)
-        return Chat(messages=[*self.messages, response.choices[0].message])
+        if not response.choices:  # e.g. provider content filter
+            raise ValueError(f"Model {self.generator.model!r} returned no choices")
+        return Chat(
+            messages=[*self.messages, response.choices[0].message],
+            output_model=self.generator.params.response_format,
+        )
 
 
 class LLMGenerator(BaseModel):
@@ -76,7 +84,7 @@ class LLMGenerator(BaseModel):
             ]
         client, name = self._client()
         response = await client.acompletion(
-            model=name, messages=list(messages), **kwargs
+            model=name, messages=[to_wire(m) for m in messages], **kwargs
         )
         if not isinstance(response, ChatCompletion):  # stream is never requested
             raise TypeError(f"Unexpected any-llm response: {type(response).__name__}")
@@ -85,6 +93,6 @@ class LLMGenerator(BaseModel):
     def chat(
         self,
         message: str,
-        role: Literal["user", "assistant", "system", "developer"] = "user",
+        role: Role = "user",
     ) -> ChatRun:
-        return ChatRun(self, [{"role": role, "content": message}])
+        return ChatRun(self, [InputMessage(role=role, content=message)])
