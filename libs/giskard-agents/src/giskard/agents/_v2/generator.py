@@ -1,5 +1,6 @@
 import asyncio
 import weakref
+from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from typing import Any, Literal, Self, override
 
@@ -11,8 +12,8 @@ from any_llm.exceptions import (
     UpstreamProviderError,
 )
 from any_llm.types.completion import ChatCompletion
-from giskard.core import BaseRateLimiter
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
+from giskard.core import BaseRateLimiter, Discriminated, discriminated_base
+from pydantic import ConfigDict, Field, PrivateAttr
 
 from ..generators._types import GenerationParams
 from ..generators.middleware import (
@@ -66,7 +67,25 @@ class ChatRun:
         )
 
 
-class LLMGenerator(BaseModel):
+@discriminated_base
+class BaseLLMGenerator(Discriminated, ABC):
+    """Abstract base of any-llm-path generators, separate from the legacy ``BaseGenerator``.
+
+    Kinds share the one global registry, so a legacy kind never resolves here and
+    loading never migrates a legacy config to the new path.
+    """
+
+    @abstractmethod
+    async def complete(
+        self,
+        messages: Sequence[Message],
+        params: GenerationParams | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> ChatCompletion: ...
+
+
+@BaseLLMGenerator.register("any_llm")
+class LLMGenerator(BaseLLMGenerator):
     """Generator on any-llm's OpenAI-shaped types (opt-in, ``any-llm`` extra).
 
     Unknown fields are rejected so a typo'd ``retry_polcy`` is an error, not a

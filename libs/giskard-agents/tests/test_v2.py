@@ -380,3 +380,42 @@ async def test_rate_limiter_throttles_every_retry_attempt(fake_backend):
 
     # Retry sits outside the limiter, so the retried attempt waits for its slot too.
     assert time.monotonic() - start >= 0.15
+
+
+def test_new_path_roundtrip_with_and_without_retry():
+    from giskard.agents import LLMGenerator
+    from giskard.agents._v2.generator import AnyLLMRetryMiddleware, BaseLLMGenerator
+    from giskard.agents.generators import RetryPolicy
+
+    for gen in (
+        LLMGenerator(model="fake/m"),
+        LLMGenerator(model="fake/m", retry_policy=None),
+        LLMGenerator(
+            model="fake/m",
+            retry_policy=RetryPolicy(max_attempts=7),
+            middlewares=[AnyLLMRetryMiddleware(retry_policy=RetryPolicy())],
+        ),
+    ):
+        dumped = gen.model_dump(mode="json")
+        assert dumped["kind"] == "any_llm"
+        loaded = BaseLLMGenerator.model_validate(dumped)
+        assert type(loaded) is LLMGenerator
+        assert loaded == gen
+        assert loaded.model_dump(mode="json") == dumped
+
+
+def test_loading_never_converts_legacy_kind():
+    from giskard.agents import LLMGenerator
+    from giskard.agents._v2.generator import BaseLLMGenerator
+    from giskard.agents.compat import BaseGenerator
+    from giskard.agents.generators import GiskardLLMGenerator
+    from pydantic import TypeAdapter
+
+    legacy = GiskardLLMGenerator(model="m").model_dump(mode="json")
+    assert legacy["kind"] == "giskard_llm"
+    with pytest.raises(ValueError):
+        BaseLLMGenerator.model_validate(legacy)
+    ta = TypeAdapter(BaseGenerator)
+    assert type(ta.validate_python(legacy)) is GiskardLLMGenerator
+    new = LLMGenerator(model="fake/m").model_dump(mode="json")
+    assert type(ta.validate_python(new)) is LLMGenerator
