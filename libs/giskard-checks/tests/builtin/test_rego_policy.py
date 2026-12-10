@@ -79,6 +79,7 @@ def test_rego_policy_requires_regorus_on_model_validate_json(
         Check.model_validate_json(payload)
 
 
+@_skip_if_no_regorus
 async def test_no_match_on_key_fails() -> None:
     check = _check(target_key="trace.last.metadata.missing")
     trace = await Trace.from_interactions(
@@ -93,6 +94,7 @@ async def test_no_match_on_key_fails() -> None:
     assert "No value found" in result.message
 
 
+@_skip_if_no_regorus
 async def test_serialization_round_trip() -> None:
     check = _check(name="authz", data={"roles": ["admin"]})
     payload = check.model_dump()

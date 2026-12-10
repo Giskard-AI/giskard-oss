@@ -15,7 +15,9 @@ from ..utils.optional_deps import require_optional_dependency
 _REGORUS_INSTALL_HINT = (
     "The regorus dependency is required to run RegoPolicy. "
     "Install it with: pip install 'giskard-checks[regorus]' "
-    "(installs the celine-regorus PyPI wheel; imports as regorus)."
+    "(installs the celine-regorus PyPI wheel; imports as regorus). "
+    "celine-regorus publishes no wheel or source distribution for Windows "
+    "or linux/aarch64, so RegoPolicy is unavailable on those platforms."
 )
 
 _POLICY_FILENAME = "giskard_policy.rego"
