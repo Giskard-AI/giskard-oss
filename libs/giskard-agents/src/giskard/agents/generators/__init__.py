@@ -11,6 +11,8 @@ from .middleware import (
 )
 
 Generator = GiskardLLMGenerator
+LegacyGenerator = GiskardLLMGenerator
+LegacyBaseGenerator = BaseGenerator
 
 if TYPE_CHECKING:
     # Only imported for type checkers; the real import requires the optional
@@ -19,6 +21,8 @@ if TYPE_CHECKING:
 
 __all__ = [
     "Generator",
+    "LegacyGenerator",
+    "LegacyBaseGenerator",
     "GenerationParams",
     "BaseGenerator",
     "GiskardLLMGenerator",
