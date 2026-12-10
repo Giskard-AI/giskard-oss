@@ -9,6 +9,6 @@ except ImportError as exc:
     ) from exc
 
 from .chat import Chat
-from .generator import ChatRun, LLMGenerator
+from .generator import LLMGenerator
 
-__all__ = ["Chat", "ChatRun", "LLMGenerator"]
+__all__ = ["Chat", "LLMGenerator"]

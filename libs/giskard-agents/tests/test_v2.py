@@ -127,29 +127,27 @@ def test_without_extra_names_the_extra_and_base_imports_survive():
 
 async def test_run_exposes_structured_output(fake_backend):
     from giskard.agents import LLMGenerator
-    from giskard.agents.generators import GenerationParams
     from pydantic import BaseModel
 
     class Out(BaseModel):
         a: int
 
     fake_backend.reply = lambda: _completion('{"a": 1}')
-    generator = LLMGenerator(
-        model="fake/m", params=GenerationParams(response_format=Out)
-    )
 
-    chat = await generator.chat("ping").run()
+    chat = await LLMGenerator(model="fake/m").chat("ping").with_output(Out).run()
 
     assert chat.output == Out(a=1)
 
 
 async def test_run_raises_clear_error_on_empty_choices(fake_backend):
     from giskard.agents import LLMGenerator
+    from giskard.agents.errors import WorkflowError
 
     fake_backend.reply = lambda: _completion(None, choices=0)
 
-    with pytest.raises(ValueError, match="no choices"):
+    with pytest.raises(WorkflowError, match="Step processing failed") as exc:
         await LLMGenerator(model="fake/m").chat("ping").run()
+    assert "empty choices" in str(exc.value.exception)
 
 
 async def test_complete_sends_tools_as_function_dicts_and_only_set_params(

@@ -40,6 +40,17 @@ class Chat[OutputType: BaseModel](BaseModel):
     context: RunContext = Field(default_factory=RunContext)
     error: Error | None = None
 
+    @staticmethod
+    def build_message(role: str, text: str) -> Message:
+        """Construction seam used by the shared workflow."""
+        if role == "assistant":
+            return ChatCompletionMessage(role="assistant", content=text)
+        return InputMessage.model_validate({"role": role, "content": text})
+
+    @staticmethod
+    def build_tool_message(tool_call_id: str, content: str) -> Message:
+        return InputMessage(role="tool", content=content, tool_call_id=tool_call_id)
+
     @property
     def last(self) -> Message:
         return self.messages[-1]

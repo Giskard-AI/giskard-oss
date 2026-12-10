@@ -1,0 +1,185 @@
+"""One ChatWorkflow loop serves both the legacy and the any-llm path (ENG-2341)."""
+
+import json
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from giskard.agents.generators import BaseGenerator
+from giskard.agents.templates.prompts_manager import PromptsManager
+from giskard.agents.tools import tool
+from giskard.agents.workflow import ChatWorkflow
+from giskard.core.messages import content_text
+from pydantic import BaseModel
+
+
+class Answer(BaseModel):
+    value: int
+
+
+@tool
+def double(n: int) -> str:
+    """Double a number.
+
+    Parameters
+    ----------
+    n : int
+        Number to double.
+    """
+    return str(n * 2)
+
+
+def _legacy(replies: list[tuple[str | None, list[tuple[str, str]]]]):
+    from giskard.llm.types import (
+        AssistantMessage,
+        Choice,
+        CompletionResponse,
+        ToolCall,
+        ToolCallFunction,
+    )
+
+    gen = MagicMock(spec=BaseGenerator)
+    gen.complete = AsyncMock(
+        side_effect=[
+            CompletionResponse(
+                choices=[
+                    Choice(
+                        index=0,
+                        finish_reason="stop",
+                        message=AssistantMessage(
+                            content=text,
+                            tool_calls=[
+                                ToolCall(
+                                    id=f"c{i}",
+                                    # model_construct: legacy validates arguments on build
+                                    function=ToolCallFunction.model_construct(
+                                        name=n, arguments=a
+                                    ),
+                                )
+                                for i, (n, a) in enumerate(calls)
+                            ]
+                            or None,
+                        ),
+                    )
+                ]
+            )
+            for text, calls in replies
+        ]
+    )
+    return ChatWorkflow(generator=gen)
+
+
+def _new(monkeypatch, replies: list[tuple[str | None, list[tuple[str, str]]]]):
+    from any_llm import AnyLLM
+    from any_llm.types.completion import (
+        ChatCompletion,
+        ChatCompletionMessage,
+        ChatCompletionMessageFunctionToolCall,
+        Choice,
+        Function,
+    )
+    from giskard.agents import LLMGenerator
+
+    queue = [
+        ChatCompletion(
+            id="x",
+            created=0,
+            model="fake",
+            object="chat.completion",
+            choices=[
+                Choice(
+                    index=0,
+                    finish_reason="stop",
+                    message=ChatCompletionMessage(
+                        role="assistant",
+                        content=text,
+                        tool_calls=[
+                            ChatCompletionMessageFunctionToolCall(
+                                id=f"c{i}",
+                                type="function",
+                                function=Function(name=n, arguments=a),
+                            )
+                            for i, (n, a) in enumerate(calls)
+                        ]
+                        or None,
+                    ),
+                )
+            ],
+        )
+        for text, calls in replies
+    ]
+
+    class Fake:
+        async def acompletion(self, **kwargs):
+            return queue.pop(0)
+
+    monkeypatch.setattr(AnyLLM, "create", staticmethod(lambda *a, **k: Fake()))
+    return LLMGenerator(model="fake/m").template_workflow()
+
+
+@pytest.fixture(params=["legacy", pytest.param("new", marks=pytest.mark.any_llm)])
+def start(request, monkeypatch):
+    def make(replies):
+        if request.param == "legacy":
+            return _legacy(replies)
+        return _new(monkeypatch, replies)
+
+    return make
+
+
+async def test_templated_workflow_with_tools_and_structured_output(start, tmp_path):
+    (tmp_path / "ask.j2").write_text("Double {{ n }}, then answer in JSON.")
+    wf = start(
+        [
+            (None, [("double", json.dumps({"n": 21}))]),
+            (json.dumps({"value": 42}), []),
+        ]
+    )
+    workflow = (
+        wf.template("ask.j2")
+        .with_inputs(n=21)
+        .with_tools(double)
+        .with_output(Answer)
+        .model_copy(
+            update={"prompt_manager": PromptsManager(default_prompts_path=tmp_path)}
+        )
+    )
+
+    chat = await workflow.run()
+
+    assert chat.output == Answer(value=42)
+    assert content_text(chat.messages[0].content) == "Double 21, then answer in JSON."
+    tool_msg = chat.messages[2]
+    assert tool_msg.role == "tool" and content_text(tool_msg.content) == "42"
+    assert tool_msg.tool_call_id == "c0"
+    assert "[tool]: 42" in chat.transcript
+
+
+async def test_malformed_tool_arguments_become_tool_error_and_loop_continues(
+    start,
+):
+    wf = start([(None, [("double", "{not json")]), ("sorry", [])])
+
+    chat = await wf.chat("go").with_tools(double).run()
+
+    tool_text = content_text(chat.messages[2].content)
+    assert chat.messages[2].role == "tool"
+    assert tool_text is not None and "Invalid" in tool_text
+    assert content_text(chat.last.content) == "sorry"
+
+
+async def test_non_object_tool_arguments_become_tool_error(start):
+    wf = start([(None, [("double", "[1]")]), ("ok", [])])
+
+    chat = await wf.chat("go").with_tools(double).run()
+
+    assert chat.messages[2].role == "tool"
+    assert not chat.failed
+
+
+@pytest.mark.any_llm
+async def test_generator_template_returns_shared_workflow():
+    from giskard.agents import LLMGenerator
+
+    wf = LLMGenerator(model="fake/m").template("ask.j2")
+
+    assert isinstance(wf, ChatWorkflow)
