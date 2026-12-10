@@ -27,6 +27,10 @@ class Chat[OutputType: BaseModel](BaseModel):
         )
 
     @staticmethod
+    def coerce_message(message: ChatMessage) -> ChatMessage:
+        return message
+
+    @staticmethod
     def build_tool_message(tool_call_id: str, content: str) -> ChatMessage:
         return ToolMessage(tool_call_id=tool_call_id, content=content)
 

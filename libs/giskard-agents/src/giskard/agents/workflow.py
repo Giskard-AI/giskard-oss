@@ -328,6 +328,8 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
                 message = MessageTemplate(role=role, content_template=message)
             else:
                 message = self._chat_type().build_message(role, message)
+        elif not isinstance(message, MessageTemplate):
+            message = self._chat_type().coerce_message(message)
 
         return self.model_copy(update={"messages": [*self.messages, message]})
 

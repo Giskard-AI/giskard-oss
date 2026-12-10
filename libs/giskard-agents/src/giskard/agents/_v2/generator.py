@@ -163,4 +163,6 @@ class LLMGenerator(BaseModel):
         from ..workflow import ChatWorkflow
 
         # shortcut: the static compat.BaseGenerator is legacy-only, so cast.
-        return ChatWorkflow(generator=cast(Any, self))
+        return ChatWorkflow(
+            generator=cast(Any, self), output_model=self.params.response_format
+        )

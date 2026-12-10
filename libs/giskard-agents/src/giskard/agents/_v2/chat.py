@@ -50,6 +50,17 @@ class Chat[OutputType: BaseModel](BaseModel):
         return InputMessage.model_validate({"role": role, "content": text})
 
     @staticmethod
+    def coerce_message(message: Any) -> Message:
+        """Accept a legacy message and convert it; new-path messages pass through."""
+        if isinstance(message, ChatCompletionMessage | InputMessage):
+            return message
+        if isinstance(message, dict):
+            return InputMessage.model_validate(message)
+        from .bridge import legacy_message  # bridge imports this module
+
+        return legacy_message(message)
+
+    @staticmethod
     def build_tool_message(tool_call_id: str, content: str) -> Message:
         return InputMessage(role="tool", content=content, tool_call_id=tool_call_id)
 

@@ -68,7 +68,11 @@ def _legacy(replies: list[tuple[str | None, list[tuple[str, str]]]]):
     return ChatWorkflow(generator=gen)
 
 
-def _new(monkeypatch, replies: list[tuple[str | None, list[tuple[str, str]]]]):
+def _new(
+    monkeypatch,
+    replies: list[tuple[str | None, list[tuple[str, str]]]],
+    **generator_kwargs,
+):
     from any_llm import AnyLLM
     from any_llm.types.completion import (
         ChatCompletion,
@@ -113,7 +117,7 @@ def _new(monkeypatch, replies: list[tuple[str | None, list[tuple[str, str]]]]):
             return queue.pop(0)
 
     monkeypatch.setattr(AnyLLM, "create", staticmethod(lambda *a, **k: Fake()))
-    return LLMGenerator(model="fake/m").template_workflow()
+    return LLMGenerator(model="fake/m", **generator_kwargs).template_workflow()
 
 
 @pytest.fixture(params=["legacy", pytest.param("new", marks=pytest.mark.any_llm)])
@@ -183,3 +187,58 @@ async def test_generator_template_returns_shared_workflow():
     wf = LLMGenerator(model="fake/m").template("ask.j2")
 
     assert isinstance(wf, ChatWorkflow)
+
+
+@pytest.mark.any_llm
+async def test_generator_response_format_param_parses_output(monkeypatch):
+    from giskard.agents.generators import GenerationParams
+
+    wf = _new(
+        monkeypatch,
+        [(json.dumps({"value": 7}), [])],
+        params=GenerationParams(response_format=Answer),
+    )
+
+    chat = await wf.chat("go").run()
+
+    assert chat.output == Answer(value=7)
+
+
+@pytest.mark.any_llm
+async def test_new_path_accepts_legacy_messages(monkeypatch):
+    from giskard.llm.types import AssistantMessage, UserMessage
+
+    wf = _new(monkeypatch, [("ok", [])])
+
+    chat = await (
+        wf.chat(UserMessage(content="hi")).chat(AssistantMessage(content="yo")).run()
+    )
+
+    assert [m.role for m in chat.messages] == ["user", "assistant", "assistant"]
+    assert content_text(chat.messages[0].content) == "hi"
+    assert content_text(chat.messages[1].content) == "yo"
+
+
+@pytest.mark.any_llm
+async def test_new_path_accepts_dict_messages(monkeypatch):
+    wf = _new(monkeypatch, [("ok", [])])
+
+    chat = await wf.chat({"role": "user", "content": "hi"}).run()  # type: ignore[arg-type]
+
+    assert chat.messages[0].role == "user"
+    assert content_text(chat.messages[0].content) == "hi"
+
+
+@pytest.mark.any_llm
+async def test_generator_response_format_param_retries_invalid_output(monkeypatch):
+    from giskard.agents.generators import GenerationParams
+
+    wf = _new(
+        monkeypatch,
+        [("not json", []), (json.dumps({"value": 3}), [])],
+        params=GenerationParams(response_format=Answer),
+    )
+
+    chat = await wf.chat("go").run()
+
+    assert chat.output == Answer(value=3)
