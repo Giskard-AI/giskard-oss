@@ -36,7 +36,11 @@ def test_backend_with_instance_rejected():
 
 def _patch_backends(monkeypatch: pytest.MonkeyPatch, text: str) -> None:
     """Make both generator classes answer ``text`` without any network call."""
-    from any_llm.types.completion import ChatCompletion, ChatCompletionMessage, Choice
+    from any_llm.types.completion import (  # pyright: ignore[reportMissingImports]
+        ChatCompletion,
+        ChatCompletionMessage,
+        Choice,
+    )
     from giskard.llm.types import AssistantMessage, CompletionResponse
     from giskard.llm.types import Choice as LegacyChoice
 
