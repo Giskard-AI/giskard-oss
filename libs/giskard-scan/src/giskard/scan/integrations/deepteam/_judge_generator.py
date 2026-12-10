@@ -17,6 +17,8 @@ a schema we return raw text via ``complete``.
 import asyncio
 from typing import Any
 
+from giskard.core.messages import judged_text
+
 from .._shared import await_on_loop
 
 
@@ -50,7 +52,11 @@ def make_deepeval_llm(
                 return chat.output
             messages = [{"role": "user", "content": prompt}]
             response = await self._giskard.complete(messages)
-            return response.choices[0].message.text if response.choices else ""
+            return (
+                judged_text(response.choices[0].message) or ""
+                if response.choices
+                else ""
+            )
 
         def generate(
             self, prompt: str, schema: Any = None, *args: Any, **kwargs: Any
