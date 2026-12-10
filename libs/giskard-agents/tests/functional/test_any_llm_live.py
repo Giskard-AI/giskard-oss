@@ -8,18 +8,21 @@ Run with ``make test-functional PACKAGE=giskard-agents``.
 import asyncio
 import os
 import threading
+import time
 from typing import Any
 
 import pytest
 
 # Collected even with -m "not functional", so skip the module without the extra.
 exceptions = pytest.importorskip("any_llm.exceptions")
+ChatCompletion = pytest.importorskip("any_llm.types.completion").ChatCompletion
 AuthenticationError = exceptions.AuthenticationError
 ModelNotFoundError = exceptions.ModelNotFoundError
 
 from giskard.agents import LLMGenerator, tool  # noqa: E402
 from giskard.agents._v2.chat import InputMessage  # noqa: E402
 from giskard.agents.generators import GenerationParams  # noqa: E402
+from giskard.agents.generators.middleware import CompletionMiddleware  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
 pytestmark = [pytest.mark.functional, pytest.mark.any_llm]
@@ -173,3 +176,36 @@ async def test_generator_reused_across_event_loops(make_generator):
         thread.join()
 
     assert not errors
+
+
+async def test_rate_limiter_spaces_concurrent_calls(make_generator):
+    from giskard.core import MinIntervalRateLimiter
+
+    generator = make_generator().with_rate_limiter(
+        MinIntervalRateLimiter(min_interval=0.3)
+    )
+
+    start = time.monotonic()
+    await asyncio.gather(*(generator.complete([_user("Say ok")]) for _ in range(4)))
+
+    # 4 calls need 3 intervals; allow some slack for clock granularity.
+    assert time.monotonic() - start >= 0.8
+
+
+_seen: list[tuple[type, type]] = []
+
+
+@CompletionMiddleware.register("functional_any_llm_spy")
+class _Spy(CompletionMiddleware):
+    async def call(self, messages, params, metadata, next_fn):
+        response = await next_fn(messages, params, metadata)
+        _seen.append((type(messages[0]), type(response)))
+        return response
+
+
+async def test_middleware_wraps_real_call(make_generator):
+    _seen.clear()
+    generator = make_generator().model_copy(update={"middlewares": [_Spy()]})
+    await generator.complete([_user("Say ok")])
+
+    assert _seen == [(InputMessage, ChatCompletion)]

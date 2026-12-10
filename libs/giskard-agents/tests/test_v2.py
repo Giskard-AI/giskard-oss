@@ -1,6 +1,7 @@
 import asyncio
 import subprocess
 import sys
+import time
 from typing import Any, cast
 
 import pytest
@@ -261,6 +262,124 @@ async def test_complete_sends_messages_in_openai_wire_format(fake_backend):
         {"role": "assistant", "content": "a cat"},
         {"role": "tool", "tool_call_id": "1", "content": "r"},
     ]
+
+
+async def test_retries_transient_failures_once_per_attempt(fake_backend):
+    from any_llm.exceptions import RateLimitError
+    from giskard.agents import LLMGenerator
+
+    outcomes = [RateLimitError("slow down"), RateLimitError("slow down")]
+
+    def reply():
+        if outcomes:
+            raise outcomes.pop()
+        return _completion("pong")
+
+    fake_backend.reply = reply
+    generator = LLMGenerator(model="fake/m").with_retries(3, base_delay=0.001)
+
+    response = await generator.complete([])
+
+    assert response.choices[0].message.content == "pong"
+    assert len([c for c in fake_backend if "model" in c]) == 3  # no SDK-level retries
+    assert fake_backend[0]["max_retries"] == 0
+
+
+async def test_non_transient_errors_are_not_retried(fake_backend):
+    from any_llm.exceptions import AuthenticationError
+    from giskard.agents import LLMGenerator
+
+    def reply():
+        raise AuthenticationError("nope")
+
+    fake_backend.reply = reply
+    with pytest.raises(AuthenticationError):
+        await (
+            LLMGenerator(model="fake/m").with_retries(3, base_delay=0.001).complete([])
+        )
+    assert len([c for c in fake_backend if "model" in c]) == 1
+
+
+async def test_rate_limiter_and_user_middleware_run(fake_backend):
+    from giskard.agents import LLMGenerator
+    from giskard.agents.generators.middleware import CompletionMiddleware
+    from giskard.core import MinIntervalRateLimiter
+
+    seen = []
+
+    class Spy(CompletionMiddleware):
+        async def call(self, messages, params, metadata, next_fn):
+            seen.append(metadata)
+            return await next_fn(messages, params, metadata)
+
+    limiter = MinIntervalRateLimiter(min_interval=0.2)
+    generator = LLMGenerator(model="fake/m", middlewares=[Spy()]).with_rate_limiter(
+        limiter
+    )
+    start = time.monotonic()
+    await asyncio.gather(*(generator.complete([], metadata={"k": 1}) for _ in range(3)))
+    assert seen == [{"k": 1}] * 3
+    assert time.monotonic() - start >= 0.35  # 2 enforced gaps of 0.2s
+
+
+def test_unknown_field_is_rejected():
+    from giskard.agents import LLMGenerator
+
+    with pytest.raises(ValueError, match="retry_polcy"):
+        LLMGenerator.model_validate({"model": "fake/m", "retry_polcy": None})
+
+
+def test_retries_are_on_by_default_and_can_be_disabled():
+    from giskard.agents import LLMGenerator
+
+    assert LLMGenerator(model="fake/m").retry_policy is not None
+    assert LLMGenerator(model="fake/m", retry_policy=None).retry_policy is None
+
+
+@pytest.mark.parametrize(
+    "error_name",
+    ["RateLimitError", "ProviderError", "UpstreamProviderError", "GatewayTimeoutError"],
+)
+async def test_every_transient_error_type_is_retried(fake_backend, error_name):
+    import any_llm.exceptions as exc
+    from giskard.agents import LLMGenerator
+
+    failures = [getattr(exc, error_name)("boom")]
+
+    def reply():
+        if failures:
+            raise failures.pop()
+        return _completion("pong")
+
+    fake_backend.reply = reply
+    generator = LLMGenerator(model="fake/m").with_retries(2, base_delay=0.001)
+
+    assert (await generator.complete([])).choices[0].message.content == "pong"
+
+
+async def test_rate_limiter_throttles_every_retry_attempt(fake_backend):
+    from any_llm.exceptions import RateLimitError
+    from giskard.agents import LLMGenerator
+    from giskard.core import MinIntervalRateLimiter
+
+    failures = [RateLimitError("slow down")]
+
+    def reply():
+        if failures:
+            raise failures.pop()
+        return _completion("pong")
+
+    fake_backend.reply = reply
+    generator = (
+        LLMGenerator(model="fake/m")
+        .with_retries(2, base_delay=0.001)
+        .with_rate_limiter(MinIntervalRateLimiter(min_interval=0.2))
+    )
+    start = time.monotonic()
+    await generator.complete([])
+
+    # Retry sits outside the limiter, so the retried attempt waits for its slot too.
+    assert time.monotonic() - start >= 0.15
 
 
 def _legacy_chat():
