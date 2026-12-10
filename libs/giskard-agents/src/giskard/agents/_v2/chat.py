@@ -31,7 +31,9 @@ type Message = ChatCompletionMessage | InputMessage
 
 def to_wire(message: Message) -> dict[str, Any]:
     """OpenAI-format dict for any-llm, without unset (None) fields."""
-    return message.model_dump(exclude_none=True)
+    # Reasoning is display-only, never replayed to a provider.
+    exclude = {"reasoning"} if isinstance(message, ChatCompletionMessage) else None
+    return message.model_dump(exclude_none=True, exclude=exclude)
 
 
 class Chat[OutputType: BaseModel](BaseModel):
