@@ -86,8 +86,15 @@ def test_resolve_value_env_var(monkeypatch):
     assert _resolve_value("os.environ/TEST_KEY_123") == "resolved-value"
 
 
-def test_resolve_value_env_var_missing():
-    assert _resolve_value("os.environ/NONEXISTENT_VAR_XYZ") is None
+def test_resolve_value_env_var_missing(monkeypatch):
+    monkeypatch.delenv("NONEXISTENT_VAR_XYZ", raising=False)
+    with pytest.raises(ValueError, match="NONEXISTENT_VAR_XYZ"):
+        _resolve_value("os.environ/NONEXISTENT_VAR_XYZ")
+
+
+def test_resolve_value_env_var_empty_name():
+    with pytest.raises(ValueError, match="referenced in provider config is not set"):
+        _resolve_value("os.environ/")
 
 
 # -- _create_provider ----------------------------------------------------------
@@ -144,6 +151,21 @@ def test_client_configure_env_resolution(monkeypatch):
             "openai", api_key="resolved-key"
         )  # pragma: allowlist secret
         assert provider is mock_provider
+
+
+def test_client_configure_missing_env_var_raises_without_fallback(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "default-account-key")
+    monkeypatch.delenv("MY_MISSING_KEY", raising=False)
+
+    client = LLMClient()
+    client.configure(
+        "test-openai", provider="openai", api_key="os.environ/MY_MISSING_KEY"
+    )  # pragma: allowlist secret
+
+    with patch("giskard.llm.routing._create_provider") as mock_create:
+        with pytest.raises(ValueError, match="MY_MISSING_KEY"):
+            client._get_provider("test-openai")
+        mock_create.assert_not_called()
 
 
 def test_client_named_aliases_route_correctly():
