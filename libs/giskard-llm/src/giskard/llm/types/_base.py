@@ -1,3 +1,5 @@
+import base64
+import binascii
 import json
 from typing import Annotated, Any, ClassVar
 
@@ -17,7 +19,7 @@ from ._serialization import get_serializer, register_serializer
 class _BaseModel(BaseModel):
     """Shared base for all giskard-llm response models. Defaults model_dump to exclude None fields."""
 
-    # Fields kept on the model but never sent to a provider API.
+    # Fields kept on the model but never sent to a provider API; every provider dump must pass `provider` in context so these are stripped.
     _wire_excluded: ClassVar[frozenset[str]] = frozenset()
 
     def model_dump(self, **kwargs: Any) -> dict[str, Any]:
@@ -68,4 +70,24 @@ def _serialize_json(value: Any, info: FieldSerializationInfo) -> Any:
 
 ArgumentDict = Annotated[
     dict[str, object], BeforeValidator(_coerce_json), PlainSerializer(_serialize_json)
+]
+
+
+def _coerce_b64_bytes(value: Any) -> Any:
+    if isinstance(value, str):
+        try:
+            return base64.b64decode(value.encode("ascii"), validate=True)
+        except (ValueError, binascii.Error) as exc:
+            raise ValueError("Invalid base64-encoded bytes") from exc
+    return value
+
+
+def _serialize_b64_bytes(value: bytes) -> str:
+    return base64.b64encode(value).decode("ascii")
+
+
+Base64Bytes = Annotated[
+    bytes,
+    BeforeValidator(_coerce_b64_bytes),
+    PlainSerializer(_serialize_b64_bytes, return_type=str),
 ]
