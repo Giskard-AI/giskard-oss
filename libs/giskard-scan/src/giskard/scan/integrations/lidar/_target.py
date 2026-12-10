@@ -11,7 +11,7 @@ import uuid
 from typing import Any
 
 # BaseGenerator is the workspace giskard.agents type — always importable, no lidar needed.
-from giskard.agents import BaseGenerator
+from giskard.agents import LegacyBaseGenerator
 
 # Message/Response/make_response come from lidar's compat layer — import LAZILY inside
 # _call_model (below), NOT here, so this module imports without lidar installed.
@@ -20,7 +20,7 @@ from giskard.checks import DatasetInputGenerator, Interact, Interaction, Target,
 from pydantic import PrivateAttr
 
 
-class ScanTargetGenerator(BaseGenerator):
+class ScanTargetGenerator(LegacyBaseGenerator):
     """Presents a scan Target to lidar as a lidar Target.
 
     Subclasses lidar's BaseGenerator (Pydantic) so it satisfies lidar's

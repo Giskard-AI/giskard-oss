@@ -6,7 +6,8 @@ from typing import cast, override
 
 from garak.attempt import Conversation, Message
 from garak.generators.openai import OpenAICompatible
-from giskard.agents import BaseGenerator
+from giskard.agents.compat import BaseGenerator
+from giskard.core.messages import judged_text
 from giskard.llm.types import ChatMessageParam
 
 from .._shared import await_on_loop
@@ -76,7 +77,7 @@ class GiskardJudgeGenerator(OpenAICompatible):
     ) -> "list[Message | None]":
         messages = _conversation_to_messages(prompt)
         response = await_on_loop(self._giskard.complete(messages), self._loop)
-        text = response.choices[0].message.text if response.choices else None
+        text = judged_text(response.choices[0].message) if response.choices else None
         return [Message(text=text) if text is not None else None]
 
 
