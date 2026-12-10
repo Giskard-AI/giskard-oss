@@ -12,7 +12,7 @@ class _Function(Protocol):
     @property
     def name(self) -> str: ...
     @property
-    def arguments(self) -> str: ...
+    def arguments(self) -> object: ...
 
 
 class _ToolCall(Protocol):
@@ -82,7 +82,3 @@ def transcript(message: _Message) -> str:
             f"\n>[tool_call:{call.function.name}:{call.id}]: {call.function.arguments}"
         )
     return out
-
-
-def transcripts(messages: Sequence[_Message]) -> str:
-    return "\n".join(transcript(m) for m in messages)

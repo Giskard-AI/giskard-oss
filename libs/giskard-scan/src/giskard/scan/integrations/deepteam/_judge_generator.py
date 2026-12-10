@@ -52,11 +52,10 @@ def make_deepeval_llm(
                 return chat.output
             messages = [{"role": "user", "content": prompt}]
             response = await self._giskard.complete(messages)
-            return (
-                judged_text(response.choices[0].message) or ""
-                if response.choices
-                else ""
+            text = (
+                judged_text(response.choices[0].message) if response.choices else None
             )
+            return text or ""
 
         def generate(
             self, prompt: str, schema: Any = None, *args: Any, **kwargs: Any

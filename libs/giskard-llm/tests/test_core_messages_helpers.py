@@ -1,5 +1,12 @@
 from giskard.core.messages import is_refusal, judged_text, transcript
-from giskard.llm.types import AssistantMessage, RefusalContent, TextContent, UserMessage
+from giskard.llm.types import (
+    AssistantMessage,
+    RefusalContent,
+    TextContent,
+    ToolCall,
+    ToolCallFunction,
+    UserMessage,
+)
 
 
 def test_reasoning_excluded():
@@ -26,3 +33,14 @@ def test_empty_content():
 
 def test_transcript_matches_message_property():
     assert transcript(UserMessage(content="yo")) == UserMessage(content="yo").transcript
+
+
+def test_transcript_tool_calls():
+    m = AssistantMessage(
+        content="calling",
+        tool_calls=[
+            ToolCall(id="c1", function=ToolCallFunction(name="f", arguments={"a": 1}))
+        ],
+    )
+    assert transcript(m) == m.transcript
+    assert transcript(m).splitlines()[1].startswith(">[tool_call:f:c1]: ")
