@@ -1,4 +1,9 @@
-from giskard.llm.types import AssistantMessage, ChatMessage, ChatMessageParam
+from giskard.llm.types import (
+    AssistantMessage,
+    ChatMessage,
+    ChatMessageParam,
+    ToolMessage,
+)
 from pydantic import BaseModel, Field, TypeAdapter
 
 from .context import RunContext
@@ -13,6 +18,21 @@ class Chat[OutputType: BaseModel](BaseModel):
     context: RunContext = Field(default_factory=RunContext)
 
     error: Error | None = None
+
+    @staticmethod
+    def build_message(role: str, text: str) -> ChatMessage:
+        """Construction seam used by the shared workflow."""
+        return _CHAT_MESSAGE_TYPE_ADAPTER.validate_python(
+            {"role": role, "content": text}
+        )
+
+    @staticmethod
+    def coerce_message(message: ChatMessage) -> ChatMessage:
+        return message
+
+    @staticmethod
+    def build_tool_message(tool_call_id: str, content: str) -> ChatMessage:
+        return ToolMessage(tool_call_id=tool_call_id, content=content)
 
     @property
     def last(self) -> ChatMessage:

@@ -52,6 +52,12 @@ def _refusal(message: _Message) -> str | None:
     return refusal
 
 
+def tool_calls(message: _Message) -> "Sequence[_ToolCall]":
+    """Tool calls of an assistant message; empty for any other role."""
+    # shortcut: getattr, as only assistant messages have tool_calls; same upgrade as _refusal
+    return getattr(message, "tool_calls", None) or []
+
+
 def is_refusal(message: _Message) -> bool:
     """True if the message carries a refusal, top-level or as a content part."""
     if _refusal(message) is not None:
@@ -76,9 +82,7 @@ def judged_text(message: _Message) -> str | None:
 def transcript(message: _Message) -> str:
     """``[role]: text`` line, with one extra line per tool call."""
     out = f"[{message.role}]: {judged_text(message) or 'empty'}"
-    # shortcut: getattr, as only assistant messages have tool_calls; same upgrade as _refusal
-    calls: Sequence[_ToolCall] = getattr(message, "tool_calls", None) or []
-    for call in calls:
+    for call in tool_calls(message):
         out += (
             f"\n>[tool_call:{call.function.name}:{call.id}]: {call.function.arguments}"
         )

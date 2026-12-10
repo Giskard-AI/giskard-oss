@@ -80,13 +80,12 @@ async def test_complete(make_generator):
 
 
 async def test_chat_keeps_history(make_generator):
-    from giskard.agents._v2.generator import ChatRun
-
     generator = make_generator()
     first = await generator.chat("My codeword is PINEAPPLE. Just say noted.").run()
-    second = (
-        await ChatRun(generator, first.messages).chat("My codeword? One word.").run()
+    workflow = generator.template_workflow().model_copy(
+        update={"messages": list(first.messages)}
     )
+    second = await workflow.chat("My codeword? One word.").run()
 
     assert [m.role for m in second.messages] == [
         "user",

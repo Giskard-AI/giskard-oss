@@ -128,29 +128,27 @@ def test_without_extra_names_the_extra_and_base_imports_survive():
 
 async def test_run_exposes_structured_output(fake_backend):
     from giskard.agents import LLMGenerator
-    from giskard.agents.generators import GenerationParams
     from pydantic import BaseModel
 
     class Out(BaseModel):
         a: int
 
     fake_backend.reply = lambda: _completion('{"a": 1}')
-    generator = LLMGenerator(
-        model="fake/m", params=GenerationParams(response_format=Out)
-    )
 
-    chat = await generator.chat("ping").run()
+    chat = await LLMGenerator(model="fake/m").chat("ping").with_output(Out).run()
 
     assert chat.output == Out(a=1)
 
 
 async def test_run_raises_clear_error_on_empty_choices(fake_backend):
     from giskard.agents import LLMGenerator
+    from giskard.agents.errors import WorkflowError
 
     fake_backend.reply = lambda: _completion(None, choices=0)
 
-    with pytest.raises(ValueError, match="no choices"):
+    with pytest.raises(WorkflowError, match="Step processing failed") as exc:
         await LLMGenerator(model="fake/m").chat("ping").run()
+    assert "empty choices" in str(exc.value.exception)
 
 
 async def test_complete_sends_tools_as_function_dicts_and_only_set_params(
@@ -492,15 +490,11 @@ def test_from_legacy_rejects_function_message():
 async def test_converted_chat_continues_on_new_path(fake_backend):
     from giskard.agents import LLMGenerator
     from giskard.agents._v2 import from_legacy
-    from giskard.agents._v2.chat import InputMessage
-    from giskard.agents._v2.generator import ChatRun
 
     chat = from_legacy(_legacy_chat())
-    run = ChatRun(
-        LLMGenerator(model="fake/m"),
-        [*chat.messages, InputMessage(role="user", content="again")],
-    )
-    result = await run.run()
+    workflow = LLMGenerator(model="fake/m").template_workflow()
+    workflow = workflow.model_copy(update={"messages": list(chat.messages)})
+    result = await workflow.chat("again").run()
     sent = fake_backend[-1]["messages"]
     assert [m["role"] for m in sent] == [
         "system",

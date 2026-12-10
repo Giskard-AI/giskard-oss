@@ -10,6 +10,6 @@ except ImportError as exc:
 
 from .bridge import from_legacy
 from .chat import Chat
-from .generator import ChatRun, LLMGenerator
+from .generator import LLMGenerator
 
-__all__ = ["Chat", "ChatRun", "LLMGenerator", "from_legacy"]
+__all__ = ["Chat", "LLMGenerator", "from_legacy"]

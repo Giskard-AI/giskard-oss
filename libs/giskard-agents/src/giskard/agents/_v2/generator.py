@@ -2,7 +2,7 @@ import asyncio
 import weakref
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
-from typing import Any, Literal, Self, override
+from typing import TYPE_CHECKING, Any, Literal, Self, cast, override
 
 from any_llm import AnyLLM
 from any_llm.exceptions import (
@@ -24,10 +24,7 @@ from ..generators.middleware import (
     compose_middlewares,
     update_retry_policy,
 )
-from .chat import Chat, InputMessage, Message, to_wire
-
-Role = Literal["user", "system", "developer"]
-
+from .chat import Message, to_wire
 
 _RETRYABLE = (RateLimitError, ProviderError, UpstreamProviderError, GatewayTimeoutError)
 
@@ -41,30 +38,8 @@ class AnyLLMRetryMiddleware(RetryMiddleware):
         return isinstance(err, _RETRYABLE)
 
 
-class ChatRun:
-    """Single-completion workflow returned by ``LLMGenerator.chat``.
-
-    shortcut: no tools, templates or SOM loop; replaced by the shared ChatWorkflow (ENG-2341).
-    """
-
-    def __init__(self, generator: "LLMGenerator", messages: list[Message]):
-        self.generator = generator
-        self.messages = messages
-
-    def chat(self, message: str, role: Role = "user") -> "ChatRun":
-        return ChatRun(
-            self.generator,
-            [*self.messages, InputMessage(role=role, content=message)],
-        )
-
-    async def run(self) -> Chat[Any]:
-        response = await self.generator.complete(self.messages)
-        if not response.choices:  # e.g. provider content filter
-            raise ValueError(f"Model {self.generator.model!r} returned no choices")
-        return Chat(
-            messages=[*self.messages, response.choices[0].message],
-            output_model=self.generator.params.response_format,
-        )
+if TYPE_CHECKING:
+    from ..workflow import ChatWorkflow
 
 
 @discriminated_base
@@ -193,6 +168,20 @@ class LLMGenerator(BaseLLMGenerator):
     def chat(
         self,
         message: str,
-        role: Role = "user",
-    ) -> ChatRun:
-        return ChatRun(self, [InputMessage(role=role, content=message)])
+        role: Literal["user", "assistant", "system", "developer"] = "user",
+        *,
+        as_template: bool = False,
+    ) -> "ChatWorkflow[Any]":
+        return self.template_workflow().chat(message, role, as_template=as_template)
+
+    def template(self, template_name: str) -> "ChatWorkflow[Any]":
+        return self.template_workflow().template(template_name)
+
+    def template_workflow(self) -> "ChatWorkflow[Any]":
+        # Imported here: workflow imports compat, which imports this package.
+        from ..workflow import ChatWorkflow
+
+        # shortcut: the static compat.BaseGenerator is legacy-only, so cast.
+        return ChatWorkflow(
+            generator=cast(Any, self), output_model=self.params.response_format
+        )

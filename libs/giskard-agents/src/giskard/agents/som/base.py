@@ -2,11 +2,14 @@
 
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from giskard.core import Discriminated, discriminated_base
-from giskard.llm.types import ChatMessage, Usage
+from giskard.llm.types import Usage
 from pydantic import BaseModel, ConfigDict, Field
+
+if TYPE_CHECKING:
+    from ..compat import ChatMessage
 
 
 class SOMResponse(BaseModel):
@@ -32,7 +35,7 @@ class BaseSOM(Discriminated, ABC):
     @abstractmethod
     async def predict(
         self,
-        messages: Sequence[ChatMessage],
+        messages: Sequence["ChatMessage"],
         question: str,
         *,
         timeout: float | int | None = None,

@@ -3,6 +3,7 @@ import json
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from enum import StrEnum
+from importlib.util import find_spec
 from typing import (
     Any,
     Generic,
@@ -14,21 +15,22 @@ from typing import (
 
 import logfire_api as logfire
 import tenacity as t
-from giskard.llm import chat
-from giskard.llm.types import (
-    AssistantMessage,
-    ChatMessage,
-    ChatMessageParam,
-    ToolMessage,
+from giskard.core.messages import (
+    content_text,
+    is_refusal,
+    judged_text,
+    tool_calls,
 )
+from giskard.llm.types import ChatMessageParam
 from giskard.llm.utils import deserialize_arguments
 from pydantic import BaseModel, Field, ValidationError
 
-from .chat import Chat
+from .chat import LegacyChat
+from .compat import BaseGenerator, Chat, ChatMessage
 from .context import RunContext
 from .errors.serializable import Error
 from .errors.workflow_errors import ModelRefusalError, WorkflowError
-from .generators import BaseGenerator, GenerationParams
+from .generators import GenerationParams
 from .templates import MessageTemplate, PromptsManager, Trusted, get_prompts_manager
 from .tools.tool import Tool
 
@@ -60,7 +62,8 @@ class WorkflowStep(BaseModel):
     index: int = Field(default=0)
     step_type: StepType
     workflow: "ChatWorkflow[Any]"
-    chat: Chat[Any]
+    # Runtime unions (legacy | any-llm) are not subscriptable, hence bare Chat.
+    chat: Chat
     message: ChatMessage
     previous: "WorkflowStep | None" = Field(default=None)
 
@@ -81,7 +84,7 @@ class _StepRunner:
         The workflow instance.
     params : GenerationParams
         Generator parameters (including tools, response format).
-    init_chat : Chat[Any]
+    init_chat : Chat
         Initial chat (rendered messages + context).
     """
 
@@ -89,7 +92,7 @@ class _StepRunner:
         self,
         workflow: "ChatWorkflow[Any]",
         params: GenerationParams,
-        init_chat: Chat[Any],
+        init_chat: "Chat[Any]",
     ):
         self._workflow = workflow
         self._params = params
@@ -162,18 +165,14 @@ class _StepRunner:
                 break
 
             # If the last message has no tool calls, we're done.
-            if not message.tool_calls:
+            if not tool_calls(message):
                 break
 
-    async def _run_tools(self, chat: Chat[Any]) -> AsyncGenerator[ToolMessage, None]:
-        if (
-            not chat.messages
-            or not isinstance(chat.last, AssistantMessage)
-            or not chat.last.tool_calls
-        ):
+    async def _run_tools(self, chat: "Chat[Any]") -> AsyncGenerator[ChatMessage, None]:
+        if not chat.messages:
             return
 
-        for tool_call in chat.last.tool_calls:
+        for tool_call in tool_calls(chat.last):
             tool_name = tool_call.function.name or "<missing>"
             if tool_name not in self._workflow.tools:
                 registered_tools = ", ".join(sorted(self._workflow.tools)) or "<none>"
@@ -184,16 +183,23 @@ class _StepRunner:
                 )
 
             tool = self._workflow.tools[tool_name]
-            tool_content = await tool.run(
-                deserialize_arguments(tool_call.function.arguments),
-                ctx=chat.context,
-            )
-            yield ToolMessage(
-                tool_call_id=tool_call.id,
-                content=tool_content,
+            try:
+                raw = tool_call.function.arguments
+                arguments = (
+                    deserialize_arguments(raw) if isinstance(raw, str) else dict(raw)
+                )
+                if not isinstance(arguments, dict):
+                    raise ValueError("Tool arguments must be a JSON object.")
+            except ValueError as err:
+                # Report to the model rather than abort the run, so it can retry.
+                tool_content = f"Error: {err}"
+            else:
+                tool_content = await tool.run(arguments, ctx=chat.context)
+            yield self._workflow._chat_type().build_tool_message(
+                tool_call.id, tool_content
             )
 
-    async def _run_completion(self, chat: Chat[Any]) -> AssistantMessage:
+    async def _run_completion(self, chat: "Chat[Any]") -> ChatMessage:
         # Determine if strict output parsing is enabled
         strict_parsing = chat.output_model and self._workflow.output_model_strict
         if strict_parsing:
@@ -218,24 +224,24 @@ class _StepRunner:
         return response.choices[0].message
 
     async def _run_completion_with_output_validation(
-        self, chat: Chat[OutputType], output_model: type[OutputType]
-    ) -> AssistantMessage:
+        self, chat: "Chat[OutputType]", output_model: type[OutputType]
+    ) -> ChatMessage:
         response = await self._workflow.generator.complete(chat.messages, self._params)
 
         if not response.choices:
             raise RuntimeError("Provider returned an empty choices list.")
 
         # If the assistant produced tool calls, defer parsing to after tools are run
-        if response.choices[0].message.tool_calls:
+        if tool_calls(response.choices[0].message):
             return response.choices[0].message
 
         # If the model refused to generate content, raise a ModelRefusalError
         choice = response.choices[0]
-        if choice.finish_reason == "refusal" or choice.message.is_refusal:
-            raise ModelRefusalError(refusal=choice.message.text)
+        if choice.finish_reason == "refusal" or is_refusal(choice.message):
+            raise ModelRefusalError(refusal=judged_text(choice.message))
 
         # Attempt the parsing to raise ValidationError if output is not compatible
-        output_model.model_validate_json(choice.message.text or "")
+        output_model.model_validate_json(content_text(choice.message.content) or "")
 
         return choice.message
 
@@ -265,7 +271,7 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
         Error handling behavior.
     """
 
-    generator: "BaseGenerator"
+    generator: BaseGenerator
 
     messages: list[ChatMessage | MessageTemplate | TemplateReference] = Field(
         default_factory=list
@@ -278,6 +284,16 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
     prompt_manager: PromptsManager = Field(default_factory=get_prompts_manager)
     context: RunContext = Field(default_factory=RunContext)
     error_policy: ErrorPolicy = Field(default=ErrorPolicy.RAISE)
+
+    def _chat_type(self) -> Any:
+        """The Chat class of the generator's path; used for construction only."""
+        if find_spec("any_llm") is not None:
+            from ._v2 import Chat as NewChat
+            from ._v2 import LLMGenerator
+
+            if isinstance(self.generator, LLMGenerator):
+                return NewChat
+        return LegacyChat
 
     def chat(
         self,
@@ -311,7 +327,9 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
             if as_template:
                 message = MessageTemplate(role=role, content_template=message)
             else:
-                message = chat.message(message, role)
+                message = self._chat_type().build_message(role, message)
+        elif not isinstance(message, MessageTemplate):
+            message = self._chat_type().coerce_message(message)
 
         return self.model_copy(update={"messages": [*self.messages, message]})
 
@@ -431,17 +449,17 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
         finally:
             await agen.aclose()
 
-    async def _init_chat(self) -> Chat[OutputType]:
+    async def _init_chat(self) -> "Chat[OutputType]":
         context = self.context.model_copy(deep=True)
         context.inputs = self.inputs.copy()
-        return Chat(
+        return self._chat_type()(
             messages=await self._render_messages(),
             output_model=self.output_model,
             context=context,
         )
 
     @logfire.instrument("chat_workflow.run")
-    async def run(self, max_steps: int | None = None) -> Chat[OutputType]:
+    async def run(self, max_steps: int | None = None) -> "Chat[OutputType]":
         """Runs the workflow.
 
         Parameters
@@ -477,11 +495,11 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
 
     async def _handle_error(
         self, err: Exception, last_step: WorkflowStep | None = None
-    ) -> Chat[OutputType]:
+    ) -> "Chat[OutputType]":
         # Raise an error if the error mode is RAISE.
         if self.error_policy == ErrorPolicy.RAISE:
             raise WorkflowError(
-                "Step processing failed",
+                f"Step processing failed: {err}",
                 last_step=last_step,
                 exception=err,
             ) from err
@@ -500,7 +518,7 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
     @logfire.instrument("chat_workflow.run_many")
     async def run_many(
         self, n: int, max_steps: int | None = None
-    ) -> list[Chat[OutputType]]:
+    ) -> "list[Chat[OutputType]]":
         """Run multiple completions in parallel.
 
         Parameters
@@ -534,7 +552,7 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
     @logfire.instrument("chat_workflow.run_batch")
     async def run_batch(
         self, inputs: list[dict[str, Any]], max_steps: int | None = None
-    ) -> list[Chat[OutputType]]:
+    ) -> "list[Chat[OutputType]]":
         """Run a batch of completions with different parameters.
 
         Parameters
@@ -566,7 +584,7 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
 
     async def stream_many(
         self, n: int, max_steps: int | None = None
-    ) -> AsyncIterator[Chat[OutputType]]:
+    ) -> "AsyncIterator[Chat[OutputType]]":
         """Stream multiple completions as they complete.
 
         Parameters
@@ -594,7 +612,7 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
 
     async def stream_batch(
         self, inputs: list[dict[str, Any]], max_steps: int | None = None
-    ) -> AsyncIterator[Chat[OutputType]]:
+    ) -> "AsyncIterator[Chat[OutputType]]":
         """Stream a batch of completions as they complete.
 
         Parameters
@@ -625,19 +643,29 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
             yield result
 
     async def _render_messages(self) -> list[ChatMessage]:
-        rendered_messages = []
+        rendered_messages: list[ChatMessage] = []
         context_vars = {}
         if self.output_model is not None:
             context_vars["_instr_output"] = _output_instructions(self.output_model)
         context_vars.update(self.inputs)
+        chat_type = self._chat_type()
+
+        def typed(message: Any) -> ChatMessage:
+            # Templates render (role, text); the path's chat builds the typed message.
+            if chat_type is LegacyChat:
+                return message
+            return chat_type.build_message(
+                message.role, content_text(message.content) or ""
+            )
+
         for message in self.messages:
             if isinstance(message, MessageTemplate):
-                rendered_messages.append(message.render(**context_vars))
+                rendered_messages.append(typed(message.render(**context_vars)))
             elif isinstance(message, TemplateReference):
                 template_messages = await self.prompt_manager.render_template(
                     message.template_name, context_vars
                 )
-                rendered_messages.extend(template_messages)
+                rendered_messages.extend(typed(m) for m in template_messages)
             else:
                 rendered_messages.append(message)
         return rendered_messages
