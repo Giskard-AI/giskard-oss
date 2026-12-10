@@ -8,7 +8,8 @@ except ImportError as exc:
         "Install it with: pip install giskard-agents[any-llm]"
     ) from exc
 
+from .bridge import from_legacy
 from .chat import Chat
 from .generator import ChatRun, LLMGenerator
 
-__all__ = ["Chat", "ChatRun", "LLMGenerator"]
+__all__ = ["Chat", "ChatRun", "LLMGenerator", "from_legacy"]
