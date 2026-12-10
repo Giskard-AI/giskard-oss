@@ -66,6 +66,9 @@ select = ["I", "F401"]
 [tool.deptry]
 known_first_party = ["giskard"]  # giskard.* is a PEP 420 namespace shared by all workspace libs
 
+[tool.deptry.package_module_name_map]
+any-llm-sdk = "any_llm"  # optional extra, not installed in the lint env, so deptry can't discover the module name
+
 [tool.deptry.per_rule_ignores]
 "DEP002" = [
     "giskard-core",  # workspace sibling; imported as giskard.core (first-party), not as the dist name
