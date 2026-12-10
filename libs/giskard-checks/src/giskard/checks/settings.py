@@ -1,5 +1,7 @@
 """Runtime and environment configuration for giskard-checks."""
 
+from typing import Any, Literal, cast
+
 from giskard.agents import (
     BaseEmbeddingModel,
     EmbeddingModel,
@@ -7,6 +9,7 @@ from giskard.agents import (
 )
 from giskard.agents.compat import BaseGenerator
 from pydantic import Field, field_validator
+from pydantic.experimental.missing_sentinel import MISSING
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .core.judge import BaseJudge, JudgeInput, LLMChatJudge
@@ -17,6 +20,8 @@ _default_embedding_model: BaseEmbeddingModel | None = None
 
 DEFAULT_MODEL = "openai/gpt-4o-mini"
 DEFAULT_EMBEDDING_MODEL = "text-embedding-3-small"
+GENERATOR_BACKEND_ENV_VAR = "GISKARD_GENERATOR_BACKEND"
+GeneratorBackend = Literal["legacy", "any-llm"]
 MAX_REPORTED_FAILURES_ENV_VAR = "GISKARD_CHECKS_MAX_REPORTED_FAILURES"
 
 
@@ -50,6 +55,14 @@ class GiskardChecksSettings(BaseSettings):
         default=DEFAULT_EMBEDDING_MODEL,
         description="Default embedding model identifier for checks without an explicit model.",
     )
+    generator_backend: GeneratorBackend = Field(
+        default="legacy",
+        validation_alias=GENERATOR_BACKEND_ENV_VAR,
+        description=(
+            "Backend for generators built from model strings: 'legacy' (default) "
+            "or 'any-llm' (requires the any-llm extra)."
+        ),
+    )
     disable_rich_pretty: bool = Field(
         default=False,
         description="Disable rich.pretty installation for REPL output.",
@@ -78,7 +91,24 @@ def get_settings() -> GiskardChecksSettings:
     return GiskardChecksSettings()
 
 
-def set_default_generator(generator: BaseGenerator | str) -> None:
+def _build_generator(model: str, backend: GeneratorBackend) -> BaseGenerator:
+    if backend == "any-llm":
+        try:
+            from giskard.agents import LLMGenerator
+        except ImportError as e:  # pragma: no cover - depends on extra
+            raise ImportError(
+                "backend='any-llm' requires the any-llm extra: "
+                "pip install 'giskard-agents[any-llm]'"
+            ) from e
+        # shortcut: compat.BaseGenerator is statically legacy-only, so cast.
+        return cast(Any, LLMGenerator(model=model))
+    return Generator(model=model)
+
+
+def set_default_generator(
+    generator: BaseGenerator | str,
+    backend: GeneratorBackend | MISSING = MISSING,
+) -> None:
     """Set the default model for content generation.
 
     Judges also use this generator until a separate default judge is configured.
@@ -89,6 +119,10 @@ def set_default_generator(generator: BaseGenerator | str) -> None:
         The generator to use for content generation. A model
         identifier string (e.g. ``"openai/gpt-4o-mini"``) is wrapped in a
         :class:`~giskard.agents.Generator`.
+    backend : {"legacy", "any-llm"}, optional
+        Backend used to build a generator from a model string. Defaults to
+        :envvar:`GISKARD_GENERATOR_BACKEND`, then ``"legacy"``. Ignored (and
+        rejected) when a generator instance is passed.
 
     Examples
     --------
@@ -105,7 +139,10 @@ def set_default_generator(generator: BaseGenerator | str) -> None:
     """
     global _default_generator
     if isinstance(generator, str):
-        _default_generator = Generator(model=generator)
+        resolved = get_settings().generator_backend if backend is MISSING else backend
+        _default_generator = _build_generator(generator, resolved)
+    elif backend is not MISSING:
+        raise ValueError("backend only applies when generator is a model string")
     else:
         _default_generator = generator
 
@@ -121,7 +158,8 @@ def get_default_generator() -> BaseGenerator:
     """
     if _default_generator is not None:
         return _default_generator
-    return Generator(model=get_settings().default_model)
+    settings = get_settings()
+    return _build_generator(settings.default_model, settings.generator_backend)
 
 
 def set_default_judge(
