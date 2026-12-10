@@ -1,11 +1,13 @@
 from collections.abc import Sequence
 from typing import Any, override
 
-from giskard.llm import CompletionResponse, acompletion, should_retry
-from giskard.llm.types import ChatMessage, ToolDefParam
+from giskard.llm.retry import should_retry
+from giskard.llm.routing import acompletion
+from giskard.llm.types import ChatMessage, CompletionResponse, ToolDefParam
 from pydantic import Field
 
 from ..tools import Tool
+from ._deprecation import warn_once
 from ._types import GenerationParams
 from .base import BaseGenerator
 from .middleware import CompletionMiddleware, RetryMiddleware, RetryPolicy
@@ -28,6 +30,11 @@ class GiskardLLMGenerator(BaseGenerator):
         description="The model identifier to use (e.g. 'google/gemini-3.5-flash')"
     )
     retry_policy: RetryPolicy | None = Field(default_factory=RetryPolicy)
+
+    @override
+    def model_post_init(self, context: Any, /) -> None:
+        super().model_post_init(context)
+        warn_once("generator", "The legacy giskard-llm generator (GiskardLLMGenerator)")
 
     @override
     def _create_retry_middleware(self) -> GiskardLLMRetryMiddleware | None:

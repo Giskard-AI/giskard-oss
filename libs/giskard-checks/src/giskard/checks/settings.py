@@ -1,5 +1,6 @@
 """Runtime and environment configuration for giskard-checks."""
 
+import warnings
 from typing import Any, Literal, cast
 
 from giskard.agents import (
@@ -91,6 +92,26 @@ def get_settings() -> GiskardChecksSettings:
     return GiskardChecksSettings()
 
 
+_warned_legacy_default = False
+
+
+def _warn_legacy_default() -> None:
+    global _warned_legacy_default
+    if _warned_legacy_default:
+        return
+    _warned_legacy_default = True
+    warnings.warn(
+        "The default generator backend is the legacy giskard-llm path, which is "
+        "deprecated and will be removed in the next major release. Opt in to "
+        "any-llm with `set_default_generator(model, backend='any-llm')` or "
+        f"`{GENERATOR_BACKEND_ENV_VAR}=any-llm` (install with "
+        "`pip install giskard-agents[any-llm]`); the default will switch in a "
+        "future release.",
+        DeprecationWarning,
+        stacklevel=3,
+    )
+
+
 def _build_generator(model: str, backend: GeneratorBackend) -> BaseGenerator:
     if backend == "any-llm":
         try:
@@ -159,6 +180,8 @@ def get_default_generator() -> BaseGenerator:
     if _default_generator is not None:
         return _default_generator
     settings = get_settings()
+    if settings.generator_backend == "legacy":
+        _warn_legacy_default()
     return _build_generator(settings.default_model, settings.generator_backend)
 
 
