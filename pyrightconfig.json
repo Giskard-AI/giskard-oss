@@ -12,6 +12,10 @@
         "reportMissingImports": "none"
       },
       {
+        "root": "libs/giskard-agents/tests/test_workflow_shared.py",
+        "reportMissingImports": "none"
+      },
+      {
         "root": "libs/giskard-agents/tests/functional",
         "reportMissingImports": "none"
       },
