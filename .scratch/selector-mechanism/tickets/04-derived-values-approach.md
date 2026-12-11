@@ -2,7 +2,7 @@
 labels: [wayfinder:grilling]
 status: open
 assignee:
-blocked-by: [01-survey-safe-selector-alternatives]
+blocked-by: [01-survey-safe-selector-alternatives, 07-existing-live-object-path-walkers]
 ---
 ## Question
 

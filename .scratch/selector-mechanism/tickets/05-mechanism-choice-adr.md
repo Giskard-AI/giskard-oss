@@ -2,7 +2,7 @@
 labels: [wayfinder:grilling]
 status: open
 assignee:
-blocked-by: [01-survey-safe-selector-alternatives, 02-jinja-sandbox-security-record, 03-threat-model-and-trust-tiers, 04-derived-values-approach]
+blocked-by: [03-threat-model-and-trust-tiers, 04-derived-values-approach, 06-competitor-selector-approaches]
 ---
 ## Question
 
