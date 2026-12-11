@@ -14,6 +14,8 @@ concurrency:
 jobs:
   labeler:
     name: labeler
+    # Fork PRs get a read-only token, so labeling them would fail.
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       contents: read # read repository file patterns
