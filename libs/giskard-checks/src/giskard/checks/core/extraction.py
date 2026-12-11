@@ -1,5 +1,6 @@
 from typing import Annotated, Any, override
 
+from jinja2 import Undefined
 from jsonpath_ng import (
     Child,
     DatumInContext,
@@ -17,6 +18,7 @@ from jsonpath_ng.exceptions import JsonPathLexerError, JsonPathParserError
 from pydantic import AfterValidator, BaseModel, Field
 from pydantic.experimental.missing_sentinel import MISSING
 
+from .expressions import TraceExprStr, evaluate
 from .interaction import Trace
 
 
@@ -100,12 +102,22 @@ def resolve[TraceType: Trace](trace: TraceType, key: str) -> Any:  # pyright: ig
     return matches[0].value if matches else NoMatch(key=key)
 
 
+def resolve_expr[TraceType: Trace](trace: TraceType, expr: str) -> Any:  # pyright: ignore[reportMissingTypeArgument]
+    value = evaluate(trace, expr)
+    return NoMatch(key=expr) if isinstance(value, Undefined) else value
+
+
 def provided_or_resolve[TraceType: Trace](  # pyright: ignore[reportMissingTypeArgument]
     trace: TraceType,
     key: str | MISSING = MISSING,
     value: Any = MISSING,
+    expr: TraceExprStr | MISSING = MISSING,
 ) -> Any:
-    if key is MISSING or value is not MISSING:
+    if value is not MISSING:
+        return value
+    if expr is not MISSING:
+        return resolve_expr(trace, expr)
+    if key is MISSING:
         return value
 
     return resolve(trace, key)

@@ -7,11 +7,13 @@ from jsonschema import SchemaError, validate
 from jsonschema import ValidationError as JsonSchemaValidationError
 from jsonschema.validators import validator_for
 from pydantic import ConfigDict, Field, field_validator
+from pydantic.experimental.missing_sentinel import MISSING
 from referencing.exceptions import Unresolvable
 
 from ..core import Trace
 from ..core.check import Check
-from ..core.extraction import JSONPathStr, NoMatch, resolve
+from ..core.expressions import TraceExprStr
+from ..core.extraction import JSONPathStr, NoMatch, provided_or_resolve
 from ..core.result import CheckResult
 
 
@@ -33,6 +35,13 @@ class JsonValid[InputType, OutputType, TraceType: Trace](  # pyright: ignore[rep
     target_key: JSONPathStr = Field(
         default="trace.last.outputs",
         description="JSONPath expression to extract the value to validate.",
+    )
+    target_expr: TraceExprStr | MISSING = Field(
+        default=MISSING,
+        description=(
+            "Trace expression selecting the value to validate. Takes priority "
+            "over target_key."
+        ),
     )
     parse: bool = Field(
         default=True,
@@ -71,23 +80,24 @@ class JsonValid[InputType, OutputType, TraceType: Trace](  # pyright: ignore[rep
 
     @override
     async def run(self, trace: TraceType) -> CheckResult:
-        value = resolve(trace, self.target_key)
+        value = provided_or_resolve(trace, key=self.target_key, expr=self.target_expr)
+        source = self.target_key if self.target_expr is MISSING else self.target_expr
         details: dict[str, Any] = {
-            "target_key": self.target_key,
+            "target_key": source,
             "value": value,
             "schema": self.expected_schema,
         }
 
         if isinstance(value, NoMatch):
             return CheckResult.error(
-                message=f"No value found for key '{self.target_key}'.",
+                message=f"No value found for key '{source}'.",
                 details=details,
             )
 
         if self.parse:
             if not isinstance(value, str):
                 return CheckResult.error(
-                    message=f"Value at key '{self.target_key}' is not a string: {value!r}",
+                    message=f"Value at key '{source}' is not a string: {value!r}",
                     details=details,
                 )
             try:
@@ -95,7 +105,7 @@ class JsonValid[InputType, OutputType, TraceType: Trace](  # pyright: ignore[rep
             except json.JSONDecodeError as err:
                 details["error"] = str(err)
                 return CheckResult.failure(
-                    message=f"Value at key '{self.target_key}' is not valid JSON: {err}",
+                    message=f"Value at key '{source}' is not valid JSON: {err}",
                     details=details,
                 )
         else:
@@ -104,7 +114,7 @@ class JsonValid[InputType, OutputType, TraceType: Trace](  # pyright: ignore[rep
             except (TypeError, ValueError) as err:
                 details["error"] = str(err)
                 return CheckResult.failure(
-                    message=f"Value at key '{self.target_key}' is not JSON serializable: {err}",
+                    message=f"Value at key '{source}' is not JSON serializable: {err}",
                     details=details,
                 )
 
@@ -123,14 +133,14 @@ class JsonValid[InputType, OutputType, TraceType: Trace](  # pyright: ignore[rep
                 details["error"] = err.message
                 return CheckResult.failure(
                     message=(
-                        f"JSON value at key '{self.target_key}' does not match the "
+                        f"JSON value at key '{source}' does not match the "
                         f"provided schema: {err.message}."
                     ),
                     details=details,
                 )
 
         return CheckResult.success(
-            message=f"Value at key '{self.target_key}' is valid JSON.",
+            message=f"Value at key '{source}' is valid JSON.",
             details=details,
         )
 
