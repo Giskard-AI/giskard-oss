@@ -20,6 +20,8 @@ A **spec** (plus one **ADR** recording the mechanism choice) for how giskard-che
 
 <!-- one line per closed ticket: [title](tickets/NN-slug.md): gist -->
 
+- [Jinja sandbox security record](tickets/02-jinja-sandbox-security-record.md): Jinja 3.1.6 has fixed every known sandbox escape (all via format/`|attr` paths bypassing attribute checks), but the PR's caps leave DoS open (100 MB strings in ~1s via filters, 13.8s big-int chains, no timeout) and any public attribute on objects in `metadata` is readable.
+
 ## Not yet specified
 
 - Syntax prototype: candidate selector strings written against 6 to 8 real selectors from the repo (HITL "how should it feel").
