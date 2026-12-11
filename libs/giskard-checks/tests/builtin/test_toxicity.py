@@ -229,7 +229,7 @@ async def test_unresolvable_output_key_returns_error() -> None:
     result = await check.run(trace)
 
     assert result.status == CheckStatus.ERROR
-    assert "output key" in (result.message or "")
+    assert "output selector" in (result.message or "")
     assert "trace.last.metadata.does_not_exist" in (result.message or "")
     assert len(generator.calls) == 0
 

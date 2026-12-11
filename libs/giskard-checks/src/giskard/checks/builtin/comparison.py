@@ -187,7 +187,7 @@ class ComparisonCheck[InputType, OutputType, TraceType: Trace, ExpectedType](  #
         if not isinstance(actual_value, (list, set, frozenset, tuple)):
             return CheckResult.error(
                 message=(
-                    f"Expected a list, set, or tuple at key '{key_or_expr(self.target_key, self.target_expr, self.default_target_expr)}' when match is "
+                    f"Expected a list, set, or tuple at selector '{key_or_expr(self.target_key, self.target_expr, self.default_target_expr)}' when match is "
                     f"{self.match!r}, but got {type(actual_value).__name__}."
                 ),
                 details=details,
@@ -259,13 +259,13 @@ class ComparisonCheck[InputType, OutputType, TraceType: Trace, ExpectedType](  #
 
         if isinstance(expected_value, NoMatch):
             return CheckResult.error(
-                message=f"No value found for expected value key '{key_or_expr(self.expected_value_key, self.expected_value_expr)}'.",
+                message=f"No value found for expected value selector '{key_or_expr(self.expected_value_key, self.expected_value_expr)}'.",
                 details={k: repr(v) for k, v in details.items()},
             )
 
         if isinstance(actual_value, NoMatch):
             return CheckResult.error(
-                message=f"No value found for key '{key_or_expr(self.target_key, self.target_expr, self.default_target_expr)}', expected a value {self._comparison_message} {repr(self.expected_value)}.",
+                message=f"No value found for selector '{key_or_expr(self.target_key, self.target_expr, self.default_target_expr)}', expected a value {self._comparison_message} {repr(self.expected_value)}.",
                 details={k: repr(v) for k, v in details.items()},
             )
 

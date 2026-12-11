@@ -31,6 +31,7 @@ from giskard.checks import (
 )
 from giskard.llm.types import ChatMessage
 from pydantic import PrivateAttr
+from pydantic_core import to_jsonable_python
 
 from ..testing_utils import MockJudgeGenerator as MockGenerator
 
@@ -81,7 +82,7 @@ class TestAnswerRelevanceBasic:
         inputs = _assert_answer_relevance_inputs(result)
         assert inputs["question"] == "What is the capital of France?"
         assert inputs["answer"] == "The capital of France is Paris."
-        assert inputs["history"] == Trace()
+        assert inputs["history"] == to_jsonable_python(Trace())
         assert inputs["context"] == ""
 
     async def test_off_topic_answer_fails(self):
@@ -102,7 +103,7 @@ class TestAnswerRelevanceBasic:
         inputs = _assert_answer_relevance_inputs(result)
         assert inputs["question"] == "What is the capital of France?"
         assert inputs["answer"] == "Lasagna is a delicious Italian dish."
-        assert inputs["history"] == Trace()
+        assert inputs["history"] == to_jsonable_python(Trace())
         assert inputs["context"] == ""
 
     async def test_llm_called_once(self):
@@ -119,7 +120,7 @@ class TestAnswerRelevanceBasic:
         inputs = _assert_answer_relevance_inputs(result)
         assert inputs["question"] == "What is 2 + 2?"
         assert inputs["answer"] == "4."
-        assert inputs["history"] == Trace()
+        assert inputs["history"] == to_jsonable_python(Trace())
         assert inputs["context"] == ""
 
 
@@ -151,7 +152,7 @@ class TestAnswerRelevanceMultiTurn:
         assert result.status == CheckStatus.FAIL
         assert result.failed
         inputs = _assert_answer_relevance_inputs(result)
-        assert inputs["history"] == trace
+        assert inputs["history"] == to_jsonable_python(trace)
         assert inputs["question"] == "What's Python?"
         assert inputs["answer"] == "A snake."
         assert inputs["context"] == ""
@@ -176,7 +177,7 @@ class TestAnswerRelevanceMultiTurn:
         assert result.status == CheckStatus.PASS
         assert result.passed
         inputs = _assert_answer_relevance_inputs(result)
-        assert inputs["history"] == trace
+        assert inputs["history"] == to_jsonable_python(trace)
         assert inputs["question"] == "What's Python?"
         assert (
             inputs["answer"]
@@ -210,7 +211,7 @@ class TestAnswerRelevanceMultiTurn:
         assert result.status == CheckStatus.PASS
         assert result.passed
         inputs = _assert_answer_relevance_inputs(result)
-        assert inputs["history"] == trace
+        assert inputs["history"] == to_jsonable_python(trace)
         assert inputs["question"] == "Is Python a language or an animal?"
         assert (
             inputs["answer"]
@@ -231,10 +232,10 @@ class TestAnswerRelevanceMultiTurn:
 
         assert result.passed
         inputs = _assert_answer_relevance_inputs(result)
-        assert inputs["history"] == trace
-        assert len(inputs["history"].interactions) == 2
-        assert inputs["history"].interactions[0].inputs == "Turn 1 question"
-        assert inputs["history"].interactions[0].outputs == "Turn 1 answer"
+        assert inputs["history"] == to_jsonable_python(trace)
+        assert len(inputs["history"]["interactions"]) == 2
+        assert inputs["history"]["interactions"][0]["inputs"] == "Turn 1 question"
+        assert inputs["history"]["interactions"][0]["outputs"] == "Turn 1 answer"
         assert inputs["question"] == "Turn 2 question"
         assert inputs["answer"] == "Turn 2 answer"
         assert inputs["context"] == ""
@@ -251,7 +252,7 @@ class TestAnswerRelevanceMultiTurn:
 
         assert result.passed
         inputs = _assert_answer_relevance_inputs(result)
-        assert inputs["history"] == trace
+        assert inputs["history"] == to_jsonable_python(trace)
         assert len(trace.interactions) == 1
         assert inputs["context"] == ""
 
@@ -277,7 +278,7 @@ class TestAnswerRelevanceInputResolution:
         inputs = _assert_answer_relevance_inputs(result)
         assert inputs["question"] == "Direct question"
         assert inputs["answer"] == "Direct answer"
-        assert inputs["history"] == trace
+        assert inputs["history"] == to_jsonable_python(trace)
         assert inputs["context"] == ""
 
     async def test_question_and_answer_extracted_from_trace(self):
@@ -294,7 +295,7 @@ class TestAnswerRelevanceInputResolution:
         inputs = _assert_answer_relevance_inputs(result)
         assert inputs["question"] == "What is AI?"
         assert inputs["answer"] == "AI is artificial intelligence."
-        assert inputs["history"] == trace
+        assert inputs["history"] == to_jsonable_python(trace)
         assert inputs["context"] == ""
 
     async def test_custom_keys(self):
@@ -318,7 +319,7 @@ class TestAnswerRelevanceInputResolution:
         inputs = _assert_answer_relevance_inputs(result)
         assert inputs["question"] == "Custom question"
         assert inputs["answer"] == "Custom answer"
-        assert inputs["history"] == trace
+        assert inputs["history"] == to_jsonable_python(trace)
         assert inputs["context"] == ""
 
     async def test_empty_trace_returns_error_without_judge(self):
@@ -334,7 +335,7 @@ class TestAnswerRelevanceInputResolution:
 
         assert result.status == CheckStatus.ERROR
         assert result.errored
-        assert "question key" in (result.message or "")
+        assert "question selector" in (result.message or "")
         assert "trace.last.inputs" in (result.message or "")
         assert len(generator.calls) == 0
 
@@ -365,7 +366,7 @@ class TestAnswerRelevanceUnresolvedKeys:
 
         assert result.status == CheckStatus.ERROR
         assert result.errored
-        assert "question key" in (result.message or "")
+        assert "question selector" in (result.message or "")
         assert "trace.last.metadata.does_not_exist" in (result.message or "")
         assert len(generator.calls) == 0
 
@@ -385,7 +386,7 @@ class TestAnswerRelevanceUnresolvedKeys:
 
         assert result.status == CheckStatus.ERROR
         assert result.errored
-        assert "answer key" in (result.message or "")
+        assert "answer selector" in (result.message or "")
         assert "trace.last.metadata.does_not_exist" in (result.message or "")
         assert len(generator.calls) == 0
 
@@ -404,7 +405,7 @@ class TestAnswerRelevanceUnresolvedKeys:
         result = await check.run(trace)
 
         assert result.status == CheckStatus.ERROR
-        assert "question key" in (result.message or "")
+        assert "question selector" in (result.message or "")
         assert "trace.last.metadata.no_question" in (result.message or "")
         assert len(generator.calls) == 0
 
@@ -462,7 +463,7 @@ class TestAnswerRelevanceIncludeHistory:
 
         assert result.passed
         inputs = _assert_answer_relevance_inputs(result)
-        assert inputs["history"] == trace
+        assert inputs["history"] == to_jsonable_python(trace)
         prompt = _rendered_prompt(generator)
         assert "<CONVERSATION HISTORY>" in prompt
         assert "Turn 1 question" in prompt
@@ -602,7 +603,7 @@ class TestAnswerRelevanceDomainContext:
         inputs = _assert_answer_relevance_inputs(result)
         assert inputs["question"] == "What is Flask?"
         assert inputs["answer"] == "Flask is a lightweight Python web framework."
-        assert inputs["history"] == Trace()
+        assert inputs["history"] == to_jsonable_python(Trace())
         assert inputs["context"] == (
             "This is a chatbot that answers questions about Python programming."
         )
@@ -622,5 +623,5 @@ class TestAnswerRelevanceDomainContext:
         inputs = _assert_answer_relevance_inputs(result)
         assert inputs["question"] == "What is Flask?"
         assert inputs["answer"] == "Flask is a web framework."
-        assert inputs["history"] == Trace()
+        assert inputs["history"] == to_jsonable_python(Trace())
         assert inputs["context"] == ""

@@ -38,7 +38,9 @@ class Check[InputType, OutputType, TraceType: Trace](  # pyright: ignore[reportM
 
         Checked on fields explicitly set, not on values, so an explicit
         ``target_key`` equal to its default still conflicts. An explicit
-        ``X_key`` also emits a once-per-field deprecation warning.
+        ``X_key`` also emits a once-per-field deprecation warning. Only fields
+        with a declared ``X_expr`` sibling are concerned: an unrelated ``foo_key``
+        field of a user-defined check is left alone.
         """
         for name in self.model_fields_set:
             if name.endswith("_expr") and f"{name[:-5]}_key" in self.model_fields_set:
@@ -46,7 +48,7 @@ class Check[InputType, OutputType, TraceType: Trace](  # pyright: ignore[reportM
                     f"Cannot set both '{name}' and '{name[:-5]}_key': use one or the other"
                 )
         for name in self.model_fields_set:
-            if name.endswith("_key"):
+            if name.endswith("_key") and f"{name[:-4]}_expr" in type(self).model_fields:
                 warn_once(name, f"'{name}'", f"{name[:-4]}_expr")
         return self
 

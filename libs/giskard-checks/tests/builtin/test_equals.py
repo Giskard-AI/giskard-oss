@@ -430,7 +430,7 @@ class TestEqualsEdgeCases:
         )
         assert result.details["expected_value"] == repr("expected")
         assert isinstance(result.message, str)
-        assert "No value found for key" in result.message
+        assert "No value found for selector" in result.message
 
     async def test_none_value(self):
         """Test equality check with None values."""

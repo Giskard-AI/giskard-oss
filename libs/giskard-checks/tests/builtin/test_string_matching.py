@@ -155,7 +155,7 @@ async def test_missing_keyword_in_trace() -> None:
     assert result.status == CheckStatus.ERROR
     assert result.message is not None
     assert (
-        "No value found for keyword key 'trace.last.inputs.nonexistent'."
+        "No value found for keyword selector 'trace.last.inputs.nonexistent'."
         in result.message
     )
     assert result.details["keyword"].startswith("NoMatch(key=")
@@ -172,7 +172,8 @@ async def test_missing_text_in_trace() -> None:
     assert result.status == CheckStatus.ERROR
     assert result.message is not None
     assert (
-        "No value found for text key 'trace.last.outputs.nonexistent'" in result.message
+        "No value found for text selector 'trace.last.outputs.nonexistent'"
+        in result.message
     )
     assert result.details["text"].startswith("NoMatch(key=")
     assert result.details["text"] == "NoMatch(key=trace.last.outputs.nonexistent)"

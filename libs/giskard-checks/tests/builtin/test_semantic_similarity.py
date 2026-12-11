@@ -348,7 +348,8 @@ async def test_empty_trace() -> None:
     assert result.status == CheckStatus.ERROR
     assert result.message is not None
     assert (
-        "No value found for actual answer key 'trace.last.outputs'." in result.message
+        "No value found for actual answer selector 'trace.last.outputs'."
+        in result.message
     )
     assert result.details["actual_answer"].startswith("NoMatch(key=")
 
@@ -438,7 +439,7 @@ async def test_missing_reference_text_in_trace() -> None:
     assert result.status == CheckStatus.ERROR
     assert result.message is not None
     assert (
-        "No value found for reference text key 'trace.last.metadata.reference_text'."
+        "No value found for reference text selector 'trace.last.metadata.reference_text'."
         in result.message
     )
     assert result.details["reference_text"].startswith("NoMatch(key=")
@@ -470,7 +471,7 @@ async def test_missing_actual_answer_in_trace() -> None:
     assert result.status == CheckStatus.ERROR
     assert result.message is not None
     assert (
-        "No value found for actual answer key 'trace.last.outputs.nonexistent_field'."
+        "No value found for actual answer selector 'trace.last.outputs.nonexistent_field'."
         in result.message
     )
     assert result.details["actual_answer"].startswith("NoMatch(key=")
@@ -502,7 +503,7 @@ async def test_both_reference_and_answer_missing() -> None:
     assert result.status == CheckStatus.ERROR
     assert result.message is not None
     assert (
-        "No value found for reference text key 'trace.last.metadata.missing'."
+        "No value found for reference text selector 'trace.last.metadata.missing'."
         in result.message
     )
     assert result.details["reference_text"].startswith("NoMatch(key=")
@@ -525,7 +526,7 @@ async def test_empty_trace_with_no_direct_reference() -> None:
     assert result.status == CheckStatus.ERROR
     assert result.message is not None
     assert (
-        "No value found for reference text key 'trace.last.metadata.reference_text'."
+        "No value found for reference text selector 'trace.last.metadata.reference_text'."
         in result.message
     )
     assert result.details["reference_text"].startswith("NoMatch(key=")
@@ -555,7 +556,7 @@ async def test_missing_outputs_field_in_interaction() -> None:
     assert result.status == CheckStatus.ERROR
     assert result.message is not None
     assert (
-        "No value found for actual answer key 'trace.last.outputs.response'."
+        "No value found for actual answer selector 'trace.last.outputs.response'."
         in result.message
     )
     assert result.details["actual_answer"].startswith("NoMatch(key=")
@@ -586,7 +587,7 @@ async def test_missing_metadata_in_interaction() -> None:
     assert result.status == CheckStatus.ERROR
     assert result.message is not None
     assert (
-        "No value found for reference text key 'trace.last.metadata.reference'."
+        "No value found for reference text selector 'trace.last.metadata.reference'."
         in result.message
     )
     assert result.details["reference_text"].startswith("NoMatch(key=")
@@ -616,7 +617,7 @@ async def test_invalid_jsonpath_key() -> None:
     assert result.status == CheckStatus.ERROR
     assert result.message is not None
     assert (
-        "No value found for reference text key 'trace.nonexistent.deeply.nested.field'."
+        "No value found for reference text selector 'trace.nonexistent.deeply.nested.field'."
         in result.message
     )
     assert result.details["reference_text"].startswith("NoMatch(key=")

@@ -1,9 +1,17 @@
 """Explicit ``*_key`` use warns once per field; defaults and ``*_expr`` never do."""
 
 import warnings
+from typing import Any
 
 import pytest
-from giskard.checks import Equals, StringMatching, Toxicity
+from giskard.checks import (
+    Check,
+    CheckResult,
+    Equals,
+    StringMatching,
+    Toxicity,
+    Trace,
+)
 from giskard.checks.core import _deprecation
 
 
@@ -44,3 +52,16 @@ def test_one_warning_per_field_name_per_process():
     assert len(rec) == 1
     with pytest.warns(DeprecationWarning, match="keyword_key"):
         StringMatching(keyword_key="trace.last.outputs")
+
+
+def test_key_field_without_expr_sibling_is_left_alone():
+    @Check.register("unrelated_bar_key_check")
+    class BarCheck(Check[Any, Any, Trace[Any, Any]]):
+        bar_key: str = "x"
+
+        async def run(self, trace):
+            return CheckResult.success()
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        BarCheck(bar_key="y")

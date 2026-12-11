@@ -621,6 +621,8 @@ Equals(
 - Expressions can read any plain data on the trace: fields, computed fields and plain `@property` values. This is a superset of what the old `*_key` JSONPath selectors could reach. Custom `Trace` subtypes should expose derived data as a plain `@property`.
 - Sessions are read by item access only: `trace.sessions['x']`. Method calls are not available (nothing is callable inside an expression).
 - The sandbox keeps expressions read-only and caps result sizes, but it is **not** a denial-of-service boundary: do not evaluate expressions from untrusted sources.
+- Expressions also arrive inside imported or Hub suites (they are plain strings in the serialized checks). The residual risk is denial of service only (an expensive expression), not code execution or data access, but run only suites you trust.
+- A trace reloaded from a dump is a plain `Trace`: properties that exist only on a custom `Trace` subtype are gone, so expressions that read them yield no match (the check reports an ERROR). Reload into the subtype to keep them.
 
 > **Deprecated:** the JSONPath `*_key` fields (`target_key`, `expected_value_key`, ...) still work but are deprecated in favour of `*_expr`. They only receive critical and security fixes and will not be removed before 2.0. Setting `X_expr` and `X_key` together is an error.
 
@@ -634,6 +636,8 @@ Release notes
 - Compatibility: payloads serialized with `*_expr` are rejected by older versions of the library (models use `extra="forbid"`), so upgrade readers before writers.
 - Expressions see plain properties on the trace, a superset of `*_key` JSONPath.
 - Expressions are not a DoS boundary; `trace.sessions['x']` is the only session access (no method calls); custom `Trace` subtypes use plain `@property`.
+- A trace reloaded as a plain `Trace` loses subtype-only properties, so expressions that read them yield no match.
+- Expressions travel in imported/Hub suites too; the residual risk is denial of service only, so only run suites you trust.
 
 Notes
 -----

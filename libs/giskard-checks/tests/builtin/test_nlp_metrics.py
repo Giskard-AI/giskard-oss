@@ -134,7 +134,7 @@ async def test_readability_fails_when_key_is_missing(fake_textstat: None) -> Non
     result = await check.run(trace)
 
     assert result.status == CheckStatus.ERROR
-    assert result.message == "No value found for key 'trace.last.outputs.answer'."
+    assert result.message == "No value found for selector 'trace.last.outputs.answer'."
     assert result.details["text"].startswith("NoMatch(key=")
 
 

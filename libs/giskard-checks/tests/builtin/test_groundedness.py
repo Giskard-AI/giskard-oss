@@ -258,7 +258,7 @@ async def test_missing_answer_in_trace() -> None:
 
     assert result.status == CheckStatus.ERROR
     assert result.errored
-    assert "answer key" in (result.message or "")
+    assert "answer selector" in (result.message or "")
     assert "trace.last.outputs" in (result.message or "")
     assert len(generator.calls) == 0
 
@@ -276,7 +276,7 @@ async def test_missing_context_in_trace() -> None:
 
     assert result.status == CheckStatus.ERROR
     assert result.errored
-    assert "context key" in (result.message or "")
+    assert "context selector" in (result.message or "")
     assert "trace.last.metadata.context" in (result.message or "")
     assert len(generator.calls) == 0
 
@@ -295,7 +295,7 @@ async def test_not_does_not_invert_missing_context_error() -> None:
 
     assert result.status == CheckStatus.ERROR
     assert result.errored
-    assert "context key" in (result.message or "")
+    assert "context selector" in (result.message or "")
     assert len(generator.calls) == 0
 
 
@@ -347,5 +347,5 @@ async def test_trace_last_with_empty_trace() -> None:
 
     assert result.status == CheckStatus.ERROR
     assert result.errored
-    assert "answer key" in (result.message or "")
+    assert "answer selector" in (result.message or "")
     assert len(generator.calls) == 0

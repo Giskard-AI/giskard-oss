@@ -65,7 +65,7 @@ async def test_missing_value_is_no_match(source: str) -> None:
     result = await JsonValid(target_expr=source).run(trace)
 
     assert result.status == CheckStatus.ERROR
-    assert result.message == f"No value found for key '{source}'."
+    assert result.message == f"No value found for selector '{source}'."
 
 
 async def test_real_none_is_not_missing() -> None:

@@ -184,7 +184,7 @@ async def test_missing_key_fails() -> None:
     assert result.status == CheckStatus.ERROR
     assert result.errored
     assert result.details["value"].startswith("NoMatch(key=")
-    assert result.message == "No value found for key 'trace.last.outputs.missing'."
+    assert result.message == "No value found for selector 'trace.last.outputs.missing'."
 
 
 async def test_non_serializable_value_fails() -> None:

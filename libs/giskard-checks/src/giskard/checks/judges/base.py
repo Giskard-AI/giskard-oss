@@ -6,6 +6,7 @@ from giskard.agents import (
 )
 from giskard.llm.types import ChatMessage
 from pydantic import BaseModel
+from pydantic_core import to_jsonable_python
 
 from .._judge_result import LLMCheckResult as LLMCheckResult
 from ..core import Interaction, Trace
@@ -25,6 +26,15 @@ def format_prompt_text(value: Any) -> str:
     if isinstance(value, list):
         return "\n".join(str(item) for item in value)
     return str(value)
+
+
+def serializable_inputs(inputs: dict[str, Any]) -> dict[str, Any]:
+    """Plain-data copy of template ``inputs`` for ``CheckResult.details``.
+
+    Templates receive the live resolved values; only what is recorded is
+    converted (models dumped, anything non-JSON-able reduced to its ``repr``).
+    """
+    return to_jsonable_python(inputs, fallback=repr)
 
 
 class BaseLLMCheck[InputType, OutputType, TraceType: Trace](  # pyright: ignore[reportMissingTypeArgument]
@@ -96,7 +106,9 @@ class BaseLLMCheck[InputType, OutputType, TraceType: Trace](  # pyright: ignore[
                 self.get_prompt(), inputs, output_type=self.output_type
             )
         except MissingJudgeEvidenceError as error:
-            return CheckResult.error(message=str(error), details={"inputs": inputs})
+            return CheckResult.error(
+                message=str(error), details={"inputs": serializable_inputs(inputs)}
+            )
         return await self._handle_output(output, inputs, trace)
 
     async def get_inputs(self, trace: TraceType) -> dict[str, Any]:
@@ -155,7 +167,7 @@ class BaseLLMCheck[InputType, OutputType, TraceType: Trace](  # pyright: ignore[
                     message=output_value.reason,
                     details={
                         "reason": output_value.reason,
-                        "inputs": template_inputs,
+                        "inputs": serializable_inputs(template_inputs),
                     },
                 )
             else:
@@ -163,7 +175,7 @@ class BaseLLMCheck[InputType, OutputType, TraceType: Trace](  # pyright: ignore[
                     message=output_value.reason,
                     details={
                         "reason": output_value.reason,
-                        "inputs": template_inputs,
+                        "inputs": serializable_inputs(template_inputs),
                     },
                 )
 

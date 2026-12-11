@@ -1,4 +1,5 @@
 from giskard.checks import CheckStatus, Conformity, Interaction, Trace
+from pydantic_core import to_jsonable_python
 
 from ..testing_utils import MockJudgeGenerator as MockGenerator
 
@@ -40,7 +41,7 @@ async def test_trace_in_result_details_inputs() -> None:
     assert "trace" in result.details["inputs"]
 
     stored_trace = result.details["inputs"]["trace"]
-    assert stored_trace is trace
+    assert stored_trace == to_jsonable_python(trace)
 
 
 async def test_empty_trace_in_result_details_inputs() -> None:
@@ -53,4 +54,4 @@ async def test_empty_trace_in_result_details_inputs() -> None:
     assert "inputs" in result.details
     assert result.details["inputs"]["rule"] == "Test rule"
     stored_trace = result.details["inputs"]["trace"]
-    assert stored_trace is trace
+    assert stored_trace == to_jsonable_python(trace)

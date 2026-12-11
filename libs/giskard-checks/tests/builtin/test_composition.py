@@ -380,7 +380,7 @@ class TestNot:
 
         assert result.status == CS.ERROR
         assert result.errored
-        assert "No value found for key" in (result.message or "")
+        assert "No value found for selector" in (result.message or "")
 
     async def test_match_type_mismatch_not_inverted_to_pass(self):
         """Not must not invert Equals match= type mismatches into a pass (#2637)."""

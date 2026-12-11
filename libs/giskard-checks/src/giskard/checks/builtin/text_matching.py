@@ -112,7 +112,7 @@ class TextBasedCheck[InputType, OutputType, TraceType: Trace](  # pyright: ignor
                 None,
                 None,
                 CheckResult.error(
-                    message=f"No value found for {matcher_name} key '{matcher_expr if matcher_expr is not MISSING else matcher_key}'.",
+                    message=f"No value found for {matcher_name} selector '{key_or_expr(matcher_key, matcher_expr)}'.",
                     details={"text": repr(text), matcher_name: repr(matcher)},
                 ),
             )
@@ -133,7 +133,7 @@ class TextBasedCheck[InputType, OutputType, TraceType: Trace](  # pyright: ignor
                 None,
                 None,
                 CheckResult.error(
-                    message=f"No value found for text key '{key_or_expr(self.target_key, self.target_expr, self.default_target_expr)}'.",
+                    message=f"No value found for text selector '{key_or_expr(self.target_key, self.target_expr, self.default_target_expr)}'.",
                     details={"text": repr(text), matcher_name: repr(matcher)},
                 ),
             )

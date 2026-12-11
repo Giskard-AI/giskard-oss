@@ -195,7 +195,7 @@ class RegoPolicy[InputType, OutputType, TraceType: Trace](  # pyright: ignore[re
         if isinstance(raw_value, NoMatch):
             details["input"] = repr(raw_value)
             return CheckResult.error(
-                message=f"No value found for key '{source}'.",
+                message=f"No value found for selector '{source}'.",
                 details=details,
             )
 
@@ -207,7 +207,7 @@ class RegoPolicy[InputType, OutputType, TraceType: Trace](  # pyright: ignore[re
             details["input"] = repr(raw_value)
             details["error"] = str(err)
             return CheckResult.error(
-                message=f"Value at key '{source}' is not JSON serializable: {err}",
+                message=f"Value at selector '{source}' is not JSON serializable: {err}",
                 details=details,
             )
 

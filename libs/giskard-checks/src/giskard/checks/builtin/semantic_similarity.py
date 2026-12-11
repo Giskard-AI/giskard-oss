@@ -152,7 +152,7 @@ class SemanticSimilarity[InputType, OutputType, TraceType: Trace](  # pyright: i
         )
         if isinstance(reference, NoMatch):
             return CheckResult.error(
-                message=f"No value found for reference text key '{reference_source}'.",
+                message=f"No value found for reference text selector '{reference_source}'.",
                 details={
                     "reference_text_key": reference_source,
                     "reference_text": repr(reference),
@@ -177,7 +177,7 @@ class SemanticSimilarity[InputType, OutputType, TraceType: Trace](  # pyright: i
         )
         if isinstance(actual_answer, NoMatch):
             return CheckResult.error(
-                message=f"No value found for actual answer key '{target_source}'.",
+                message=f"No value found for actual answer selector '{target_source}'.",
                 details={
                     "actual_answer": repr(actual_answer),
                     "target_key": target_source,
@@ -242,8 +242,8 @@ class SemanticSimilarity[InputType, OutputType, TraceType: Trace](  # pyright: i
             return None
         return CheckResult.failure(
             message=(
-                f"Value for {label} key '{key}' must be a single value, but "
-                f"found {type(value).__name__}. Use a key that resolves to "
+                f"Value for {label} selector '{key}' must be a single value, but "
+                f"found {type(value).__name__}. Use a selector that resolves to "
                 "one value."
             ),
             details={

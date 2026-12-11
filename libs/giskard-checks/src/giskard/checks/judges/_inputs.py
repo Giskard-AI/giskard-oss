@@ -17,7 +17,7 @@ class ResolvableInput(NamedTuple):
     ----------
     name : str
         Human-readable label used to build the error message (e.g. ``"answer"``,
-        reported as ``"No value found for answer key '...'."``) and to name the
+        reported as ``"No value found for answer selector '...'."``) and to name the
         resolved value in ``details``.
     key : str | MISSING
         JSONPath expression used when ``value`` and ``expr`` are ``MISSING``.
@@ -80,7 +80,7 @@ def error_if_unresolved(
         if isinstance(value, NoMatch):
             source = key_or_expr(key, expr, default)
             return CheckResult.error(
-                message=f"No value found for {name} key '{source}'.",
+                message=f"No value found for {name} selector '{source}'.",
                 details={key_field or f"{name}_key": source, name: repr(value)},
             )
 

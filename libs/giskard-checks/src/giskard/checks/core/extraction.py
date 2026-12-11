@@ -137,7 +137,12 @@ def to_json_like(value: Any) -> Any:
 def key_or_expr(
     key: str | MISSING, expr: str | MISSING, default: str | MISSING = MISSING
 ) -> str:
-    """The selector actually used to resolve a value (expr > key > default), for messages."""
+    """The selector actually used to resolve a value (expr > key > default), for messages.
+
+    Same order as :func:`provided_or_resolve`. Returns ``""`` when none is set,
+    i.e. the value was supplied directly: callers building messages for a
+    resolved (``NoMatch``) value always have a selector.
+    """
     for selector in (expr, key, default):
         if selector is not MISSING:
             return selector

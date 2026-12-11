@@ -145,14 +145,14 @@ class Readability[InputType, OutputType, TraceType: Trace](  # pyright: ignore[r
 
         if isinstance(text, NoMatch):
             return CheckResult.error(
-                message=f"No value found for key '{source}'.",
+                message=f"No value found for selector '{source}'.",
                 details={**details, "text": repr(text)},
             )
 
         if not isinstance(text, str):
             return CheckResult.error(
                 message=(
-                    f"Value for key '{source}' must be a string, but found "
+                    f"Value for selector '{source}' must be a string, but found "
                     f"{type(text).__name__}."
                 ),
                 details={**details, "value": repr(text)},

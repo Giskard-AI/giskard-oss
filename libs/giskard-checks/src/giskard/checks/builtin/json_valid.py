@@ -98,14 +98,14 @@ class JsonValid[InputType, OutputType, TraceType: Trace](  # pyright: ignore[rep
 
         if isinstance(value, NoMatch):
             return CheckResult.error(
-                message=f"No value found for key '{source}'.",
+                message=f"No value found for selector '{source}'.",
                 details={**details, "value": repr(value)},
             )
 
         if self.parse:
             if not isinstance(value, str):
                 return CheckResult.error(
-                    message=f"Value at key '{source}' is not a string: {value!r}",
+                    message=f"Value at selector '{source}' is not a string: {value!r}",
                     details={**details, "value": repr(value)},
                 )
             try:
@@ -113,7 +113,7 @@ class JsonValid[InputType, OutputType, TraceType: Trace](  # pyright: ignore[rep
             except json.JSONDecodeError as err:
                 details["error"] = str(err)
                 return CheckResult.failure(
-                    message=f"Value at key '{source}' is not valid JSON: {err}",
+                    message=f"Value at selector '{source}' is not valid JSON: {err}",
                     details=details,
                 )
         else:
@@ -123,7 +123,7 @@ class JsonValid[InputType, OutputType, TraceType: Trace](  # pyright: ignore[rep
                 details["error"] = str(err)
                 details["value"] = repr(value)
                 return CheckResult.failure(
-                    message=f"Value at key '{source}' is not JSON serializable: {err}",
+                    message=f"Value at selector '{source}' is not JSON serializable: {err}",
                     details=details,
                 )
 
@@ -142,14 +142,14 @@ class JsonValid[InputType, OutputType, TraceType: Trace](  # pyright: ignore[rep
                 details["error"] = err.message
                 return CheckResult.failure(
                     message=(
-                        f"JSON value at key '{source}' does not match the "
+                        f"JSON value at selector '{source}' does not match the "
                         f"provided schema: {err.message}."
                     ),
                     details=details,
                 )
 
         return CheckResult.success(
-            message=f"Value at key '{source}' is valid JSON.",
+            message=f"Value at selector '{source}' is valid JSON.",
             details=details,
         )
 
