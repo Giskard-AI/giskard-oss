@@ -259,7 +259,7 @@ jobs:
   # post its outcome on the reviewed SHA.
   report:
     name: report
-    if: always() && github.event_name == 'workflow_dispatch'
+    if: always() && github.event_name == 'workflow_dispatch' && needs.authorize.result == 'success'
     needs: [authorize, test-agents-functional, test-llm-functional, test-checks-functional, test-scan-deepteam]
     runs-on: ubuntu-latest
     permissions:
