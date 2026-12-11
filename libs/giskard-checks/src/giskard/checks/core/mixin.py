@@ -1,7 +1,8 @@
 from collections.abc import Mapping
 from typing import Any, ClassVar, Self
 
-from giskard.agents import BaseEmbeddingModel, BaseGenerator
+from giskard.agents import BaseEmbeddingModel
+from giskard.agents.compat import BaseGenerator
 from pydantic import (
     BaseModel,
     ConfigDict,

@@ -52,3 +52,6 @@ class Chat[OutputType: BaseModel](BaseModel):
     def add(self, message: ChatMessage | ChatMessageParam) -> "Chat[OutputType]":
         self.messages.append(_CHAT_MESSAGE_TYPE_ADAPTER.validate_python(message))
         return self
+
+
+LegacyChat = Chat
