@@ -96,6 +96,26 @@ async def test_closest_documents_computes_missing_embeddings_lazily_in_batch():
     ]
 
 
+@pytest.mark.parametrize(
+    ("max_documents", "expected"), [(0, []), (1, ["seed"]), (2, ["seed", "first"])]
+)
+async def test_closest_documents_prioritizes_seed_on_ties(
+    max_documents: int, expected: list[str]
+):
+    knowledge_base = KnowledgeBase(
+        documents=(
+            Document(content="first", embeddings=[1.0, 0.0]),
+            Document(content="seed", embeddings=[1.0, 0.0]),
+        )
+    )
+
+    closest = await knowledge_base.closest_documents(
+        seed_index=1, max_documents=max_documents
+    )
+
+    assert [document.content for document in closest] == expected
+
+
 async def test_closest_documents_initializes_embeddings_once_for_concurrent_callers():
     embedding_model = _StubEmbeddingModel(
         embeddings=[[1.0, 0.0], [0.9, 0.1], [0.0, 1.0]],

@@ -94,13 +94,23 @@ class KnowledgeBase(WithEmbeddingMixin):
     ) -> list[Document]:
         """Return the documents closest to a seed document by cosine similarity.
 
-        Args:
-            seed_index: Index of the seed document in ``documents``.
-            max_documents: Maximum number of documents to return, including the
-                seed document itself.
+        Parameters
+        ----------
+        seed_index : int
+            Index of the seed document in ``documents``.
+        max_documents : int
+            Maximum number of documents to return, including the seed document.
 
-        Returns:
-            Documents sorted from highest to lowest cosine similarity.
+        Returns
+        -------
+        list[Document]
+            The seed first, followed by other documents in descending cosine
+            similarity order. An empty list if ``max_documents`` is not positive.
+
+        Raises
+        ------
+        IndexError
+            If ``seed_index`` is out of range.
         """
         if not 0 <= seed_index < len(self.documents):
             raise IndexError(f"seed_index out of range: {seed_index}")
@@ -110,7 +120,7 @@ class KnowledgeBase(WithEmbeddingMixin):
         await self.ensure_embeddings()
         matrix, row_norms = self._embedding_matrix()
         indices = self._closest_indices(
-            matrix[seed_index], max_documents, matrix, row_norms
+            matrix[seed_index], max_documents, matrix, row_norms, seed_index=seed_index
         )
         return [self.documents[int(index)] for index in indices]
 
@@ -160,9 +170,13 @@ class KnowledgeBase(WithEmbeddingMixin):
         matrix: np.ndarray,
         row_norms: np.ndarray,
         vector_norm: float | None = None,
+        *,
+        seed_index: int | None = None,
     ) -> np.ndarray:
         norm = np.linalg.norm(vector) if vector_norm is None else vector_norm
         similarities = (matrix @ vector) / (row_norms * norm)
+        if seed_index is not None:
+            similarities[seed_index] = np.inf
         return np.argsort(-similarities)[:max_documents]
 
     def _embedding_matrix(self) -> tuple[np.ndarray, np.ndarray]:
