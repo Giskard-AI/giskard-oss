@@ -6,6 +6,7 @@ from pydantic.experimental.missing_sentinel import MISSING
 
 from ..core import Trace
 from ..core.check import Check
+from ..core.expressions import TraceExprStr
 from ..core.extraction import JSONPathStr, provided_or_resolve
 from ..core.result import CheckResult
 from ._inputs import error_if_unresolved_answer_or_context
@@ -61,6 +62,12 @@ class Groundedness[InputType, OutputType, TraceType: Trace](  # pyright: ignore[
         default="trace.last.outputs",
         description=("Key to extract the answer from the trace."),
     )
+    target_expr: TraceExprStr | MISSING = Field(
+        default=MISSING,
+        description=(
+            "Trace expression selecting the subject. Takes priority over target_key."
+        ),
+    )
     context: str | list[str] | MISSING = Field(
         default=MISSING, description="Input source for the reference context"
     )
@@ -80,6 +87,7 @@ class Groundedness[InputType, OutputType, TraceType: Trace](  # pyright: ignore[
             trace,
             answer=self.answer,
             answer_key=self.target_key,
+            answer_expr=self.target_expr,
             context=self.context,
             context_key=self.context_key,
         ):
@@ -102,7 +110,12 @@ class Groundedness[InputType, OutputType, TraceType: Trace](  # pyright: ignore[
             (``trace`` is the shared SOM conversation input).
         """
         answer = format_prompt_text(
-            provided_or_resolve(trace, key=self.target_key, value=self.answer)
+            provided_or_resolve(
+                trace,
+                key=self.target_key,
+                value=self.answer,
+                expr=self.target_expr,
+            )
         )
         context = format_prompt_text(
             provided_or_resolve(trace, key=self.context_key, value=self.context)

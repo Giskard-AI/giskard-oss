@@ -6,7 +6,13 @@ from pydantic.experimental.missing_sentinel import MISSING
 
 from ..core import Trace
 from ..core.check import Check
-from ..core.extraction import JSONPathStr, NoMatch, provided_or_resolve, resolve
+from ..core.expressions import TraceExprStr
+from ..core.extraction import (
+    JSONPathStr,
+    NoMatch,
+    key_or_expr,
+    provided_or_resolve,
+)
 from ..core.result import CheckResult
 from ..utils.normalization import NormalizationForm, normalize_data
 
@@ -41,6 +47,12 @@ class ComparisonCheck[InputType, OutputType, TraceType: Trace, ExpectedType](  #
             "JSONPath expression to extract the actual value from the trace. "
             "Defaults to 'trace.last.outputs' which extracts the last "
             "interaction's outputs."
+        ),
+    )
+    target_expr: TraceExprStr | MISSING = Field(
+        default=MISSING,
+        description=(
+            "Trace expression selecting the subject. Takes priority over target_key."
         ),
     )
     expected_value: ExpectedType | MISSING = Field(
@@ -213,7 +225,9 @@ class ComparisonCheck[InputType, OutputType, TraceType: Trace, ExpectedType](  #
     @override
     async def run(self, trace: TraceType) -> CheckResult:
         """Execute the check against the provided trace."""
-        actual_value = resolve(trace, self.target_key)
+        actual_value = provided_or_resolve(
+            trace, key=self.target_key, expr=self.target_expr
+        )
         expected_value = provided_or_resolve(
             trace,
             key=self.expected_value_key,
@@ -233,7 +247,7 @@ class ComparisonCheck[InputType, OutputType, TraceType: Trace, ExpectedType](  #
 
         if isinstance(actual_value, NoMatch):
             return CheckResult.error(
-                message=f"No value found for key '{self.target_key}', expected a value {self._comparison_message} {repr(self.expected_value)}.",
+                message=f"No value found for key '{key_or_expr(self.target_key, self.target_expr)}', expected a value {self._comparison_message} {repr(self.expected_value)}.",
                 details=details,
             )
 

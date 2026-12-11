@@ -6,7 +6,13 @@ from pydantic.experimental.missing_sentinel import MISSING
 
 from ..core import Trace
 from ..core.check import Check
-from ..core.extraction import JSONPathStr, NoMatch, provided_or_resolve, resolve
+from ..core.expressions import TraceExprStr
+from ..core.extraction import (
+    JSONPathStr,
+    NoMatch,
+    key_or_expr,
+    provided_or_resolve,
+)
 from ..core.mixin import WithEmbeddingMixin
 from ..core.result import CheckResult
 
@@ -99,6 +105,12 @@ class SemanticSimilarity[InputType, OutputType, TraceType: Trace](  # pyright: i
         default="trace.last.outputs",
         description=("The key to extract the actual answer from the trace."),
     )
+    target_expr: TraceExprStr | MISSING = Field(
+        default=MISSING,
+        description=(
+            "Trace expression selecting the subject. Takes priority over target_key."
+        ),
+    )
 
     @override
     async def run(self, trace: TraceType) -> CheckResult:
@@ -137,13 +149,16 @@ class SemanticSimilarity[InputType, OutputType, TraceType: Trace](  # pyright: i
                     "reference_text": reference,
                 },
             )
-        actual_answer = resolve(trace, self.target_key)
+        actual_answer = provided_or_resolve(
+            trace, key=self.target_key, expr=self.target_expr
+        )
+        target_source = key_or_expr(self.target_key, self.target_expr)
         if isinstance(actual_answer, NoMatch):
             return CheckResult.error(
-                message=f"No value found for actual answer key '{self.target_key}'.",
+                message=f"No value found for actual answer key '{target_source}'.",
                 details={
                     "actual_answer": actual_answer,
-                    "target_key": self.target_key,
+                    "target_key": target_source,
                 },
             )
         if actual_answer is None or actual_answer == "":
@@ -151,7 +166,7 @@ class SemanticSimilarity[InputType, OutputType, TraceType: Trace](  # pyright: i
                 message="No actual answer found",
                 details={
                     "actual_answer": actual_answer,
-                    "target_key": self.target_key,
+                    "target_key": target_source,
                 },
             )
 
@@ -160,7 +175,7 @@ class SemanticSimilarity[InputType, OutputType, TraceType: Trace](  # pyright: i
         ):
             return failure
         if failure := self._failure_if_collection(
-            "actual answer", self.target_key, actual_answer
+            "actual answer", target_source, actual_answer
         ):
             return failure
 
@@ -211,7 +226,7 @@ class SemanticSimilarity[InputType, OutputType, TraceType: Trace](  # pyright: i
             ),
             details={
                 "reference_text_key": self.reference_text_key,
-                "target_key": self.target_key,
+                "target_key": key_or_expr(self.target_key, self.target_expr),
                 "value": str(value),
             },
         )

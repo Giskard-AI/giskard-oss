@@ -4,10 +4,12 @@ from importlib import import_module
 from typing import Literal, Self, override
 
 from pydantic import Field, model_validator
+from pydantic.experimental.missing_sentinel import MISSING
 
 from ..core import Trace
 from ..core.check import Check
-from ..core.extraction import JSONPathStr, NoMatch, resolve
+from ..core.expressions import TraceExprStr
+from ..core.extraction import JSONPathStr, NoMatch, key_or_expr, provided_or_resolve
 from ..core.result import CheckResult, CheckStatus, Metric
 from ..utils.optional_deps import require_optional_dependency
 
@@ -72,6 +74,12 @@ class Readability[InputType, OutputType, TraceType: Trace](  # pyright: ignore[r
         default="trace.last.outputs",
         description=("JSONPath expression to extract the text to evaluate."),
     )
+    target_expr: TraceExprStr | MISSING = Field(
+        default=MISSING,
+        description=(
+            "Trace expression selecting the subject. Takes priority over target_key."
+        ),
+    )
     metric: ReadabilityMetric = Field(
         default="flesch_reading_ease",
         description=(
@@ -117,9 +125,10 @@ class Readability[InputType, OutputType, TraceType: Trace](  # pyright: ignore[r
         """Execute the readability check against the provided trace."""
         textstat = import_module("textstat")
 
-        text = resolve(trace, self.target_key)
+        text = provided_or_resolve(trace, key=self.target_key, expr=self.target_expr)
+        source = key_or_expr(self.target_key, self.target_expr)
         details = {
-            "target_key": self.target_key,
+            "target_key": source,
             "metric": self.metric,
             "score_guide": READABILITY_SCORE_GUIDE[self.metric],
             "min_score": self.min_score,
@@ -128,14 +137,14 @@ class Readability[InputType, OutputType, TraceType: Trace](  # pyright: ignore[r
 
         if isinstance(text, NoMatch):
             return CheckResult.error(
-                message=f"No value found for key '{self.target_key}'.",
+                message=f"No value found for key '{source}'.",
                 details={**details, "text": text},
             )
 
         if not isinstance(text, str):
             return CheckResult.error(
                 message=(
-                    f"Value for key '{self.target_key}' must be a string, but found "
+                    f"Value for key '{source}' must be a string, but found "
                     f"{type(text).__name__}."
                 ),
                 details={**details, "value": str(text)},

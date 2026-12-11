@@ -5,10 +5,12 @@ import json
 from typing import Any, Self, override
 
 from pydantic import Field, PrivateAttr, model_validator
+from pydantic.experimental.missing_sentinel import MISSING
 
 from ..core import Trace
 from ..core.check import Check
-from ..core.extraction import JSONPathStr, NoMatch, resolve
+from ..core.expressions import TraceExprStr
+from ..core.extraction import JSONPathStr, NoMatch, key_or_expr, provided_or_resolve
 from ..core.result import CheckResult
 from ..utils.optional_deps import require_optional_dependency
 
@@ -106,6 +108,12 @@ class RegoPolicy[InputType, OutputType, TraceType: Trace](  # pyright: ignore[re
         default="trace.last.outputs",
         description=("JSONPath expression to extract the OPA input document."),
     )
+    target_expr: TraceExprStr | MISSING = Field(
+        default=MISSING,
+        description=(
+            "Trace expression selecting the subject. Takes priority over target_key."
+        ),
+    )
     data: dict[str, Any] = Field(
         default_factory=dict,
         description="Static data document merged into the policy engine.",
@@ -162,9 +170,12 @@ class RegoPolicy[InputType, OutputType, TraceType: Trace](  # pyright: ignore[re
             undefined, error if evaluation fails or the rule value is not
             boolean.
         """
-        raw_value = resolve(trace, self.target_key)
+        raw_value = provided_or_resolve(
+            trace, key=self.target_key, expr=self.target_expr
+        )
+        source = key_or_expr(self.target_key, self.target_expr)
         details: dict[str, Any] = {
-            "target_key": self.target_key,
+            "target_key": source,
             "data": self.data,
             "rule": self.rule,
         }
@@ -172,7 +183,7 @@ class RegoPolicy[InputType, OutputType, TraceType: Trace](  # pyright: ignore[re
         if isinstance(raw_value, NoMatch):
             details["input"] = raw_value
             return CheckResult.error(
-                message=f"No value found for key '{self.target_key}'.",
+                message=f"No value found for key '{source}'.",
                 details=details,
             )
 
@@ -183,7 +194,7 @@ class RegoPolicy[InputType, OutputType, TraceType: Trace](  # pyright: ignore[re
         except (TypeError, ValueError) as err:
             details["error"] = str(err)
             return CheckResult.error(
-                message=f"Value at key '{self.target_key}' is not JSON serializable: {err}",
+                message=f"Value at key '{source}' is not JSON serializable: {err}",
                 details=details,
             )
 
