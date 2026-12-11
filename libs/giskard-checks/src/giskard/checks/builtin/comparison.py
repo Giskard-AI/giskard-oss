@@ -10,6 +10,7 @@ from ..core.expressions import TraceExprStr
 from ..core.extraction import (
     JSONPathStr,
     NoMatch,
+    dump_models,
     key_or_expr,
     provided_or_resolve,
 )
@@ -268,6 +269,12 @@ class ComparisonCheck[InputType, OutputType, TraceType: Trace, ExpectedType](  #
                 message=f"No value found for selector '{key_or_expr(self.target_key, self.target_expr, self.default_target_expr)}', expected a value {self._comparison_message} {repr(self.expected_value)}.",
                 details={k: repr(v) for k, v in details.items()},
             )
+
+        # Models are compared as plain data, so a model and its dump are equal and
+        # a saved suite (where a model expected value reloads as a dict) behaves the same.
+        actual_value = dump_models(actual_value)
+        expected_value = dump_models(expected_value)
+        details = {"actual_value": actual_value, "expected_value": expected_value}
 
         if self.match is not MISSING:
             return self._run_collection_match(actual_value, expected_value, details)

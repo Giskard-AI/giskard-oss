@@ -134,6 +134,22 @@ def to_json_like(value: Any) -> Any:
     return value
 
 
+def dump_models(value: Any) -> Any:
+    """Dump pydantic models to plain data, keeping container types (set, tuple...).
+
+    Unlike :func:`to_json_like` this does not turn sets into lists, so equality
+    on unordered values is preserved.
+    """
+    if isinstance(value, BaseModel):
+        return value.model_dump()
+    if isinstance(value, Mapping):
+        return {k: dump_models(v) for k, v in value.items()}
+    if isinstance(value, list | tuple | AbstractSet):
+        items = [dump_models(v) for v in value]
+        return type(value)(*items) if hasattr(value, "_fields") else type(value)(items)  # pyright: ignore[reportCallIssue]
+    return value
+
+
 def key_or_expr(
     key: str | MISSING, expr: str | MISSING, default: str | MISSING = MISSING
 ) -> str:

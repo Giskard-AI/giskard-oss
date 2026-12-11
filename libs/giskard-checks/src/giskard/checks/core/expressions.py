@@ -1,6 +1,7 @@
 """Sandboxed Jinja expressions evaluated on a live ``Trace``."""
 
 import re
+from collections.abc import Mapping
 from functools import cached_property, lru_cache
 from types import ModuleType
 from typing import Annotated, Any
@@ -105,8 +106,13 @@ class _StrictEnvironment(SandboxedEnvironment):
         return False
 
     def unsafe_undefined(self, obj: Any, attribute: str) -> Any:
+        hint = (
+            f" (to read a key named {attribute!r}, use ['{attribute}'])"
+            if isinstance(obj, Mapping)
+            else ""
+        )
         raise SecurityError(
-            f"access to attribute {attribute!r} of {type(obj).__name__!r} object is unsafe"
+            f"access to attribute {attribute!r} of {type(obj).__name__!r} object is unsafe{hint}"
         )
 
 
@@ -115,7 +121,7 @@ class _StrictEnvironment(SandboxedEnvironment):
 _ENV = _StrictEnvironment(undefined=ChainableUndefined)
 
 
-@lru_cache(maxsize=256)
+@lru_cache(maxsize=4096)
 def _compile(source: str):
     return _ENV.compile_expression(source, undefined_to_none=False)
 
@@ -130,7 +136,7 @@ def _validate_source(source: str) -> str:
         )
     try:
         _compile(source)
-    except (TemplateSyntaxError, RecursionError) as e:
+    except (TemplateSyntaxError, RecursionError, SyntaxError) as e:
         raise ValueError(f"Invalid trace expression {source!r}: {e}") from e
     return source
 
