@@ -1,3 +1,4 @@
+from functools import lru_cache
 from typing import Annotated, Any, override
 
 from jsonpath_ng import (
@@ -28,13 +29,22 @@ class _JSONPathStrMarker:
 _REQUIRED_JSONPATH_PREFIX = "trace."
 
 
+@lru_cache(maxsize=1024)
+def _parse_cached(key: str) -> JSONPath:
+    """Parse a JSONPath once per distinct key (parsing costs ~4 ms).
+
+    Parse errors are raised, not cached.
+    """
+    return parse(key)
+
+
 def _validate_jsonpath_syntax(v: str) -> str:
     if not v.startswith(_REQUIRED_JSONPATH_PREFIX):
         raise ValueError(
             f"Invalid JSONPath expression {v!r}: path must start with 'trace.'"
         )
     try:
-        parse(v)
+        _parse_cached(v)
         return v
     except (JsonPathLexerError, JsonPathParserError) as e:
         raise ValueError(f"Invalid JSONPath expression {v!r}: {e}") from e
@@ -87,7 +97,7 @@ def _is_list_expression(expression: JSONPath) -> bool:
 
 
 def resolve[TraceType: Trace](trace: TraceType, key: str) -> Any:  # pyright: ignore[reportMissingTypeArgument]
-    expression: JSONPath = parse(key)
+    expression: JSONPath = _parse_cached(key)
     matches: list[DatumInContext] = expression.find({"trace": wrap(trace)})
 
     if len(matches) > 1 or _is_list_expression(expression):
