@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from typing import Annotated, Any, override
 
 from jsonpath_ng import (
@@ -5,6 +6,7 @@ from jsonpath_ng import (
     DatumInContext,
     Descendants,
     Fields,
+    Index,
     Intersect,
     JSONPath,
     Slice,
@@ -85,8 +87,37 @@ def _is_list_expression(expression: JSONPath) -> bool:
     return False
 
 
+def _index_values(expression: Index) -> tuple[int, ...]:
+    if hasattr(expression, "indices"):
+        return expression.indices
+    return (vars(expression)["index"],)
+
+
+class _BoundedIndex(Index):
+    @override
+    def find(self, datum: Any) -> list[DatumInContext]:
+        datum = DatumInContext.wrap(datum)
+        if not isinstance(datum.value, Sequence):
+            return super().find(datum)
+
+        lower_bound = -len(datum.value)
+        indices = tuple(index for index in _index_values(self) if index >= lower_bound)
+        return Index(*indices).find(datum) if indices else []
+
+
+def _with_bounded_indices(expression: JSONPath) -> JSONPath:
+    if isinstance(expression, Index):
+        indices = _index_values(expression)
+        if any(index < 0 for index in indices):
+            return _BoundedIndex(*indices)
+    elif isinstance(expression, Child | Descendants | Where | Union | Intersect):
+        expression.left = _with_bounded_indices(expression.left)
+        expression.right = _with_bounded_indices(expression.right)
+    return expression
+
+
 def resolve[TraceType: Trace](trace: TraceType, key: str) -> Any:  # pyright: ignore[reportMissingTypeArgument]
-    expression: JSONPath = parse(key)
+    expression = _with_bounded_indices(parse(key))
     matches: list[DatumInContext] = expression.find({"trace": trace.model_dump()})
 
     if len(matches) > 1 or _is_list_expression(expression):
