@@ -1,7 +1,7 @@
 ---
 labels: [wayfinder:grilling]
 status: open
-assignee:
+assignee: claude
 blocked-by: []
 ---
 ## Question
