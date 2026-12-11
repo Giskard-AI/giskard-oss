@@ -520,10 +520,9 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
         WorkflowError
             If the workflow fails and the error policy is RAISE (default).
         """
-        results = await asyncio.gather(
-            *[self.run(max_steps=max_steps) for _ in range(n)],
-            return_exceptions=False,
-        )
+        async with asyncio.TaskGroup() as tg:
+            tasks = [tg.create_task(self.run(max_steps=max_steps)) for _ in range(n)]
+        results = [task.result() for task in tasks]
 
         # If the error mode is SKIP, we return only the successful chats.
         if self.error_policy == ErrorPolicy.SKIP:
@@ -554,10 +553,12 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
             for params in inputs
         ]
 
-        chats = await asyncio.gather(
-            *[workflow.run(max_steps=max_steps) for workflow in workflows],
-            return_exceptions=False,
-        )
+        async with asyncio.TaskGroup() as tg:
+            tasks = [
+                tg.create_task(workflow.run(max_steps=max_steps))
+                for workflow in workflows
+            ]
+        chats = [task.result() for task in tasks]
 
         if self.error_policy == ErrorPolicy.SKIP:
             chats = [chat for chat in chats if not chat.failed]
