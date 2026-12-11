@@ -43,7 +43,23 @@ def tool_def_to_openai(tool: ToolDef, _info: SerializationInfo) -> "ToolParam":
 def _text_config_from_response_format_dict(
     response_format: dict[str, Any],
 ) -> dict[str, Any]:
-    """Map OpenAI-shaped ``response_format`` dict to Responses ``text`` config."""
+    """Map an OpenAI response format to a Responses text configuration.
+
+    Parameters
+    ----------
+    response_format : dict[str, Any]
+        A Chat Completions or Responses format, including any schema description.
+
+    Returns
+    -------
+    dict[str, Any]
+        The Responses text configuration containing the translated format.
+
+    Raises
+    ------
+    BadRequestError
+        If the format type is unsupported or the JSON schema format is invalid.
+    """
     rf_type = response_format.get("type")
     if rf_type == "json_schema":
         if "json_schema" in response_format:
@@ -70,6 +86,8 @@ def _text_config_from_response_format_dict(
             }
             if "strict" in inner:
                 fmt["strict"] = inner["strict"]
+            if "description" in inner:
+                fmt["description"] = inner["description"]
             return {"format": fmt}
         if isinstance(response_format.get("name"), str) and isinstance(
             response_format.get("schema"), dict
