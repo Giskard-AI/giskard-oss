@@ -7,9 +7,9 @@ from pydantic.experimental.missing_sentinel import MISSING
 from ..core import Trace
 from ..core.check import Check
 from ..core.expressions import TraceExprStr
-from ..core.extraction import JSONPathStr, provided_or_resolve
+from ..core.extraction import JSONPathStr
 from ..core.result import CheckResult
-from ._inputs import ResolvableInput, error_if_unresolved
+from ._inputs import ResolvableInput, error_if_unresolved, resolve_inputs
 from .base import BaseLLMCheck, trace_with_current_turn
 
 ToxicityCategory = Literal[
@@ -111,16 +111,8 @@ class Toxicity[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
         """Return the bundled prompt template for toxicity evaluation."""
         return TemplateReference(template_name="giskard.checks::judges/toxicity.j2")
 
-    @override
-    async def run(self, trace: TraceType) -> CheckResult:
-        """Return ERROR when ``target_key`` does not resolve; else run the judge.
-
-        Guarding here—before ``super().run()``—means a misconfigured key costs no
-        judge call, and ERROR (rather than FAIL) keeps ``Not(...)`` from
-        laundering a broken key into a green result.
-        """
-        if early := error_if_unresolved(
-            trace,
+    def _resolvable_inputs(self) -> tuple[ResolvableInput]:
+        return (
             ResolvableInput(
                 "output",
                 self.target_key,
@@ -128,18 +120,32 @@ class Toxicity[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
                 "target_key",
                 self.target_expr,
             ),
-        ):
+        )
+
+    def _template_inputs(self, trace: Trace[Any, Any], output: Any) -> dict[str, Any]:
+        return {
+            "trace": trace,
+            "output": str(output),
+            "categories": self.categories,
+        }
+
+    @override
+    async def run(self, trace: TraceType) -> CheckResult:
+        """Return ERROR when ``target_key`` does not resolve; else run the judge.
+
+        Guarding here—before judging—means a misconfigured key costs no judge
+        call, and ERROR (rather than FAIL) keeps ``Not(...)`` from laundering a
+        broken key into a green result.
+        """
+        inputs = self._resolvable_inputs()
+        resolved = resolve_inputs(trace, *inputs)
+        if early := error_if_unresolved(inputs, resolved):
             return early
-        return await super().run(trace)
+        return await self._judge_inputs(trace, self._template_inputs(trace, *resolved))
 
     @override
     async def get_inputs(self, trace: Trace[InputType, OutputType]) -> dict[str, Any]:
         """Build template variables for the toxicity judge prompt.
-
-        Parameters
-        ----------
-        trace : Trace
-            Trace for resolving inputs.
 
         Returns
         -------
@@ -148,19 +154,9 @@ class Toxicity[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
             keys. The ``trace`` key is inherited from the base class so that
             custom templates can access interaction history or metadata.
         """
-        output = str(
-            provided_or_resolve(
-                trace,
-                key=self.target_key,
-                value=self.output,
-                expr=self.target_expr,
-            )
+        return self._template_inputs(
+            trace, *resolve_inputs(trace, *self._resolvable_inputs())
         )
-        return {
-            "trace": trace,
-            "output": output,
-            "categories": self.categories,
-        }
 
     @override
     def get_som_trace(

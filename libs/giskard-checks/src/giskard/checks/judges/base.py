@@ -93,8 +93,17 @@ class BaseLLMCheck[InputType, OutputType, TraceType: Trace](  # pyright: ignore[
         CheckResult
             The result of the check evaluation.
         """
+        return await self._judge_inputs(trace, await self.get_inputs(trace))
+
+    async def _judge_inputs(
+        self, trace: TraceType, inputs: dict[str, Any]
+    ) -> CheckResult:
+        """Run the judge on already-built template ``inputs``.
+
+        Lets a check that resolves its inputs itself (to report unresolved ones
+        first) skip :meth:`get_inputs` and so avoid resolving a second time.
+        """
         judge = self._judge
-        inputs = await self.get_inputs(trace)
         if isinstance(judge, SOMJudge):
             inputs["trace"] = self.get_som_trace(trace, inputs)
         try:

@@ -7,9 +7,9 @@ from pydantic.experimental.missing_sentinel import MISSING
 from ..core import Interaction, Trace
 from ..core.check import Check
 from ..core.expressions import TraceExprStr
-from ..core.extraction import JSONPathStr, provided_or_resolve
+from ..core.extraction import JSONPathStr
 from ..core.result import CheckResult
-from ._inputs import ResolvableInput, error_if_unresolved
+from ._inputs import ResolvableInput, error_if_unresolved, resolve_inputs
 from .base import BaseLLMCheck, trace_with_current_turn
 
 
@@ -36,6 +36,9 @@ class AnswerRelevance[InputType, OutputType, TraceType: Trace](  # pyright: igno
     question_key : JSONPathStr
         JSONPath expression to extract the question from the trace
         (default: ``"trace.last.inputs"``).
+    question_expr : str | MISSING
+        Trace expression selecting the question. Takes priority over
+        ``question_key``; a directly provided ``question`` wins over both.
     answer : str | MISSING
         The answer to evaluate. When provided, takes priority over ``target_key``.
         If omitted, extracted from the trace using ``target_key``.
@@ -79,6 +82,12 @@ class AnswerRelevance[InputType, OutputType, TraceType: Trace](  # pyright: igno
         default="trace.last.inputs",
         description="JSONPath to extract the question from the trace.",
     )
+    question_expr: TraceExprStr | MISSING = Field(
+        default=MISSING,
+        description=(
+            "Trace expression selecting the question. Takes priority over question_key."
+        ),
+    )
     answer: str | MISSING = Field(
         default=MISSING,
         description="The answer to evaluate. Takes priority over target_key.",
@@ -114,17 +123,16 @@ class AnswerRelevance[InputType, OutputType, TraceType: Trace](  # pyright: igno
             template_name="giskard.checks::judges/answer_relevance.j2"
         )
 
-    @override
-    async def run(self, trace: TraceType) -> CheckResult:
-        """Return ERROR when question/answer keys do not resolve; else run the judge.
-
-        Guarding here—before ``super().run()``—means a misconfigured key costs no
-        judge call. The question is checked first so a fully missing trace reports
-        the key that best explains the misconfiguration.
-        """
-        if early := error_if_unresolved(
-            trace,
-            ResolvableInput("question", self.question_key, self.question),
+    def _resolvable_inputs(self) -> tuple[ResolvableInput, ResolvableInput]:
+        # The question is listed first so a fully missing trace reports the key
+        # that best explains the misconfiguration.
+        return (
+            ResolvableInput(
+                "question",
+                self.question_key,
+                self.question,
+                expr=self.question_expr,
+            ),
             ResolvableInput(
                 "answer",
                 self.target_key,
@@ -132,18 +140,24 @@ class AnswerRelevance[InputType, OutputType, TraceType: Trace](  # pyright: igno
                 "target_key",
                 self.target_expr,
             ),
-        ):
+        )
+
+    @override
+    async def run(self, trace: TraceType) -> CheckResult:
+        """Return ERROR when question/answer keys do not resolve; else run the judge.
+
+        Guarding here—before judging—means a misconfigured key costs no judge
+        call.
+        """
+        inputs = self._resolvable_inputs()
+        resolved = resolve_inputs(trace, *inputs)
+        if early := error_if_unresolved(inputs, resolved):
             return early
-        return await super().run(trace)
+        return await self._judge_inputs(trace, self._template_inputs(trace, *resolved))
 
     @override
     async def get_inputs(self, trace: Trace[InputType, OutputType]) -> dict[str, Any]:
         """Build template variables from resolved inputs.
-
-        Parameters
-        ----------
-        trace : Trace
-            Trace for resolving inputs.
 
         Returns
         -------
@@ -151,18 +165,13 @@ class AnswerRelevance[InputType, OutputType, TraceType: Trace](  # pyright: igno
             Template variables with ``question``, ``answer``, and ``context`` keys,
             plus ``history`` when ``include_history`` is enabled.
         """
-        question = provided_or_resolve(
-            trace,
-            key=self.question_key,
-            value=self.question,
-        )
-        answer = provided_or_resolve(
-            trace,
-            key=self.target_key,
-            value=self.answer,
-            expr=self.target_expr,
+        return self._template_inputs(
+            trace, *resolve_inputs(trace, *self._resolvable_inputs())
         )
 
+    def _template_inputs(
+        self, trace: Trace[Any, Any], question: Any, answer: Any
+    ) -> dict[str, Any]:
         som_trace = (
             trace
             if self.include_history

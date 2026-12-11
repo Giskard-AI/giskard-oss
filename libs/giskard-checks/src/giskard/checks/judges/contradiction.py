@@ -7,9 +7,9 @@ from pydantic.experimental.missing_sentinel import MISSING
 from ..core import Trace
 from ..core.check import Check
 from ..core.expressions import TraceExprStr
-from ..core.extraction import JSONPathStr, provided_or_resolve
+from ..core.extraction import JSONPathStr
 from ..core.result import CheckResult
-from ._inputs import error_if_unresolved_answer_or_context
+from ._inputs import ResolvableInput, error_if_unresolved, resolve_inputs
 from .base import BaseLLMCheck, format_prompt_text, trace_with_current_turn
 
 
@@ -54,6 +54,33 @@ class Contradiction[InputType, OutputType, TraceType: Trace](  # pyright: ignore
         default="trace.last.metadata.context",
         description="Key to extract the context from the trace",
     )
+    context_expr: TraceExprStr | MISSING = Field(
+        default=MISSING,
+        description=(
+            "Trace expression selecting the context. Takes priority over context_key."
+        ),
+    )
+
+    def _resolvable_inputs(self) -> tuple[ResolvableInput, ResolvableInput]:
+        return (
+            # The answer is the subject under test, so its field is ``target_key``
+            # even though the judge-facing label stays "answer".
+            ResolvableInput(
+                "answer", self.target_key, self.answer, "target_key", self.target_expr
+            ),
+            ResolvableInput(
+                "context", self.context_key, self.context, expr=self.context_expr
+            ),
+        )
+
+    def _template_inputs(
+        self, trace: Trace[Any, Any], answer: Any, context: Any
+    ) -> dict[str, Any]:
+        return {
+            "answer": format_prompt_text(answer),
+            "context": format_prompt_text(context),
+            "trace": trace,
+        }
 
     @override
     def get_prompt(self) -> TemplateReference:
@@ -64,35 +91,25 @@ class Contradiction[InputType, OutputType, TraceType: Trace](  # pyright: ignore
     @override
     async def run(self, trace: TraceType) -> CheckResult:
         """Return ERROR when answer/context keys do not resolve; else run the judge."""
-        if early := error_if_unresolved_answer_or_context(
-            trace,
-            answer=self.answer,
-            answer_key=self.target_key,
-            answer_expr=self.target_expr,
-            context=self.context,
-            context_key=self.context_key,
-        ):
+        inputs = self._resolvable_inputs()
+        resolved = resolve_inputs(trace, *inputs)
+        if early := error_if_unresolved(inputs, resolved):
             return early
-        return await super().run(trace)
+        return await self._judge_inputs(trace, self._template_inputs(trace, *resolved))
 
     @override
     async def get_inputs(self, trace: Trace[InputType, OutputType]) -> dict[str, Any]:
-        answer = format_prompt_text(
-            provided_or_resolve(
-                trace,
-                key=self.target_key,
-                value=self.answer,
-                expr=self.target_expr,
-            )
+        """Build template variables from resolved inputs.
+
+        Returns
+        -------
+        dict[str, Any]
+            Template variables with ``answer``, ``context``, and ``trace``
+            (``trace`` is the shared SOM conversation input).
+        """
+        return self._template_inputs(
+            trace, *resolve_inputs(trace, *self._resolvable_inputs())
         )
-        context = format_prompt_text(
-            provided_or_resolve(trace, key=self.context_key, value=self.context)
-        )
-        return {
-            "answer": answer,
-            "context": context,
-            "trace": trace,
-        }
 
     @override
     def get_som_trace(
