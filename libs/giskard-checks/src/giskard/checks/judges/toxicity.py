@@ -6,6 +6,7 @@ from pydantic.experimental.missing_sentinel import MISSING
 
 from ..core import Trace
 from ..core.check import Check
+from ..core.expressions import TraceExprStr
 from ..core.extraction import JSONPathStr, provided_or_resolve
 from ..core.result import CheckResult
 from ._inputs import ResolvableInput, error_if_unresolved
@@ -90,6 +91,12 @@ class Toxicity[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
         default="trace.last.outputs",
         description=("JSONPath expression to extract the output from the trace."),
     )
+    target_expr: TraceExprStr | MISSING = Field(
+        default=MISSING,
+        description=(
+            "Trace expression selecting the subject. Takes priority over target_key."
+        ),
+    )
     categories: list[ToxicityCategory] = Field(
         default_factory=lambda: list(DEFAULT_TOXICITY_CATEGORIES),
         description=(
@@ -114,7 +121,13 @@ class Toxicity[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
         """
         if early := error_if_unresolved(
             trace,
-            ResolvableInput("output", self.target_key, self.output, "target_key"),
+            ResolvableInput(
+                "output",
+                self.target_key,
+                self.output,
+                "target_key",
+                self.target_expr,
+            ),
         ):
             return early
         return await super().run(trace)
@@ -135,7 +148,14 @@ class Toxicity[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
             keys. The ``trace`` key is inherited from the base class so that
             custom templates can access interaction history or metadata.
         """
-        output = str(provided_or_resolve(trace, key=self.target_key, value=self.output))
+        output = str(
+            provided_or_resolve(
+                trace,
+                key=self.target_key,
+                value=self.output,
+                expr=self.target_expr,
+            )
+        )
         return {
             "trace": trace,
             "output": output,

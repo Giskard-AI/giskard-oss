@@ -119,6 +119,11 @@ def resolve_expr[TraceType: Trace](trace: TraceType, expr: str) -> Any:  # pyrig
     return value
 
 
+def key_or_expr(key: str, expr: str | MISSING) -> str:
+    """The selector actually used to resolve a value (``expr`` wins), for messages."""
+    return key if expr is MISSING else expr
+
+
 def provided_or_resolve[TraceType: Trace](  # pyright: ignore[reportMissingTypeArgument]
     trace: TraceType,
     key: str | MISSING = MISSING,

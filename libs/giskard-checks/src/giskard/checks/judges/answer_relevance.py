@@ -6,6 +6,7 @@ from pydantic.experimental.missing_sentinel import MISSING
 
 from ..core import Interaction, Trace
 from ..core.check import Check
+from ..core.expressions import TraceExprStr
 from ..core.extraction import JSONPathStr, provided_or_resolve
 from ..core.result import CheckResult
 from ._inputs import ResolvableInput, error_if_unresolved
@@ -86,6 +87,12 @@ class AnswerRelevance[InputType, OutputType, TraceType: Trace](  # pyright: igno
         default="trace.last.outputs",
         description=("JSONPath to extract the answer from the trace."),
     )
+    target_expr: TraceExprStr | MISSING = Field(
+        default=MISSING,
+        description=(
+            "Trace expression selecting the subject. Takes priority over target_key."
+        ),
+    )
     context: str | MISSING = Field(
         default=MISSING,
         description=(
@@ -118,7 +125,13 @@ class AnswerRelevance[InputType, OutputType, TraceType: Trace](  # pyright: igno
         if early := error_if_unresolved(
             trace,
             ResolvableInput("question", self.question_key, self.question),
-            ResolvableInput("answer", self.target_key, self.answer, "target_key"),
+            ResolvableInput(
+                "answer",
+                self.target_key,
+                self.answer,
+                "target_key",
+                self.target_expr,
+            ),
         ):
             return early
         return await super().run(trace)
@@ -147,6 +160,7 @@ class AnswerRelevance[InputType, OutputType, TraceType: Trace](  # pyright: igno
             trace,
             key=self.target_key,
             value=self.answer,
+            expr=self.target_expr,
         )
 
         som_trace = (

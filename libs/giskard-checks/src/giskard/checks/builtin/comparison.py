@@ -7,7 +7,12 @@ from pydantic.experimental.missing_sentinel import MISSING
 from ..core import Trace
 from ..core.check import Check
 from ..core.expressions import TraceExprStr
-from ..core.extraction import JSONPathStr, NoMatch, provided_or_resolve
+from ..core.extraction import (
+    JSONPathStr,
+    NoMatch,
+    key_or_expr,
+    provided_or_resolve,
+)
 from ..core.result import CheckResult
 from ..utils.normalization import NormalizationForm, normalize_data
 
@@ -47,8 +52,7 @@ class ComparisonCheck[InputType, OutputType, TraceType: Trace, ExpectedType](  #
     target_expr: TraceExprStr | MISSING = Field(
         default=MISSING,
         description=(
-            "Trace expression selecting the actual value. Takes priority over "
-            "target_key."
+            "Trace expression selecting the subject. Takes priority over target_key."
         ),
     )
     expected_value: ExpectedType | MISSING = Field(
@@ -243,7 +247,7 @@ class ComparisonCheck[InputType, OutputType, TraceType: Trace, ExpectedType](  #
 
         if isinstance(actual_value, NoMatch):
             return CheckResult.error(
-                message=f"No value found for key '{self.target_key}', expected a value {self._comparison_message} {repr(self.expected_value)}.",
+                message=f"No value found for key '{key_or_expr(self.target_key, self.target_expr)}', expected a value {self._comparison_message} {repr(self.expected_value)}.",
                 details=details,
             )
 

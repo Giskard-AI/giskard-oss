@@ -1,12 +1,36 @@
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 from giskard.core import Discriminated, discriminated_base
-from pydantic import ConfigDict, Field
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
 from .interaction import Trace
 
 if TYPE_CHECKING:
     from .result import CheckResult
+
+
+def omit_defaulted_keys_beside_expr(
+    model: BaseModel, data: dict[str, Any]
+) -> dict[str, Any]:
+    """Drop a never-set ``X_key`` from a dump when ``X_expr`` is set.
+
+    While ``X_key`` still has a default it would be dumped next to the
+    expression, and that dump would fail to load (both would count as set).
+    Every ``model_serializer`` on a check must route through this, because
+    pydantic keeps only one serializer per class.
+    """
+    for name in model.model_fields_set:
+        key = f"{name[:-5]}_key"
+        if name.endswith("_expr") and key not in model.model_fields_set:
+            data.pop(key, None)
+    return data
 
 
 @discriminated_base
@@ -30,6 +54,26 @@ class Check[InputType, OutputType, TraceType: Trace](  # pyright: ignore[reportM
 
     name: str | None = Field(default=None, description="Check name")
     description: str | None = Field(default=None, description="Check description")
+
+    @model_validator(mode="after")
+    def _reject_expr_and_key_together(self) -> Self:
+        """``X_expr`` and ``X_key`` select the same input: set at most one.
+
+        Checked on fields explicitly set, not on values, so an explicit
+        ``target_key`` equal to its default still conflicts.
+        """
+        for name in self.model_fields_set:
+            if name.endswith("_expr") and f"{name[:-5]}_key" in self.model_fields_set:
+                raise ValueError(
+                    f"Cannot set both '{name}' and '{name[:-5]}_key': use one or the other"
+                )
+        return self
+
+    @model_serializer(mode="wrap")
+    def _serialize_without_defaulted_key(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, Any]:
+        return omit_defaulted_keys_beside_expr(self, handler(self))
 
     @classmethod
     def _resolve_unregistered_kind(cls, kind: str, value: dict[str, Any]) -> Any:

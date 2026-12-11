@@ -14,7 +14,8 @@ from pydantic.experimental.missing_sentinel import MISSING
 
 from ..core import Trace
 from ..core.check import Check
-from ..core.extraction import JSONPathStr, NoMatch, provided_or_resolve
+from ..core.expressions import TraceExprStr
+from ..core.extraction import JSONPathStr, NoMatch, key_or_expr, provided_or_resolve
 from ..core.result import CheckResult
 from ..utils.normalization import NormalizationForm, normalize_string
 
@@ -48,6 +49,12 @@ class TextBasedCheck[InputType, OutputType, TraceType: Trace](  # pyright: ignor
         default="trace.last.outputs",
         description=("JSONPath expression to extract text from trace."),
     )
+    target_expr: TraceExprStr | MISSING = Field(
+        default=MISSING,
+        description=(
+            "Trace expression selecting the subject. Takes priority over target_key."
+        ),
+    )
 
     def _extract_and_validate(
         self,
@@ -79,7 +86,9 @@ class TextBasedCheck[InputType, OutputType, TraceType: Trace](  # pyright: ignor
             Either (text, matcher, details) on success, or (None, None, error_result) on failure.
         """
         # Extract text and matcher
-        text = provided_or_resolve(trace, key=self.target_key, value=self.text)
+        text = provided_or_resolve(
+            trace, key=self.target_key, value=self.text, expr=self.target_expr
+        )
         matcher = provided_or_resolve(
             trace,
             key=matcher_key,
@@ -115,7 +124,7 @@ class TextBasedCheck[InputType, OutputType, TraceType: Trace](  # pyright: ignor
                 None,
                 None,
                 CheckResult.error(
-                    message=f"No value found for text key '{self.target_key}'.",
+                    message=f"No value found for text key '{key_or_expr(self.target_key, self.target_expr)}'.",
                     details=details,
                 ),
             )

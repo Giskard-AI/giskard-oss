@@ -2,7 +2,9 @@
 
 from typing import Any, NamedTuple
 
-from ..core.extraction import NoMatch, provided_or_resolve
+from pydantic.experimental.missing_sentinel import MISSING
+
+from ..core.extraction import NoMatch, key_or_expr, provided_or_resolve
 from ..core.interaction import Trace
 from ..core.result import CheckResult
 
@@ -20,6 +22,9 @@ class ResolvableInput(NamedTuple):
         JSONPath expression used when ``value`` is ``MISSING``.
     value : Any
         Directly-provided value, which takes priority over ``key``.
+    expr : str | MISSING
+        Trace expression used when ``value`` is ``MISSING``; takes priority
+        over ``key``.
     key_field : str | None
         Name of the model field holding ``key``, used as the ``details`` entry
         so users can act on the reported key. Defaults to ``f"{name}_key"``,
@@ -32,6 +37,7 @@ class ResolvableInput(NamedTuple):
     key: str
     value: Any
     key_field: str | None = None
+    expr: str | MISSING = MISSING
 
 
 def error_if_unresolved[TraceType: Trace](  # pyright: ignore[reportMissingTypeArgument]
@@ -50,12 +56,13 @@ def error_if_unresolved[TraceType: Trace](  # pyright: ignore[reportMissingTypeA
 
     Returns ``None`` when every input resolves (including to empty strings).
     """
-    for name, key, value, key_field in inputs:
-        resolved = provided_or_resolve(trace, key=key, value=value)
+    for name, key, value, key_field, expr in inputs:
+        resolved = provided_or_resolve(trace, key=key, value=value, expr=expr)
         if isinstance(resolved, NoMatch):
+            source = key_or_expr(key, expr)
             return CheckResult.error(
-                message=f"No value found for {name} key '{key}'.",
-                details={key_field or f"{name}_key": key, name: resolved},
+                message=f"No value found for {name} key '{source}'.",
+                details={key_field or f"{name}_key": source, name: resolved},
             )
 
     return None
@@ -66,6 +73,7 @@ def error_if_unresolved_answer_or_context[TraceType: Trace](  # pyright: ignore[
     *,
     answer: Any,
     answer_key: str,
+    answer_expr: str | MISSING = MISSING,
     context: Any,
     context_key: str,
 ) -> CheckResult | None:
@@ -78,6 +86,6 @@ def error_if_unresolved_answer_or_context[TraceType: Trace](  # pyright: ignore[
         trace,
         # The answer is the subject under test, so its field is ``target_key``
         # even though the judge-facing label stays "answer".
-        ResolvableInput("answer", answer_key, answer, "target_key"),
+        ResolvableInput("answer", answer_key, answer, "target_key", answer_expr),
         ResolvableInput("context", context_key, context),
     )
