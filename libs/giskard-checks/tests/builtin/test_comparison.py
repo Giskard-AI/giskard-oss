@@ -1090,12 +1090,8 @@ class TestComparisonMatchMode:
         assert isinstance(result.message, str)
         assert "none matched" in result.message
 
-    @pytest.mark.parametrize(
-        ("match", "expect_pass"),
-        [("all", True), ("none", True)],
-        ids=["all", "none"],
-    )
-    async def test_empty_collection_match_modes(self, match, expect_pass):
+    @pytest.mark.parametrize("match", ["all", "none"])
+    async def test_empty_collection_match_modes_pass(self, match):
         trace = await self._tool_calls_trace(tool_calls=[])
         check = Equals(
             expected_value="search",
@@ -1105,8 +1101,8 @@ class TestComparisonMatchMode:
 
         result = await check.run(trace)
 
-        assert result.status == CheckStatus.PASS if expect_pass else CheckStatus.FAIL
-        assert result.passed if expect_pass else result.failed
+        assert result.status == CheckStatus.PASS
+        assert result.passed
 
     async def test_match_any_works_with_tuple(self):
         trace = await Trace.from_interactions(
