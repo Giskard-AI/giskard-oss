@@ -15,8 +15,9 @@ Direct access is unchanged: it raises, and the extraction layer maps an
 ``AttributeError`` to no match.
 """
 
+import logging
 from collections.abc import Iterator, Mapping
-from functools import cached_property
+from functools import cached_property, lru_cache
 from typing import Any, override
 
 from pydantic import BaseModel
@@ -24,9 +25,11 @@ from pydantic import BaseModel
 __all__ = ["unwrap", "wrap"]
 
 _PROPERTY_TYPES = (property, cached_property)
+_logger = logging.getLogger(__name__)
 
 
-def _model_names(cls: type[BaseModel]) -> list[str]:
+@lru_cache(maxsize=256)
+def _model_names(cls: type[BaseModel]) -> tuple[str, ...]:
     names = [*cls.model_fields, *cls.model_computed_fields]
     for klass in cls.__mro__:
         if klass in BaseModel.__mro__:
@@ -36,7 +39,7 @@ def _model_names(cls: type[BaseModel]) -> list[str]:
             for name, attr in vars(klass).items()
             if isinstance(attr, _PROPERTY_TYPES)
         ]
-    return [n for n in dict.fromkeys(names) if not n.startswith("_")]
+    return tuple(n for n in dict.fromkeys(names) if not n.startswith("_"))
 
 
 def _is_hidden_key(key: Any) -> bool:
@@ -87,14 +90,27 @@ class _ModelView(_View):
     def __init__(self, model: BaseModel) -> None:
         super().__init__()
         self._model = model
-        self._names = _model_names(type(model))
-        extra = model.model_extra or {}
-        self._names += [n for n in extra if not _is_hidden_key(n)]
+        declared = _model_names(type(model))
+        self._extra = {
+            k: v for k, v in (model.model_extra or {}).items() if not _is_hidden_key(k)
+        }
+        self._names = [*declared, *(n for n in self._extra if n not in declared)]
+        self._values: dict[Any, Any] = {}
+        self._enumerated: list[Any] | None = None
 
     @override
     def _read(self, key: Any) -> Any:
         if key not in self._names:
             raise KeyError(key)
+        if key in self._values:
+            return self._values[key]
+        return self._read_uncached(key)
+
+    def _read_uncached(self, key: Any) -> Any:
+        # Declared names win; extras are read from ``model_extra`` so a key such
+        # as ``model_dump`` cannot resolve to the pydantic method of that name.
+        if key in self._extra and key not in _model_names(type(self._model)):
+            return self._extra[key]
         return getattr(self._model, key)
 
     @override
@@ -102,15 +118,18 @@ class _ModelView(_View):
         return self._model.model_dump()
 
     def _enumerable(self) -> list[Any]:
-        """Names whose value reads without raising."""
-        names: list[Any] = []
-        for name in self._names:
-            try:
-                getattr(self._model, name)
-            except Exception:  # noqa: BLE001 - a raising property is skipped
-                continue
-            names.append(name)
-        return names
+        """Names whose value reads without raising (each property runs once)."""
+        if self._enumerated is None:
+            names: list[Any] = []
+            for name in self._names:
+                try:
+                    self._values[name] = self._read_uncached(name)
+                except Exception:  # noqa: BLE001 - a raising property is skipped
+                    _logger.debug("skipping raising property %r", name, exc_info=True)
+                    continue
+                names.append(name)
+            self._enumerated = names
+        return self._enumerated
 
     @override
     def __contains__(self, key: object) -> bool:

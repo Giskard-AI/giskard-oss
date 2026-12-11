@@ -13,7 +13,7 @@ from giskard.checks.core.extraction import (
     resolve,
 )
 from giskard.checks.core.interaction import Interaction, Trace
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class PropertyTrace(Trace[str, Any], frozen=True):
@@ -400,3 +400,16 @@ def test_attribute_error_property_is_skipped_on_enumeration():
 
 def trace_keys(trace: Trace[str, Any]) -> list[Any]:
     return list(wrap(trace))
+
+
+class TestExtraFieldsShadowingPydanticApi:
+    """Extra fields named like pydantic API members return the extra value."""
+
+    def test_extra_named_like_api_method_returns_the_extra_value(self):
+        class Loose(BaseModel):
+            model_config = ConfigDict(extra="allow")
+
+        out = Loose.model_validate({"model_dump": "x", "copy": "y"})
+        trace = Trace(interactions=[Interaction(inputs="q", outputs=out)])
+        assert resolve(trace, "trace.last.outputs.model_dump") == "x"
+        assert resolve(trace, "trace.last.outputs.copy") == "y"
