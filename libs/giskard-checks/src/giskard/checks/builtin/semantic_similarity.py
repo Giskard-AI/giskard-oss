@@ -70,6 +70,9 @@ class SemanticSimilarity[InputType, OutputType, TraceType: Trace](  # pyright: i
     reference_text_key : str
         JSONPath expression to extract the reference text from the trace
         (default: "trace.last.metadata.reference_text").
+    reference_text_expr : str | MISSING
+        Trace expression selecting the reference text. Takes priority over
+        ``reference_text_key``; a directly provided ``reference_text`` wins over both.
 
         Can use `trace.last` (preferred) or `trace.interactions[-1]` for JSONPath expressions.
     target_key : str
@@ -100,6 +103,13 @@ class SemanticSimilarity[InputType, OutputType, TraceType: Trace](  # pyright: i
     reference_text_key: JSONPathStr = Field(
         default="trace.last.metadata.reference_text",
         description="The key to extract the reference text from the trace",
+    )
+    reference_text_expr: TraceExprStr | MISSING = Field(
+        default=MISSING,
+        description=(
+            "Trace expression selecting the reference text. "
+            "Takes priority over reference_text_key."
+        ),
     )
     target_key: JSONPathStr = Field(
         default="trace.last.outputs",
@@ -132,12 +142,16 @@ class SemanticSimilarity[InputType, OutputType, TraceType: Trace](  # pyright: i
             trace,
             key=self.reference_text_key,
             value=self.reference_text,
+            expr=self.reference_text_expr,
+        )
+        reference_source = key_or_expr(
+            self.reference_text_key, self.reference_text_expr
         )
         if isinstance(reference, NoMatch):
             return CheckResult.error(
-                message=f"No value found for reference text key '{self.reference_text_key}'.",
+                message=f"No value found for reference text key '{reference_source}'.",
                 details={
-                    "reference_text_key": self.reference_text_key,
+                    "reference_text_key": reference_source,
                     "reference_text": reference,
                 },
             )
@@ -145,7 +159,7 @@ class SemanticSimilarity[InputType, OutputType, TraceType: Trace](  # pyright: i
             return CheckResult.error(
                 message="No reference text found",
                 details={
-                    "reference_text_key": self.reference_text_key,
+                    "reference_text_key": reference_source,
                     "reference_text": reference,
                 },
             )
@@ -171,7 +185,7 @@ class SemanticSimilarity[InputType, OutputType, TraceType: Trace](  # pyright: i
             )
 
         if failure := self._failure_if_collection(
-            "reference text", self.reference_text_key, reference
+            "reference text", reference_source, reference
         ):
             return failure
         if failure := self._failure_if_collection(
@@ -225,7 +239,9 @@ class SemanticSimilarity[InputType, OutputType, TraceType: Trace](  # pyright: i
                 "one value."
             ),
             details={
-                "reference_text_key": self.reference_text_key,
+                "reference_text_key": key_or_expr(
+                    self.reference_text_key, self.reference_text_expr
+                ),
                 "target_key": key_or_expr(self.target_key, self.target_expr),
                 "value": str(value),
             },

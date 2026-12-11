@@ -1,5 +1,6 @@
 """Shared input resolution helpers for LLM judges."""
 
+from collections.abc import Sequence
 from typing import Any, NamedTuple
 
 from pydantic.experimental.missing_sentinel import MISSING
@@ -40,15 +41,27 @@ class ResolvableInput(NamedTuple):
     expr: str | MISSING = MISSING
 
 
-def error_if_unresolved[TraceType: Trace](  # pyright: ignore[reportMissingTypeArgument]
+def resolve_inputs[TraceType: Trace](  # pyright: ignore[reportMissingTypeArgument]
     trace: TraceType,
     *inputs: ResolvableInput,
-) -> CheckResult | None:
-    """Return ERROR for the first input whose extraction yields ``NoMatch``.
+) -> list[Any]:
+    """Resolve each input once, in order (direct value > expr > key)."""
+    return [
+        provided_or_resolve(trace, key=i.key, value=i.value, expr=i.expr)
+        for i in inputs
+    ]
 
-    Inputs are checked in the order given, so callers should list the most
-    fundamental one first: on a fully missing trace every key misses, and the
-    first reported is the one most likely to explain the misconfiguration.
+
+def error_if_unresolved(
+    inputs: Sequence[ResolvableInput], resolved: Sequence[Any]
+) -> CheckResult | None:
+    """Return ERROR for the first input whose resolved value is ``NoMatch``.
+
+    ``resolved`` is the output of :func:`resolve_inputs` for the same
+    ``inputs``, so each value is extracted once and then reused to build the
+    prompt. Inputs are checked in the order given, so callers should list the
+    most fundamental one first: on a fully missing trace every key misses, and
+    the first reported is the one most likely to explain the misconfiguration.
 
     Returning ERROR (rather than FAIL) keeps an unresolvable key distinct from
     a genuine judge verdict: ``Not(...)`` inverts PASS/FAIL but leaves ERROR
@@ -56,36 +69,12 @@ def error_if_unresolved[TraceType: Trace](  # pyright: ignore[reportMissingTypeA
 
     Returns ``None`` when every input resolves (including to empty strings).
     """
-    for name, key, value, key_field, expr in inputs:
-        resolved = provided_or_resolve(trace, key=key, value=value, expr=expr)
-        if isinstance(resolved, NoMatch):
+    for (name, key, _, key_field, expr), value in zip(inputs, resolved, strict=True):
+        if isinstance(value, NoMatch):
             source = key_or_expr(key, expr)
             return CheckResult.error(
                 message=f"No value found for {name} key '{source}'.",
-                details={key_field or f"{name}_key": source, name: resolved},
+                details={key_field or f"{name}_key": source, name: value},
             )
 
     return None
-
-
-def error_if_unresolved_answer_or_context[TraceType: Trace](  # pyright: ignore[reportMissingTypeArgument]
-    trace: TraceType,
-    *,
-    answer: Any,
-    answer_key: str,
-    answer_expr: str | MISSING = MISSING,
-    context: Any,
-    context_key: str,
-) -> CheckResult | None:
-    """Return ERROR when answer or context extraction yields ``NoMatch``.
-
-    Checks answer before context so a fully missing trace reports the answer
-    key. Returns ``None`` when both inputs resolve (including empty strings).
-    """
-    return error_if_unresolved(
-        trace,
-        # The answer is the subject under test, so its field is ``target_key``
-        # even though the judge-facing label stays "answer".
-        ResolvableInput("answer", answer_key, answer, "target_key", answer_expr),
-        ResolvableInput("context", context_key, context),
-    )
