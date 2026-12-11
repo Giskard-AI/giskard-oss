@@ -37,6 +37,12 @@ def test_public_property_on_trace_subclass_is_visible():
     assert resolve(_property_trace(), "trace.first_outputs") == "a0"
 
 
+def test_public_property_is_selectable_but_absent_from_dumps():
+    trace = _property_trace()
+    assert resolve(trace, "trace.first_outputs") == "a0"
+    assert "first_outputs" not in trace.model_dump()
+
+
 @pytest.mark.parametrize(
     "key",
     [

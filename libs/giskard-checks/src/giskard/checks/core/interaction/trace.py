@@ -21,6 +21,13 @@ class Trace[InputType, OutputType](BaseModel, frozen=True):
     accidentally modify the history. New interactions are added by creating
     new trace instances.
 
+    Selectors (``*_key`` JSONPath expressions) see public fields, computed fields
+    and public ``@property`` values of a trace and its interactions. Subclasses
+    can add derived values as plain public properties: they are selectable but
+    do not appear in ``model_dump()``. Visible properties run on every access,
+    so they must be cheap and free of side effects. Names starting with ``_``
+    are never selectable.
+
     Attributes
     ----------
     interactions : list[Interaction[InputType, OutputType]]
