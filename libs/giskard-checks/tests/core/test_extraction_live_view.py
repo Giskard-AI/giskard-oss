@@ -144,7 +144,12 @@ def _reference_resolve(trace: Trace, key: str) -> Any:  # pyright: ignore[report
     from jsonpath_ng import parse
 
     expression = parse(key)
-    matches = expression.find({"trace": trace.model_dump()})
+    dump = trace.model_dump()
+    if key != "trace":
+        # ``last`` used to be a computed field in the dump; it is now a plain
+        # property, so only the whole-trace dump (deliberately) lost it.
+        dump["last"] = dump["interactions"][-1] if dump["interactions"] else None
+    matches = expression.find({"trace": dump})
     if len(matches) > 1 or _is_list_expression(expression):
         return [m.value for m in matches]
     return matches[0].value if matches else NoMatch(key=key)
