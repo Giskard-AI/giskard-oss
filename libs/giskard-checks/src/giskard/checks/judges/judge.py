@@ -35,7 +35,7 @@ class LLMJudge[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
     Note
     ----
     In Jinja2 prompt templates and JSONPath expressions, prefer `trace.last` over
-    `trace.interactions[-1]` for better readability. The `trace.last` computed field
+    `trace.interactions[-1]` for better readability. The `trace.last` property
     is available in both contexts.
 
     The LLM is expected to return a structured output with a `passed` boolean field

@@ -1,6 +1,6 @@
 from typing import Any, Self, cast
 
-from pydantic import BaseModel, Field, computed_field
+from pydantic import BaseModel, Field
 from rich.console import Console, ConsoleOptions, RenderResult
 from rich.rule import Rule
 
@@ -21,13 +21,26 @@ class Trace[InputType, OutputType](BaseModel, frozen=True):
     accidentally modify the history. New interactions are added by creating
     new trace instances.
 
+    Selectors (``*_key`` JSONPath expressions) see public fields, computed fields
+    and public ``@property`` values of a trace and its interactions. Subclasses
+    can add derived values as plain public properties: they are selectable but
+    do not appear in ``model_dump()``. Visible properties run on every access,
+    so they must be cheap and free of side effects. A visible property that
+    raises (``AttributeError`` included) is skipped during enumeration
+    (wildcards, ``..``) and raises on direct access. Model attribute names
+    starting with ``_`` are never selectable (mapping keys are plain data).
+
+    Guarantee: a selector executes no code and cannot reach outside public
+    ``Trace`` data. It does not protect against denial of service: path depth
+    and result size scale with the trace.
+
     Attributes
     ----------
     interactions : list[Interaction[InputType, OutputType]]
         Ordered list of all interactions that have occurred. The most recent
         interaction is at `interactions[-1]`.
     last : Interaction[InputType, OutputType] | None
-        Computed field that returns the last interaction in the trace, or None if empty.
+        Property (not serialized) that returns the last interaction in the trace, or None if empty.
         Equivalent to `interactions[-1]` if interactions exist, None otherwise.
         Available in Python code, Jinja2 prompt templates, and JSONPath expressions.
 
@@ -60,12 +73,11 @@ class Trace[InputType, OutputType](BaseModel, frozen=True):
         description="Shared Scenario/Trace-level annotations.",
     )
 
-    @computed_field
     @property
     def last(self) -> Interaction[InputType, OutputType] | None:
         """The last interaction in the trace, or None if the trace is empty.
 
-        This computed field is equivalent to `interactions[-1]` when interactions exist.
+        This property is equivalent to `interactions[-1]` when interactions exist.
         It's convenient for use in Python code, Jinja2 prompt templates, and JSONPath
         expressions (e.g., `trace.last.outputs`).
 

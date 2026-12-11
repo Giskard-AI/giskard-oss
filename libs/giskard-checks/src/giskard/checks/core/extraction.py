@@ -1,3 +1,4 @@
+from functools import lru_cache
 from typing import Annotated, Any, override
 
 from jsonpath_ng import (
@@ -17,6 +18,7 @@ from jsonpath_ng.exceptions import JsonPathLexerError, JsonPathParserError
 from pydantic import AfterValidator, BaseModel, Field
 from pydantic.experimental.missing_sentinel import MISSING
 
+from ._live_view import unwrap, wrap
 from .interaction import Trace
 
 
@@ -27,18 +29,31 @@ class _JSONPathStrMarker:
 _REQUIRED_JSONPATH_PREFIX = "trace."
 
 
+@lru_cache(maxsize=1024)
+def _parse_cached(key: str) -> JSONPath:
+    """Parse a JSONPath once per distinct key (parsing costs ~4 ms).
+
+    Parse errors are raised, not cached.
+    """
+    return parse(key)
+
+
 def _validate_jsonpath_syntax(v: str) -> str:
     if not v.startswith(_REQUIRED_JSONPATH_PREFIX):
         raise ValueError(
             f"Invalid JSONPath expression {v!r}: path must start with 'trace.'"
         )
     try:
-        parse(v)
+        _parse_cached(v)
         return v
     except (JsonPathLexerError, JsonPathParserError) as e:
         raise ValueError(f"Invalid JSONPath expression {v!r}: {e}") from e
 
 
+# Selector guarantee: a selector runs no code beyond reading public ``Trace`` data
+# (fields, computed fields, public properties, mapping keys) and
+# cannot reach anything outside it. Denial of service is not guaranteed: path
+# depth and result size scale with the trace.
 JSONPathStr = Annotated[
     str, AfterValidator(_validate_jsonpath_syntax), _JSONPathStrMarker()
 ]
@@ -86,13 +101,13 @@ def _is_list_expression(expression: JSONPath) -> bool:
 
 
 def resolve[TraceType: Trace](trace: TraceType, key: str) -> Any:  # pyright: ignore[reportMissingTypeArgument]
-    expression: JSONPath = parse(key)
-    matches: list[DatumInContext] = expression.find({"trace": trace.model_dump()})
+    expression: JSONPath = _parse_cached(key)
+    matches: list[DatumInContext] = expression.find({"trace": wrap(trace)})
 
     if len(matches) > 1 or _is_list_expression(expression):
-        return [m.value for m in matches]
+        return [unwrap(m.value) for m in matches]
 
-    return matches[0].value if matches else NoMatch(key=key)
+    return unwrap(matches[0].value) if matches else NoMatch(key=key)
 
 
 def provided_or_resolve[TraceType: Trace](  # pyright: ignore[reportMissingTypeArgument]

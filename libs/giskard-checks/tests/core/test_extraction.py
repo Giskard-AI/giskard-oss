@@ -3,6 +3,7 @@
 import pytest
 from giskard.checks.core.extraction import (
     JSONPathStr,
+    NoMatch,
     _validate_jsonpath_syntax,
     resolve,
 )
@@ -196,3 +197,52 @@ class TestResolveDescendants:
     def test_child_expression_without_wildcard_still_returns_a_bare_scalar(self):
         trace = self._trace({})
         assert resolve(trace, "trace.last.outputs") == "a0"
+
+
+class TestResolveRepeatedLookups:
+    """Repeated lookups of the same key behave exactly like the first one."""
+
+    def test_repeated_resolve_returns_identical_results(self):
+        trace = Trace(interactions=[Interaction(inputs="hi", outputs="hello")])
+        first = resolve(trace, "trace.last.outputs")
+        assert [resolve(trace, "trace.last.outputs") for _ in range(3)] == [first] * 3
+        assert first == "hello"
+
+    def test_same_key_is_evaluated_against_each_trace_given(self):
+        a = Trace(interactions=[Interaction(inputs="q", outputs="from-a")])
+        b = Trace(interactions=[Interaction(inputs="q", outputs="from-b")])
+        assert resolve(a, "trace.last.outputs") == "from-a"
+        assert resolve(b, "trace.last.outputs") == "from-b"
+        assert resolve(a, "trace.last.outputs") == "from-a"
+
+    def test_same_key_reflects_a_trace_changing_between_calls(self):
+        trace = Trace(interactions=[Interaction(inputs="q", outputs="a0")])
+        assert resolve(trace, "trace.interactions[*].outputs") == ["a0"]
+        extended = Trace(
+            interactions=[
+                Interaction(inputs="q", outputs="a0"),
+                Interaction(inputs="q", outputs="a1"),
+            ]
+        )
+        assert resolve(extended, "trace.interactions[*].outputs") == ["a0", "a1"]
+
+    def test_no_match_is_still_reported_on_repeated_lookups(self):
+        trace = Trace(interactions=[Interaction(inputs="q", outputs="a")])
+        for _ in range(2):
+            result = resolve(trace, "trace.last.metadata.missing")
+            assert isinstance(result, NoMatch)
+            assert result.key == "trace.last.metadata.missing"
+
+    def test_many_distinct_keys_all_resolve_correctly(self):
+        metadata = {f"k{i}": i for i in range(1000)}
+        trace = Trace(
+            interactions=[Interaction(inputs="q", outputs="a", metadata=metadata)]
+        )
+        for _ in range(2):
+            for i in range(1000):
+                assert resolve(trace, f"trace.last.metadata.k{i}") == i
+
+    def test_invalid_syntax_is_rejected_every_time(self):
+        for _ in range(2):
+            with pytest.raises(ValueError, match="Invalid JSONPath"):
+                _validate_jsonpath_syntax("trace.interactions[")
