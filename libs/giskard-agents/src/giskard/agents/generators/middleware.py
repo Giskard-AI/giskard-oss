@@ -8,22 +8,28 @@ and round-trips via ``model_dump_json`` / ``model_validate_json``.
 
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable, Sequence
+from functools import reduce
 from typing import Any, ClassVar
 
 import tenacity as t
 from giskard.core import BaseRateLimiter, Discriminated, discriminated_base
-from giskard.llm.types import ChatMessage, CompletionResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from ._types import GenerationParams
 
+# Middleware is shared by both paths, so messages and responses are typed ``Any``:
+# - legacy path: ``Sequence[ChatMessage]`` in, ``giskard.llm.types.CompletionResponse`` out;
+# - any-llm path: ``Sequence[giskard.agents._v2.chat.Message]`` in,
+#   ``any_llm.types.completion.ChatCompletion`` out.
+# A user middleware that inspects them must handle the types of the path it is attached to.
+# shortcut: Any instead of a precise union (would import any-llm here); revisit if middleware gets typed helpers.
 type NextFn = Callable[
     [
-        Sequence[ChatMessage],
+        Sequence[Any],
         GenerationParams | None,
         dict[str, Any] | None,
     ],
-    Awaitable[CompletionResponse],
+    Awaitable[Any],
 ]
 
 
@@ -48,11 +54,11 @@ class CompletionMiddleware(Discriminated, ABC):
     @abstractmethod
     async def call(
         self,
-        messages: Sequence[ChatMessage],
+        messages: Sequence[Any],
         params: GenerationParams | None,
         metadata: dict[str, Any] | None,
         next_fn: NextFn,
-    ) -> CompletionResponse:
+    ) -> Any:
         """Invoke the middleware, calling *next_fn* to continue the chain."""
 
 
@@ -79,11 +85,11 @@ class RetryMiddleware(CompletionMiddleware):
 
     async def call(
         self,
-        messages: Sequence[ChatMessage],
+        messages: Sequence[Any],
         params: GenerationParams | None,
         metadata: dict[str, Any] | None,
         next_fn: NextFn,
-    ) -> CompletionResponse:
+    ) -> Any:
         policy = self.retry_policy
         wait_kwargs: dict[str, float] = {"initial": policy.base_delay}
         if policy.max_delay is not None:
@@ -114,10 +120,43 @@ class RateLimiterMiddleware(CompletionMiddleware):
 
     async def call(
         self,
-        messages: Sequence[ChatMessage],
+        messages: Sequence[Any],
         params: GenerationParams | None,
         metadata: dict[str, Any] | None,
         next_fn: NextFn,
-    ) -> CompletionResponse:
+    ) -> Any:
         async with self.rate_limiter.throttle():
             return await next_fn(messages, params, metadata)
+
+
+def compose_middlewares(
+    core: NextFn, middlewares: Sequence[CompletionMiddleware]
+) -> NextFn:
+    """Wrap *core* in *middlewares*, first item outermost."""
+
+    def wrap(next_fn: NextFn, mw: CompletionMiddleware) -> NextFn:
+        async def wrapped(
+            messages: Sequence[Any],
+            params: GenerationParams | None,
+            metadata: dict[str, Any] | None,
+        ) -> Any:
+            return await mw.call(messages, params, metadata, next_fn)
+
+        return wrapped
+
+    return reduce(wrap, reversed(middlewares), core)
+
+
+def update_retry_policy(
+    policy: RetryPolicy | None,
+    max_attempts: int,
+    base_delay: float | None = None,
+    max_delay: float | None = None,
+) -> RetryPolicy:
+    """Copy of *policy* (default if None) with the given fields overridden."""
+    updates: dict[str, Any] = {"max_attempts": max_attempts}
+    if base_delay is not None:
+        updates["base_delay"] = base_delay
+    if max_delay is not None:
+        updates["max_delay"] = max_delay
+    return (policy or RetryPolicy()).model_copy(update=updates)
