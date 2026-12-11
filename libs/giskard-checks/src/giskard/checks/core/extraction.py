@@ -1,3 +1,5 @@
+from collections.abc import Iterable, Mapping
+from collections.abc import Set as AbstractSet
 from typing import Annotated, Any, override
 
 from jinja2 import Undefined
@@ -104,7 +106,17 @@ def resolve[TraceType: Trace](trace: TraceType, key: str) -> Any:  # pyright: ig
 
 def resolve_expr[TraceType: Trace](trace: TraceType, expr: str) -> Any:  # pyright: ignore[reportMissingTypeArgument]
     value = evaluate(trace, expr)
-    return NoMatch(key=expr) if isinstance(value, Undefined) else value
+    if isinstance(value, Undefined):
+        return NoMatch(key=expr)
+    # List-ness is decided by the value's type. Lists/tuples/sets are kept; other
+    # iterables (generators from `map`/`select`) are materialized. Pydantic models
+    # are iterable but are live objects, not lists.
+    if isinstance(value, Iterable) and not isinstance(
+        value,
+        str | bytes | bytearray | Mapping | BaseModel | list | tuple | AbstractSet,
+    ):
+        return list(value)
+    return value
 
 
 def provided_or_resolve[TraceType: Trace](  # pyright: ignore[reportMissingTypeArgument]

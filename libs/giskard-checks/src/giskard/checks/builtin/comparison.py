@@ -6,12 +6,13 @@ from pydantic.experimental.missing_sentinel import MISSING
 
 from ..core import Trace
 from ..core.check import Check
-from ..core.extraction import JSONPathStr, NoMatch, provided_or_resolve, resolve
+from ..core.expressions import TraceExprStr
+from ..core.extraction import JSONPathStr, NoMatch, provided_or_resolve
 from ..core.result import CheckResult
 from ..utils.normalization import NormalizationForm, normalize_data
 
 MatchMode = Literal["any", "all", "none"]
-type MatchCollection[T] = list[T] | set[T] | tuple[T, ...]
+type MatchCollection[T] = list[T] | set[T] | frozenset[T] | tuple[T, ...]
 
 
 class ComparisonCheck[InputType, OutputType, TraceType: Trace, ExpectedType](  # pyright: ignore[reportMissingTypeArgument]
@@ -41,6 +42,13 @@ class ComparisonCheck[InputType, OutputType, TraceType: Trace, ExpectedType](  #
             "JSONPath expression to extract the actual value from the trace. "
             "Defaults to 'trace.last.outputs' which extracts the last "
             "interaction's outputs."
+        ),
+    )
+    target_expr: TraceExprStr | MISSING = Field(
+        default=MISSING,
+        description=(
+            "Trace expression selecting the actual value. Takes priority over "
+            "target_key."
         ),
     )
     expected_value: ExpectedType | MISSING = Field(
@@ -158,7 +166,7 @@ class ComparisonCheck[InputType, OutputType, TraceType: Trace, ExpectedType](  #
         expected_value: ExpectedType,
         details: dict[str, Any],
     ) -> CheckResult:
-        if not isinstance(actual_value, (list, set, tuple)):
+        if not isinstance(actual_value, (list, set, frozenset, tuple)):
             return CheckResult.error(
                 message=(
                     f"Expected a list, set, or tuple at key '{self.target_key}' when match is "
@@ -213,7 +221,9 @@ class ComparisonCheck[InputType, OutputType, TraceType: Trace, ExpectedType](  #
     @override
     async def run(self, trace: TraceType) -> CheckResult:
         """Execute the check against the provided trace."""
-        actual_value = resolve(trace, self.target_key)
+        actual_value = provided_or_resolve(
+            trace, key=self.target_key, expr=self.target_expr
+        )
         expected_value = provided_or_resolve(
             trace,
             key=self.expected_value_key,
