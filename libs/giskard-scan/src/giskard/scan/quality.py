@@ -48,7 +48,7 @@ async def quality_scan[InputType, OutputType, TraceType: Trace](  # pyright: ign
     seed: int = 42,
     group_by: str | None = "component",
     parallel: bool = True,
-    max_concurrency: int | None = None,
+    max_concurrency: int | None = 16,
     return_exception: bool = False,
     target_mode: TargetMode = DEFAULT_TARGET_MODE,
 ) -> SuiteResult:

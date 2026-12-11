@@ -126,7 +126,8 @@ class OpenAIProvider:
                 timeout=timeout,
                 http_client=http_client,
                 default_headers=default_headers,
-            )
+            ),
+            max_retries=0,
         )
 
     def _map_error(self, e: Exception) -> NoReturn:
