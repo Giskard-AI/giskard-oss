@@ -1,6 +1,5 @@
 import asyncio
 from abc import ABC, abstractmethod
-from functools import reduce
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, Sequence
 
 from giskard.core import BaseRateLimiter, Discriminated, discriminated_base
@@ -14,6 +13,8 @@ from .middleware import (
     RateLimiterMiddleware,
     RetryMiddleware,
     RetryPolicy,
+    compose_middlewares,
+    update_retry_policy,
 )
 
 if TYPE_CHECKING:
@@ -124,19 +125,7 @@ class BaseGenerator(Discriminated, ABC):
         if self.rate_limiter is not None:
             built_in.append(RateLimiterMiddleware(rate_limiter=self.rate_limiter))
 
-        all_mw = built_in + list(self.middlewares)
-
-        def _wrap(next_fn: NextFn, mw: CompletionMiddleware) -> NextFn:
-            async def _wrapped(
-                messages: Sequence[ChatMessage],
-                params: GenerationParams | None,
-                metadata: dict[str, Any] | None,
-            ) -> CompletionResponse:
-                return await mw.call(messages, params, metadata, next_fn)
-
-            return _wrapped
-
-        return reduce(_wrap, reversed(all_mw), core)
+        return compose_middlewares(core, built_in + self.middlewares)
 
     def _create_retry_middleware(self) -> RetryMiddleware | None:
         """Create the retry middleware from ``retry_policy``.
@@ -155,13 +144,9 @@ class BaseGenerator(Discriminated, ABC):
         max_delay: float | None = None,
     ) -> Self:
         """Return a copy with an updated retry policy."""
-        updates: dict[str, Any] = {"max_attempts": max_attempts}
-        if base_delay is not None:
-            updates["base_delay"] = base_delay
-        if max_delay is not None:
-            updates["max_delay"] = max_delay
-
-        policy = (self.retry_policy or RetryPolicy()).model_copy(update=updates)
+        policy = update_retry_policy(
+            self.retry_policy, max_attempts, base_delay, max_delay
+        )
         return self.model_copy(update={"retry_policy": policy})
 
     def with_rate_limiter(self, rate_limiter: BaseRateLimiter | str | None) -> Self:

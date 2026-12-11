@@ -2,10 +2,10 @@
 
 from giskard.agents import (
     BaseEmbeddingModel,
-    BaseGenerator,
     EmbeddingModel,
     Generator,
 )
+from giskard.agents.compat import BaseGenerator
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 

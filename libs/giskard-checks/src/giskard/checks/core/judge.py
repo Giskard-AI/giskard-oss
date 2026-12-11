@@ -4,16 +4,18 @@ import json
 from typing import Annotated, Any, ClassVar, override
 
 from giskard.agents import (
-    BaseGenerator,
     BaseSOM,
     ChatWorkflow,
     Generator,
+    LegacyBaseGenerator,
     MessageTemplate,
     TemplateReference,
     get_prompts_manager,
     resolve_som,
 )
+from giskard.agents.compat import BaseGenerator
 from giskard.core import Discriminated, discriminated_base
+from giskard.core.messages import judged_text
 from giskard.llm.types import ChatMessage, UserMessage
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
@@ -89,7 +91,7 @@ async def _render_prompt(
 
 def _messages_text(messages: list[ChatMessage]) -> str:
     return "\n\n".join(
-        text for message in messages if (text := message.text) is not None
+        text for message in messages if (text := judged_text(message)) is not None
     ).strip()
 
 
@@ -116,9 +118,11 @@ def _som_messages_from_trace(trace: Any) -> list[ChatMessage]:
         return []
 
     text = (
-        MessageTemplate(role="user", content_template="{{ trace | fence }}")
-        .render(trace=trace)
-        .text
+        judged_text(
+            MessageTemplate(role="user", content_template="{{ trace | fence }}").render(
+                trace=trace
+            )
+        )
         or ""
     ).strip()
     if not text:
@@ -248,8 +252,8 @@ class BaseJudge(Discriminated):
             return cls.model_validate(payload)
         if isinstance(kind, str) and kind in BaseSOM.kinds():
             return cls._som_judge_from_provider_dict(payload)
-        if isinstance(kind, str) and kind in BaseGenerator.kinds():
-            return LLMChatJudge(generator=BaseGenerator.model_validate(payload))
+        if isinstance(kind, str) and kind in LegacyBaseGenerator.kinds():
+            return LLMChatJudge(generator=LegacyBaseGenerator.model_validate(payload))
         if "kind" in payload:
             raise ValueError(f"Kind {kind!r} is not registered for class {cls}")
 
