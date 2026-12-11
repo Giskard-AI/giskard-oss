@@ -4,9 +4,6 @@ The old defaults are kept here as literals (the independent source of truth);
 the new ones are the per-check ``default_*_expr`` ClassVars.
 """
 
-from collections.abc import Mapping
-from typing import Any
-
 import pytest
 from giskard.checks import (
     AnswerRelevance,
@@ -21,19 +18,8 @@ from giskard.checks import (
     Toxicity,
     Trace,
 )
-from giskard.checks.core.extraction import NoMatch, resolve, resolve_expr
+from giskard.checks.core.extraction import NoMatch, resolve, resolve_expr, to_json_like
 from pydantic import BaseModel
-
-
-def _to_json_like(value: Any) -> Any:
-    """Plain-data view of a live value (ticket 09 adds the shared helper)."""
-    if isinstance(value, BaseModel):
-        return value.model_dump()
-    if isinstance(value, Mapping):
-        return {k: _to_json_like(v) for k, v in value.items()}
-    if isinstance(value, list | tuple | set | frozenset):
-        return [_to_json_like(v) for v in value]
-    return value
 
 
 class _Answer(BaseModel):
@@ -103,5 +89,5 @@ def test_default_expr_matches_old_jsonpath_default(
 
     # NoMatch is a model but a sentinel, not data: both engines must report it alike.
     if not isinstance(new, NoMatch):
-        new = _to_json_like(new)
+        new = to_json_like(new)
     assert new == resolve(trace, old_key)

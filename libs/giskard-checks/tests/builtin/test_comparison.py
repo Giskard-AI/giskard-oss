@@ -21,7 +21,6 @@ from giskard.checks import (
     NotEquals,
     Trace,
 )
-from giskard.checks.core.extraction import NoMatch
 from pydantic import ValidationError
 from pydantic.experimental.missing_sentinel import MISSING
 
@@ -133,7 +132,7 @@ class TestLessThan:
 
         assert result.status == CheckStatus.ERROR
         assert result.errored
-        assert isinstance(result.details["actual_value"], NoMatch)
+        assert result.details["actual_value"].startswith("NoMatch(key=")
         assert result.message is not None
 
     async def test_nested_outputs(self):
@@ -830,7 +829,7 @@ class TestNotEquals:
 
         assert result.status == CheckStatus.ERROR
         assert result.errored
-        assert isinstance(result.details["actual_value"], NoMatch)
+        assert result.details["actual_value"].startswith("NoMatch(key=")
         assert result.message is not None
 
     async def test_nested_outputs(self):

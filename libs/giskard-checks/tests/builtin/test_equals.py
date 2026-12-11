@@ -423,12 +423,12 @@ class TestEqualsEdgeCases:
 
         assert result.status == CheckStatus.ERROR
         assert result.errored
-        assert isinstance(result.details["actual_value"], NoMatch)
+        assert result.details["actual_value"].startswith("NoMatch(key=")
         assert (
-            result.details["actual_value"].key
-            == "trace.interactions[-1].outputs.missing"
+            result.details["actual_value"]
+            == "NoMatch(key=trace.interactions[-1].outputs.missing)"
         )
-        assert result.details["expected_value"] == "expected"
+        assert result.details["expected_value"] == repr("expected")
         assert isinstance(result.message, str)
         assert "No value found for key" in result.message
 
@@ -461,9 +461,11 @@ class TestEqualsEdgeCases:
 
         assert result.status == CheckStatus.ERROR
         assert result.errored
-        assert isinstance(result.details["actual_value"], NoMatch)
-        assert result.details["actual_value"].key == "trace.last.outputs.missing"
-        assert result.details["expected_value"] == "expected"
+        assert result.details["actual_value"].startswith("NoMatch(key=")
+        assert (
+            result.details["actual_value"] == "NoMatch(key=trace.last.outputs.missing)"
+        )
+        assert result.details["expected_value"] == repr("expected")
 
     async def test_nomatch_with_deeply_nested_path(self):
         """Test equality check with deeply nested path that doesn't exist."""
@@ -482,10 +484,10 @@ class TestEqualsEdgeCases:
 
         assert result.status == CheckStatus.ERROR
         assert result.errored
-        assert isinstance(result.details["actual_value"], NoMatch)
+        assert result.details["actual_value"].startswith("NoMatch(key=")
         assert (
-            result.details["actual_value"].key
-            == "trace.interactions[-1].outputs.level1.level2.missing"
+            result.details["actual_value"]
+            == "NoMatch(key=trace.interactions[-1].outputs.level1.level2.missing)"
         )
 
     async def test_nomatch_with_empty_trace(self):
@@ -500,8 +502,11 @@ class TestEqualsEdgeCases:
 
         assert result.status == CheckStatus.ERROR
         assert result.errored
-        assert isinstance(result.details["actual_value"], NoMatch)
-        assert result.details["actual_value"].key == "trace.interactions[-1].outputs"
+        assert result.details["actual_value"].startswith("NoMatch(key=")
+        assert (
+            result.details["actual_value"]
+            == "NoMatch(key=trace.interactions[-1].outputs)"
+        )
 
     async def test_nomatch_equality_when_both_are_nomatch_same_key(self):
         """Test equality check when both expected and actual are NoMatch with same key."""
@@ -515,11 +520,9 @@ class TestEqualsEdgeCases:
         result = await check.run(trace)
 
         # When expected_value is a NoMatch, the check errors immediately
-        assert isinstance(result.details["actual_value"], NoMatch)
-        assert isinstance(result.details["expected_value"], NoMatch)
-        assert (
-            result.details["actual_value"].key == result.details["expected_value"].key
-        )
+        assert result.details["actual_value"].startswith("NoMatch(key=")
+        assert result.details["expected_value"].startswith("NoMatch(key=")
+        assert result.details["actual_value"] == result.details["expected_value"]
         assert result.status == CheckStatus.ERROR
         assert result.errored
 
@@ -535,11 +538,9 @@ class TestEqualsEdgeCases:
         result = await check.run(trace)
 
         # When both are NoMatch but with different keys, they should not be equal
-        assert isinstance(result.details["actual_value"], NoMatch)
-        assert isinstance(result.details["expected_value"], NoMatch)
-        assert (
-            result.details["actual_value"].key != result.details["expected_value"].key
-        )
+        assert result.details["actual_value"].startswith("NoMatch(key=")
+        assert result.details["expected_value"].startswith("NoMatch(key=")
+        assert result.details["actual_value"] != result.details["expected_value"]
         assert result.status == CheckStatus.ERROR
         assert result.errored
 

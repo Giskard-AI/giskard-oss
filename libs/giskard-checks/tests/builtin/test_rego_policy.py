@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from giskard.checks import Check, CheckStatus, Interaction, RegoPolicy, Trace
 from giskard.checks.utils import optional_deps
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 BOOLEAN_POLICY = """\
 package giskard
@@ -326,3 +326,45 @@ allow if {
 async def test_invalid_policy_returns_error() -> None:
     with pytest.raises(ValidationError, match="Invalid Rego policy or data"):
         _check(policy=INVALID_POLICY)
+
+
+class _User(BaseModel):
+    role: str
+
+
+@_skip_if_no_regorus
+async def test_live_model_is_converted_to_json_like_input() -> None:
+    check = _check(target_expr="trace.last.outputs")
+    trace = await Trace.from_interactions(
+        Interaction(inputs="test", outputs=_User(role="admin"))
+    )
+
+    result = await check.run(trace)
+
+    assert result.status == CheckStatus.PASS
+    assert result.details["input"] == {"role": "admin"}
+    json.dumps(result.details)
+
+
+@_skip_if_no_regorus
+async def test_unserializable_input_keeps_details_serializable() -> None:
+    check = _check(target_expr="trace.last.outputs")
+    trace = await Trace.from_interactions(
+        Interaction(inputs="test", outputs={"role": object()})
+    )
+
+    result = await check.run(trace)
+
+    assert result.status == CheckStatus.ERROR
+    json.dumps(result.details)
+
+
+async def test_no_match_records_repr_in_details() -> None:
+    check = _check(target_expr="trace.last.metadata.missing")
+    trace = await Trace.from_interactions(Interaction(inputs="test", outputs="x"))
+
+    result = await check.run(trace)
+
+    assert result.status == CheckStatus.ERROR
+    assert result.details["input"] == "NoMatch(key=trace.last.metadata.missing)"
+    json.dumps(result.details)

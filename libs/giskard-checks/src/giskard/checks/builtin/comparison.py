@@ -260,13 +260,13 @@ class ComparisonCheck[InputType, OutputType, TraceType: Trace, ExpectedType](  #
         if isinstance(expected_value, NoMatch):
             return CheckResult.error(
                 message=f"No value found for expected value key '{key_or_expr(self.expected_value_key, self.expected_value_expr)}'.",
-                details=details,
+                details={k: repr(v) for k, v in details.items()},
             )
 
         if isinstance(actual_value, NoMatch):
             return CheckResult.error(
                 message=f"No value found for key '{key_or_expr(self.target_key, self.target_expr, self.default_target_expr)}', expected a value {self._comparison_message} {repr(self.expected_value)}.",
-                details=details,
+                details={k: repr(v) for k, v in details.items()},
             )
 
         if self.match is not MISSING:

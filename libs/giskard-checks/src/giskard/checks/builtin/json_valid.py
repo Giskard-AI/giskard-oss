@@ -99,14 +99,14 @@ class JsonValid[InputType, OutputType, TraceType: Trace](  # pyright: ignore[rep
         if isinstance(value, NoMatch):
             return CheckResult.error(
                 message=f"No value found for key '{source}'.",
-                details=details,
+                details={**details, "value": repr(value)},
             )
 
         if self.parse:
             if not isinstance(value, str):
                 return CheckResult.error(
                     message=f"Value at key '{source}' is not a string: {value!r}",
-                    details=details,
+                    details={**details, "value": repr(value)},
                 )
             try:
                 value = json.loads(value)
@@ -121,6 +121,7 @@ class JsonValid[InputType, OutputType, TraceType: Trace](  # pyright: ignore[rep
                 json.dumps(value)
             except (TypeError, ValueError) as err:
                 details["error"] = str(err)
+                details["value"] = repr(value)
                 return CheckResult.failure(
                     message=f"Value at key '{source}' is not JSON serializable: {err}",
                     details=details,

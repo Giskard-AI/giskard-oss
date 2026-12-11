@@ -4,7 +4,6 @@ from typing import Any
 
 import pytest
 from giskard.checks import Check, CheckStatus, Interaction, JsonValid, Trace
-from giskard.checks.core.extraction import NoMatch
 from pydantic import ValidationError
 
 
@@ -184,7 +183,7 @@ async def test_missing_key_fails() -> None:
 
     assert result.status == CheckStatus.ERROR
     assert result.errored
-    assert isinstance(result.details["value"], NoMatch)
+    assert result.details["value"].startswith("NoMatch(key=")
     assert result.message == "No value found for key 'trace.last.outputs.missing'."
 
 

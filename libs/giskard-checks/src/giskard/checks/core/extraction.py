@@ -119,6 +119,21 @@ def resolve_expr[TraceType: Trace](trace: TraceType, expr: str) -> Any:  # pyrig
     return value
 
 
+def to_json_like(value: Any) -> Any:
+    """Plain-data view of a live value: models are dumped, containers recursed.
+
+    Use it wherever a resolved value must become JSON-like data (Rego input,
+    anything that serializes). Other values pass through unchanged.
+    """
+    if isinstance(value, BaseModel):
+        return value.model_dump()
+    if isinstance(value, Mapping):
+        return {k: to_json_like(v) for k, v in value.items()}
+    if isinstance(value, list | tuple | AbstractSet):
+        return [to_json_like(v) for v in value]
+    return value
+
+
 def key_or_expr(
     key: str | MISSING, expr: str | MISSING, default: str | MISSING = MISSING
 ) -> str:

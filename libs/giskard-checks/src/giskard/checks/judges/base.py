@@ -16,16 +16,11 @@ from ..core.result import CheckResult
 
 
 def format_prompt_text(value: Any) -> str:
-    """Render a resolved trace/input value as plain text for an LLM prompt.
+    """Stringify a resolved value for a SOM conversation turn.
 
-    Judge inputs such as ``context`` accept ``str | list[str]``, and
-    JSONPath resolution can also return a list for ``answer`` (multi-match
-    paths, or a single match whose value is already a list). A bare
-    ``str(value)`` on a list renders Python's ``repr`` -- brackets, comma
-    separators, and quoted (sometimes escaped) items -- which leaks
-    implementation syntax into the prompt. Join list values into a single
-    newline-separated block instead. Any other value (a plain string,
-    ``NoMatch``, or arbitrary trace payload) is stringified as before.
+    Judge prompt templates receive raw values and join lists themselves; the SOM
+    conversation needs plain turn text, so lists are joined by newline here
+    (``str(list)`` would leak Python repr syntax) and anything else is stringified.
     """
     if isinstance(value, list):
         return "\n".join(str(item) for item in value)

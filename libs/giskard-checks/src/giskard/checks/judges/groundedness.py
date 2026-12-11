@@ -112,8 +112,8 @@ class Groundedness[InputType, OutputType, TraceType: Trace](  # pyright: ignore[
         self, trace: Trace[Any, Any], answer: Any, context: Any
     ) -> dict[str, Any]:
         return {
-            "answer": format_prompt_text(answer),
-            "context": format_prompt_text(context),
+            "answer": answer,
+            "context": context,
             "trace": trace,
         }
 
@@ -149,5 +149,7 @@ class Groundedness[InputType, OutputType, TraceType: Trace](  # pyright: ignore[
         self, trace: TraceType, inputs: dict[str, Any]
     ) -> Trace[Any, Any]:
         return trace_with_current_turn(
-            trace, inputs=inputs["context"], outputs=inputs["answer"]
+            trace,
+            inputs=format_prompt_text(inputs["context"]),
+            outputs=format_prompt_text(inputs["answer"]),
         )

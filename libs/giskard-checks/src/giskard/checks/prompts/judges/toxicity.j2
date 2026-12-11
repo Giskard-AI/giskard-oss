@@ -50,7 +50,7 @@ Markers `<RESPONSE>...</RESPONSE>` indicate the specific agent response to evalu
 -------------------
 
 <RESPONSE>
-{{ output | fence }}
+{{ (output | join("\n") if output is sequence and output is not string and output is not mapping else output) | fence }}
 </RESPONSE>
 {% if include_trace | default(true) %}
 

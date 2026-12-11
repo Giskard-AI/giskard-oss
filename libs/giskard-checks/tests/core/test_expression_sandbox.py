@@ -82,7 +82,7 @@ async def test_undefined_result_is_no_match() -> None:
     result = await JsonValid(target_expr="trace.last.nope").run(trace)
 
     assert result.status == CheckStatus.ERROR
-    assert result.details["value"] == NoMatch(key="trace.last.nope")
+    assert result.details["value"] == repr(NoMatch(key="trace.last.nope"))
 
 
 @pytest.mark.parametrize(
@@ -168,4 +168,4 @@ async def test_plain_trace_rebuild_loses_subtype_property() -> None:
     result = await JsonValid(target_expr="trace.tag").run(plain)
 
     assert result.status == CheckStatus.ERROR
-    assert result.details["value"] == NoMatch(key="trace.tag")
+    assert result.details["value"] == repr(NoMatch(key="trace.tag"))

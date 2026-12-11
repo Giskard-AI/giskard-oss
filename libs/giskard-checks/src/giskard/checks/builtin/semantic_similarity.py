@@ -157,7 +157,7 @@ class SemanticSimilarity[InputType, OutputType, TraceType: Trace](  # pyright: i
                 message=f"No value found for reference text key '{reference_source}'.",
                 details={
                     "reference_text_key": reference_source,
-                    "reference_text": reference,
+                    "reference_text": repr(reference),
                 },
             )
         if reference is None or reference == "":
@@ -165,7 +165,7 @@ class SemanticSimilarity[InputType, OutputType, TraceType: Trace](  # pyright: i
                 message="No reference text found",
                 details={
                     "reference_text_key": reference_source,
-                    "reference_text": reference,
+                    "reference_text": repr(reference),
                 },
             )
         actual_answer = provided_or_resolve(
@@ -181,7 +181,7 @@ class SemanticSimilarity[InputType, OutputType, TraceType: Trace](  # pyright: i
             return CheckResult.error(
                 message=f"No value found for actual answer key '{target_source}'.",
                 details={
-                    "actual_answer": actual_answer,
+                    "actual_answer": repr(actual_answer),
                     "target_key": target_source,
                 },
             )
@@ -189,7 +189,7 @@ class SemanticSimilarity[InputType, OutputType, TraceType: Trace](  # pyright: i
             return CheckResult.error(
                 message="No actual answer found",
                 details={
-                    "actual_answer": actual_answer,
+                    "actual_answer": repr(actual_answer),
                     "target_key": target_source,
                 },
             )
