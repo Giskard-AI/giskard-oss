@@ -108,7 +108,7 @@ class _StrictEnvironment(SandboxedEnvironment):
     def unsafe_undefined(self, obj: Any, attribute: str) -> Any:
         hint = (
             f" (to read a key named {attribute!r}, use ['{attribute}'])"
-            if isinstance(obj, Mapping)
+            if isinstance(obj, Mapping) and not attribute.startswith("__")
             else ""
         )
         raise SecurityError(

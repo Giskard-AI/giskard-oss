@@ -34,10 +34,14 @@ def serializable_inputs(inputs: dict[str, Any]) -> dict[str, Any]:
     Templates receive the live resolved values; only what is recorded is
     converted (models dumped, anything non-JSON-able reduced to its ``repr``).
     """
+    return {k: _jsonable(v) for k, v in inputs.items()}
+
+
+def _jsonable(value: Any) -> Any:
     try:
-        return to_jsonable_python(inputs, fallback=repr)
-    except UnicodeDecodeError:  # non-UTF8 bytes: keep the details, encoded
-        return to_jsonable_python(inputs, fallback=repr, bytes_mode="base64")
+        return to_jsonable_python(value, fallback=repr)
+    except UnicodeDecodeError:  # non-UTF8 bytes inside: record the repr instead
+        return repr(value)
 
 
 class BaseLLMCheck[InputType, OutputType, TraceType: Trace](  # pyright: ignore[reportMissingTypeArgument]

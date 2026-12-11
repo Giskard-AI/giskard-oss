@@ -134,19 +134,36 @@ def to_json_like(value: Any) -> Any:
     return value
 
 
+_SCALARS = frozenset({str, int, float, bool, bytes, type(None)})
+
+
 def dump_models(value: Any) -> Any:
     """Dump pydantic models to plain data, keeping container types (set, tuple...).
 
     Unlike :func:`to_json_like` this does not turn sets into lists, so equality
-    on unordered values is preserved.
+    on unordered values is preserved. A container holding no model is returned
+    as is (no copy); views such as ``dict_keys`` are left alone.
     """
     if isinstance(value, BaseModel):
         return value.model_dump()
     if isinstance(value, Mapping):
-        return {k: dump_models(v) for k, v in value.items()}
-    if isinstance(value, list | tuple | AbstractSet):
-        items = [dump_models(v) for v in value]
-        return type(value)(*items) if hasattr(value, "_fields") else type(value)(items)  # pyright: ignore[reportCallIssue]
+        dumped = {
+            k: v if type(v) in _SCALARS else dump_models(v) for k, v in value.items()
+        }
+        unchanged = all(dumped[k] is v for k, v in value.items())
+        return value if unchanged else dumped
+    if isinstance(value, list | tuple | set | frozenset):
+        items = [v if type(v) in _SCALARS else dump_models(v) for v in value]
+        named = hasattr(value, "_fields")
+        plain = type(value) in (list, tuple, set, frozenset)
+        if (plain or named) and all(a is b for a, b in zip(items, value, strict=True)):
+            return value
+        if named:
+            cls: Any = type(value)
+            return cls(*items)
+        # Rebuild as the plain base type: a subclass may have a custom __init__.
+        base = next(t for t in (list, tuple, set, frozenset) if isinstance(value, t))
+        return base(items)
     return value
 
 
