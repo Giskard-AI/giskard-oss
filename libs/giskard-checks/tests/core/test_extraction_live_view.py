@@ -353,3 +353,45 @@ def test_resolve_matches_the_dump_based_reference(index: int, key: str):
     assert _strip_nested_last(resolve(trace, key)) == _strip_nested_last(
         _reference_resolve(trace, key)
     )
+
+
+class RaisingTrace(Trace[str, Any], frozen=True):
+    @property
+    def boom(self) -> Any:
+        raise ValueError("boom")
+
+    @property
+    def fine(self) -> str:
+        return "ok"
+
+
+def _raising_trace() -> RaisingTrace:
+    return RaisingTrace(interactions=[Interaction(inputs="q", outputs="a")])
+
+
+def test_raising_property_raises_on_direct_access():
+    with pytest.raises(ValueError, match="boom"):
+        resolve(_raising_trace(), "trace.boom")
+
+
+def test_raising_property_is_skipped_by_descendants_and_other_selectors():
+    trace = _raising_trace()
+    assert resolve(trace, "trace.fine") == "ok"
+    assert resolve(trace, "trace..fine") == ["ok"]
+    assert resolve(trace, "trace..outputs") == ["a", "a"]
+    assert "ok" in resolve(trace, "trace..*")
+    assert "ok" in resolve(trace, "trace.*")
+
+
+class AttributeErrorTrace(Trace[str, Any], frozen=True):
+    @property
+    def missing(self) -> Any:
+        raise AttributeError("missing")
+
+
+def test_attribute_error_property_keeps_current_behaviour():
+    trace = AttributeErrorTrace(interactions=[Interaction(inputs="q", outputs="a")])
+    assert resolve(trace, "trace.missing") == NoMatch(key="trace.missing")
+    assert len(resolve(trace, "trace.*")) == 3
+    with pytest.raises(AttributeError, match="missing"):
+        resolve(trace, "trace..outputs")

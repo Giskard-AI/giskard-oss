@@ -8,6 +8,10 @@ Visible: public fields, computed fields and public properties of pydantic models
 and all keys of mappings (keys are plain data, not attribute access). Hidden:
 underscore-prefixed attribute names of models, pydantic API names (``model_dump``,
 ``model_config``...) and arbitrary non-pydantic objects.
+
+A visible property that raises is skipped while enumerating (wildcard, ``..``,
+``values()``, ``items()``, iteration) and raises on direct access. An
+``AttributeError`` is not skipped: it keeps whatever behaviour it had before.
 """
 
 from collections.abc import Iterator, Mapping
@@ -96,17 +100,30 @@ class _ModelView(_View):
     def unwrap(self) -> Any:
         return self._model.model_dump()
 
+    def _enumerable(self) -> list[Any]:
+        """Names whose value reads without raising (``AttributeError`` is kept)."""
+        names: list[Any] = []
+        for name in self._names:
+            try:
+                getattr(self._model, name)
+            except AttributeError:
+                pass
+            except Exception:  # noqa: BLE001 - a raising property is skipped
+                continue
+            names.append(name)
+        return names
+
     @override
     def __contains__(self, key: object) -> bool:
         return key in self._names
 
     @override
     def __iter__(self) -> Iterator[Any]:
-        return iter(self._names)
+        return iter(self._enumerable())
 
     @override
     def __len__(self) -> int:
-        return len(self._names)
+        return len(self._enumerable())
 
 
 class _MapView(_View):
