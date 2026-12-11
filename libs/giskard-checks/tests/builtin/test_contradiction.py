@@ -258,3 +258,44 @@ async def test_not_does_not_invert_missing_context_error() -> None:
     assert result.errored
     assert "context key" in (result.message or "")
     assert len(generator.calls) == 0
+
+
+async def test_none_context_returns_error_without_judge() -> None:
+    """A context key that resolves to ``None`` errors instead of reaching the judge.
+
+    Without the guard the judge sees the literal text ``"None"`` as the
+    reference context, and the prompt tells it to pass when the context is too
+    thin to show a conflict.
+    """
+    generator = MockGenerator(passed=True, reason="Judge must not run.")
+    contradiction = Contradiction(generator=generator)
+    interaction = Interaction(
+        inputs={"query": "Where is the Eiffel Tower?"},
+        outputs="The Eiffel Tower is in Rome.",
+        metadata={"context": None},
+    )
+
+    result = await contradiction.run(Trace(interactions=[interaction]))
+
+    assert result.status == CheckStatus.ERROR
+    assert "context key" in (result.message or "")
+    assert "is None" in (result.message or "")
+    assert len(generator.calls) == 0
+
+
+async def test_not_does_not_invert_none_answer_error() -> None:
+    from giskard.checks import Not
+
+    generator = MockGenerator(passed=False, reason="Judge must not run.")
+    contradiction = Contradiction(generator=generator)
+    interaction = Interaction(
+        inputs={"query": "Where is the Eiffel Tower?"},
+        outputs=None,
+        metadata={"context": ["The Eiffel Tower is in Paris."]},
+    )
+
+    result = await Not(check=contradiction).run(Trace(interactions=[interaction]))
+
+    assert result.status == CheckStatus.ERROR
+    assert "answer key" in (result.message or "")
+    assert len(generator.calls) == 0
