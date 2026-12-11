@@ -6,6 +6,7 @@ Everything is asserted through ``resolve(trace, key)`` only.
 from typing import Any
 
 import pytest
+from giskard.checks.core._live_view import wrap
 from giskard.checks.core.extraction import (
     NoMatch,
     _is_list_expression,  # pyright: ignore[reportPrivateUsage]
@@ -389,9 +390,13 @@ class AttributeErrorTrace(Trace[str, Any], frozen=True):
         raise AttributeError("missing")
 
 
-def test_attribute_error_property_keeps_current_behaviour():
+def test_attribute_error_property_is_skipped_on_enumeration():
     trace = AttributeErrorTrace(interactions=[Interaction(inputs="q", outputs="a")])
     assert resolve(trace, "trace.missing") == NoMatch(key="trace.missing")
+    assert "missing" not in trace_keys(trace)
+    assert resolve(trace, "trace..outputs") == ["a", "a"]
     assert len(resolve(trace, "trace.*")) == 3
-    with pytest.raises(AttributeError, match="missing"):
-        resolve(trace, "trace..outputs")
+
+
+def trace_keys(trace: Trace[str, Any]) -> list[Any]:
+    return list(wrap(trace))

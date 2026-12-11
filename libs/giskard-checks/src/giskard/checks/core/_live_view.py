@@ -9,9 +9,10 @@ and all keys of mappings (keys are plain data, not attribute access). Hidden:
 underscore-prefixed attribute names of models, pydantic API names (``model_dump``,
 ``model_config``...) and arbitrary non-pydantic objects.
 
-A visible property that raises is skipped while enumerating (wildcard, ``..``,
-``values()``, ``items()``, iteration) and raises on direct access. An
-``AttributeError`` is not skipped: it keeps whatever behaviour it had before.
+A visible property that raises any exception (``AttributeError`` included) is
+skipped while enumerating (wildcard, ``..``, ``values()``, ``items()``, iteration).
+Direct access is unchanged: it raises, and the extraction layer maps an
+``AttributeError`` to no match.
 """
 
 from collections.abc import Iterator, Mapping
@@ -101,13 +102,11 @@ class _ModelView(_View):
         return self._model.model_dump()
 
     def _enumerable(self) -> list[Any]:
-        """Names whose value reads without raising (``AttributeError`` is kept)."""
+        """Names whose value reads without raising."""
         names: list[Any] = []
         for name in self._names:
             try:
                 getattr(self._model, name)
-            except AttributeError:
-                pass
             except Exception:  # noqa: BLE001 - a raising property is skipped
                 continue
             names.append(name)

@@ -26,8 +26,8 @@ class Trace[InputType, OutputType](BaseModel, frozen=True):
     can add derived values as plain public properties: they are selectable but
     do not appear in ``model_dump()``. Visible properties run on every access,
     so they must be cheap and free of side effects. A visible property that
-    raises is skipped during enumeration (wildcards, ``..``) and raises on
-    direct access. Model attribute names
+    raises (``AttributeError`` included) is skipped during enumeration
+    (wildcards, ``..``) and raises on direct access. Model attribute names
     starting with ``_`` are never selectable (mapping keys are plain data).
 
     Guarantee: a selector executes no code and cannot reach outside public
