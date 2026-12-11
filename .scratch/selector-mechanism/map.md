@@ -1,0 +1,34 @@
+---
+labels: [wayfinder:map]
+status: open
+---
+# Map: Safe, fast value selection from a Trace (beyond JSONPath `*_key` and Jinja `*_expr`)
+
+## Destination
+
+A **spec** (plus one **ADR** recording the mechanism choice) for how giskard-checks selects values from a `Trace`. The mechanism must read derived values (e.g. `last.outputs`) without `computed_field` duplication or a full `model_dump`, and must be safe enough for untrusted selector strings. Implementation is out of this map.
+
+## Notes
+
+- Domain: `libs/giskard-checks`. Today `resolve()` in `core/extraction.py` runs `jsonpath-ng` on `trace.model_dump()` for every lookup.
+- Draft PR #3045 (`feature/trace-expressions`, stacked on #3043) adds `*_expr` fields: a sandboxed Jinja expression evaluated on the live `Trace`. It admits its caps are "not a DoS boundary". It supersedes closed #3044 (`path_document`).
+- Priorities from the user: (1) derived values are most important; (2) filters are nice to have; (3) performance is negligible next to LLM calls; (4) threat model is mixed: selectors may be untrusted (Hub or LLM-authored) but the OSS is also used on trusted content, so balance safety against ergonomics.
+- No GLOSSARY.md or tracker doc exists in the repo. This map uses the local-markdown tracker in `.scratch/selector-mechanism/` (nothing committed).
+- Research tickets write findings to `research/` here. They are not pushed to a branch (this session may only push to its dev branch).
+
+## Decisions so far
+
+<!-- one line per closed ticket: [title](tickets/NN-slug.md): gist -->
+
+## Not yet specified
+
+- Syntax prototype: candidate selector strings written against 6 to 8 real selectors from the repo (HITL "how should it feel").
+- Filters ("tool calls where name == X"): in the mechanism or a separate layer; depends on the mechanism choice.
+- Field naming and migration: relation to `*_key` and `*_expr` in #3045 (supersede, coexist, rename), wire compatibility with older versions and the Hub.
+- Error and missing-value semantics (`NoMatch` vs raise) and list-ness rules under the chosen mechanism.
+- The spec itself, once the mechanism and derived-value approach are settled.
+
+## Out of scope
+
+- Implementing the mechanism or landing/reworking PR #3045.
+- Hardening Jinja templates in `giskard-agents` (a different surface).
