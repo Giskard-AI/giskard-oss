@@ -87,6 +87,18 @@ class Trace[InputType, OutputType](BaseModel, frozen=True):
         names = dict.fromkeys(i.session for i in self.full.interactions)
         return {name: self.session(name) for name in names}
 
+    def path_document(self, *, with_sessions: bool = False) -> dict[str, Any]:
+        """The data JSONPath expressions run against.
+
+        ``sessions`` is a property, so it is added only on request: always
+        including it would make descendant queries (``trace..x``) match every
+        session twice.
+        """
+        data = self.model_dump()
+        if with_sessions:
+            data["sessions"] = {n: v.model_dump() for n, v in self.sessions.items()}
+        return data
+
     def session(self, name: str) -> Self:
         """Return the view of one session: a copy of this trace type restricted to it.
 

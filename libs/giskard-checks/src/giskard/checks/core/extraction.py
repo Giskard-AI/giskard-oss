@@ -87,11 +87,9 @@ def _is_list_expression(expression: JSONPath) -> bool:
 
 def resolve[TraceType: Trace](trace: TraceType, key: str) -> Any:  # pyright: ignore[reportMissingTypeArgument]
     expression: JSONPath = parse(key)
-    data = trace.model_dump()
-    # `sessions` is a property, not a field: inject it, only when the path names
-    # it, so descendant queries (`trace..x`) do not match every session twice.
-    if "sessions" in key:
-        data["sessions"] = {n: v.model_dump() for n, v in trace.sessions.items()}
+    # `trace.sessions...` is the only way in; `startswith` (not a substring test)
+    # keeps `trace.last.metadata.sessions_count` from paying for every session.
+    data = trace.path_document(with_sessions=key.startswith("trace.sessions"))
     matches: list[DatumInContext] = expression.find({"trace": data})
 
     if len(matches) > 1 or _is_list_expression(expression):
