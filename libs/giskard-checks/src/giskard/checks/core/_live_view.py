@@ -12,7 +12,7 @@ underscore-prefixed attribute names of models, pydantic API names (``model_dump`
 
 from collections.abc import Iterator, Mapping
 from functools import cached_property
-from typing import Any
+from typing import Any, override
 
 from pydantic import BaseModel
 
@@ -38,9 +38,47 @@ def _is_hidden_key(key: Any) -> bool:
     return isinstance(key, str) and key.startswith("_")
 
 
-# The views subclass ``dict`` (with no storage) because jsonpath-ng's ``..``
-# operator recurses only into ``dict`` and ``list`` instances.
-class _ModelView(dict[str, Any]):
+class _View(dict[Any, Any]):
+    """Shared base of the read-only views: a ``dict`` with no storage of its own.
+
+    Views subclass ``dict`` (and ``list``) because jsonpath-ng's ``..`` operator
+    recurses only into those instances. Subclasses provide ``_read``,
+    ``__contains__``, ``__iter__`` and ``__len__``; the rest is derived here, and
+    children are wrapped on access. ``unwrap`` turns the view back into plain data.
+    """
+
+    def _read(self, key: Any) -> Any:
+        """Return the raw child for ``key`` or raise ``KeyError``."""
+        raise NotImplementedError
+
+    def unwrap(self) -> Any:
+        """Return the plain-data equivalent of the viewed value."""
+        raise NotImplementedError
+
+    @override
+    def __getitem__(self, key: Any) -> Any:
+        return wrap(self._read(key))
+
+    @override
+    def get(self, key: Any, default: Any = None) -> Any:
+        return self[key] if key in self else default
+
+    @override
+    def keys(self) -> tuple[Any, ...]:  # pyright: ignore[reportIncompatibleMethodOverride]
+        return tuple(self)
+
+    @override
+    def values(self) -> list[Any]:  # pyright: ignore[reportIncompatibleMethodOverride]
+        return [self[k] for k in self]
+
+    @override
+    def items(self) -> list[tuple[Any, Any]]:  # pyright: ignore[reportIncompatibleMethodOverride]
+        return [(k, self[k]) for k in self]
+
+
+class _ModelView(_View):
+    """View of a pydantic model: only its visible names are readable."""
+
     def __init__(self, model: BaseModel) -> None:
         super().__init__()
         self._model = model
@@ -48,64 +86,62 @@ class _ModelView(dict[str, Any]):
         extra = model.model_extra or {}
         self._names += [n for n in extra if not _is_hidden_key(n)]
 
-    def __getitem__(self, key: str) -> Any:
+    @override
+    def _read(self, key: Any) -> Any:
         if key not in self._names:
             raise KeyError(key)
-        return wrap(getattr(self._model, key))
+        return getattr(self._model, key)
 
-    def get(self, key: str, default: Any = None) -> Any:
-        return self[key] if key in self._names else default
+    @override
+    def unwrap(self) -> Any:
+        return self._model.model_dump()
 
+    @override
     def __contains__(self, key: object) -> bool:
         return key in self._names
 
-    def __iter__(self) -> Iterator[str]:
+    @override
+    def __iter__(self) -> Iterator[Any]:
         return iter(self._names)
 
+    @override
     def __len__(self) -> int:
         return len(self._names)
 
-    def keys(self) -> Any:
-        return tuple(self._names)
 
-    def values(self) -> Any:
-        return [self[n] for n in self._names]
+class _MapView(_View):
+    """View of a mapping: all keys are plain data and stay readable."""
 
-    def items(self) -> Any:
-        return [(n, self[n]) for n in self._names]
-
-
-class _MapView(dict[Any, Any]):
     def __init__(self, mapping: Mapping[Any, Any]) -> None:
         super().__init__()
         self._mapping = mapping
 
-    def __getitem__(self, key: Any) -> Any:
-        return wrap(self._mapping[key])
+    @override
+    def _read(self, key: Any) -> Any:
+        return self._mapping[key]
 
+    @override
     def get(self, key: Any, default: Any = None) -> Any:
         try:
             return self[key]
         except KeyError:
             return default
 
+    @override
+    def unwrap(self) -> Any:
+        return {k: unwrap(self[k]) for k in self}
+
+    @override
     def __contains__(self, key: object) -> bool:
         return key in self._mapping
 
+    @override
     def __iter__(self) -> Iterator[Any]:
         return iter(self._mapping)
 
+    @override
     def __len__(self) -> int:
         return len(self._mapping)
-
-    def keys(self) -> Any:
-        return tuple(self._mapping)
-
-    def values(self) -> Any:
-        return [self[k] for k in self._mapping]
-
-    def items(self) -> Any:
-        return [(k, self[k]) for k in self._mapping]
 
 
 class _SeqView(list[Any]):
@@ -118,18 +154,42 @@ class _SeqView(list[Any]):
         super().__init__(original)
         self._original = original
 
+    @override
     def __getitem__(self, index: Any) -> Any:
         value = super().__getitem__(index)
         if isinstance(index, slice):
             return [wrap(v) for v in value]
         return wrap(value)
 
+    @override
     def __iter__(self) -> Iterator[Any]:
         return (wrap(v) for v in super().__iter__())
 
+    def unwrap(self) -> Any:
+        """Return the plain list, or the original tuple/namedtuple type."""
+        items = [unwrap(v) for v in self]
+        original = self._original
+        if isinstance(original, list):
+            return items
+        if hasattr(original, "_fields"):  # namedtuple
+            return type(original)(*items)
+        return tuple(items)
+
 
 def wrap(value: Any) -> Any:
-    """Wrap a value in its read-only view; other values are returned unchanged."""
+    """Wrap a value in its read-only view.
+
+    Parameters
+    ----------
+    value : Any
+        A model, mapping, list or tuple to wrap; any other value is a leaf.
+
+    Returns
+    -------
+    Any
+        The matching view for models, mappings and sequences, otherwise ``value``
+        unchanged.
+    """
     if isinstance(value, BaseModel):
         return _ModelView(value)
     if isinstance(value, Mapping):
@@ -140,17 +200,19 @@ def wrap(value: Any) -> Any:
 
 
 def unwrap(value: Any) -> Any:
-    """Dump a matched view back to plain data; only the matched subtree is dumped."""
-    if isinstance(value, _ModelView):
-        return value._model.model_dump()
-    if isinstance(value, _MapView):
-        return {k: unwrap(value[k]) for k in value}
-    if isinstance(value, _SeqView):
-        items = [unwrap(v) for v in value]
-        original = value._original
-        if isinstance(original, list):
-            return items
-        if hasattr(original, "_fields"):  # namedtuple
-            return type(original)(*items)
-        return tuple(items)
+    """Dump a matched view back to plain data; only the matched subtree is dumped.
+
+    Parameters
+    ----------
+    value : Any
+        A value returned by a view (or any other value).
+
+    Returns
+    -------
+    Any
+        Plain data (dicts, lists, tuples, scalars) for a view; ``value`` unchanged
+        otherwise.
+    """
+    if isinstance(value, _View | _SeqView):
+        return value.unwrap()
     return value

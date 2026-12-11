@@ -28,6 +28,10 @@ class Trace[InputType, OutputType](BaseModel, frozen=True):
     so they must be cheap and free of side effects. Model attribute names
     starting with ``_`` are never selectable (mapping keys are plain data).
 
+    Guarantee: a selector executes no code and cannot reach outside public
+    ``Trace`` data. It does not protect against denial of service: path depth
+    and result size scale with the trace.
+
     Attributes
     ----------
     interactions : list[Interaction[InputType, OutputType]]

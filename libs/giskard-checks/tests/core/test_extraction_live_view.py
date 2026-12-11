@@ -12,6 +12,7 @@ from giskard.checks.core.extraction import (
     resolve,
 )
 from giskard.checks.core.interaction import Interaction, Trace
+from pydantic import Field
 
 
 class PropertyTrace(Trace[str, Any], frozen=True):
@@ -139,6 +140,35 @@ def test_filters_are_rejected():
 # --- parity with the frozen dump-based implementation ---------------------------
 
 
+def _restore_last(node: Any) -> None:
+    if isinstance(node, dict):
+        if isinstance(node.get("interactions"), list):
+            node["last"] = node["interactions"][-1] if node["interactions"] else None
+        for child in list(node.values()):
+            _restore_last(child)
+    elif isinstance(node, list):
+        for child in node:
+            _restore_last(child)
+
+
+def _strip_nested_last(node: Any) -> Any:
+    """Drop ``last`` from dumped traces inside a selected subtree.
+
+    A whole nested trace dumped through ``model_dump()`` no longer carries the
+    ``last`` property (deliberate, same as the whole-trace dump), so subtree
+    results are compared without it. Direct ``.last`` selections are unaffected.
+    """
+    if isinstance(node, dict):
+        return {
+            k: _strip_nested_last(v)
+            for k, v in node.items()
+            if not (k == "last" and "interactions" in node)
+        }
+    if isinstance(node, list):
+        return [_strip_nested_last(v) for v in node]
+    return node
+
+
 def _reference_resolve(trace: Trace, key: str) -> Any:  # pyright: ignore[reportMissingTypeArgument]
     """The pre-live-view behaviour, frozen: run the path over ``model_dump()``."""
     from jsonpath_ng import parse
@@ -147,12 +177,44 @@ def _reference_resolve(trace: Trace, key: str) -> Any:  # pyright: ignore[report
     dump = trace.model_dump()
     if key != "trace":
         # ``last`` used to be a computed field in the dump; it is now a plain
-        # property, so only the whole-trace dump (deliberately) lost it.
-        dump["last"] = dump["interactions"][-1] if dump["interactions"] else None
+        # property, so only the whole-trace dump (deliberately) lost it. Nested
+        # traces (``trace.sessions[...]``) had it too, so restore it everywhere.
+        _restore_last(dump)
     matches = expression.find({"trace": dump})
     if len(matches) > 1 or _is_list_expression(expression):
         return [m.value for m in matches]
     return matches[0].value if matches else NoMatch(key=key)
+
+
+class SessionTrace(Trace[Any, Any], frozen=True):
+    """Realistic multi-session trace: each session is itself a trace."""
+
+    sessions: list[Trace[Any, Any]] = Field(default_factory=list)
+    by_user: dict[str, Trace[Any, Any]] = Field(default_factory=dict)
+
+
+def _session_trace() -> SessionTrace:
+    first = Trace[Any, Any](
+        interactions=[
+            Interaction(
+                inputs="hi",
+                outputs={"answer": "hello", "text": "hello"},
+                metadata={"context": ["c1"], "session_id": "s1"},
+            ),
+            Interaction(inputs="bye", outputs={"answer": "ciao"}),
+        ],
+        annotations={"channel": "chat"},
+    )
+    second = Trace[Any, Any](
+        interactions=[
+            Interaction(inputs="q", outputs="only", metadata={"session_id": "s2"})
+        ]
+    )
+    return SessionTrace(
+        interactions=[*first.interactions, *second.interactions],
+        sessions=[first, second, Trace[Any, Any]()],
+        by_user={"alice": first, "bob": second},
+    )
 
 
 def _parity_traces() -> list[Trace[Any, Any]]:
@@ -183,10 +245,55 @@ def _parity_traces() -> list[Trace[Any, Any]]:
             )
         ]
     )
-    return [many, one, Trace[Any, Any]()]
+    return [many, one, Trace[Any, Any](), _session_trace()]
 
 
-_PARITY_KEYS = [
+def _default_check_keys() -> list[str]:
+    """Collect the real ``*_key`` defaults of every library check class."""
+    import giskard.checks.builtin  # noqa: F401
+    import giskard.checks.judges  # noqa: F401
+    from giskard.checks.core.check import Check
+
+    keys: set[str] = set()
+    seen: set[type] = set()
+    stack: list[type] = [Check]
+    while stack:
+        cls = stack.pop()
+        if cls in seen:
+            continue
+        seen.add(cls)
+        stack.extend(cls.__subclasses__())
+        if not cls.__module__.startswith("giskard.checks"):
+            continue
+        for name, field in getattr(cls, "model_fields", {}).items():
+            if (name == "key" or name.endswith("_key")) and isinstance(
+                field.default, str
+            ):
+                keys.add(field.default)
+    return sorted(keys)
+
+
+_SESSION_KEYS = [
+    "trace.sessions",
+    "trace.sessions[0].interactions",
+    "trace.sessions[0].last.outputs",
+    "trace.sessions[1].last.outputs",
+    "trace.sessions[2].last",
+    "trace.sessions[*].last.outputs",
+    "trace.sessions[*].interactions[0].inputs",
+    "trace.sessions[0].annotations.channel",
+    "trace.sessions[0].interactions[0].metadata.context",
+    "trace.sessions[-1].interactions",
+    "trace.sessions[0:2].last.inputs",
+    "trace.by_user.alice.last.outputs",
+    "trace.by_user.*.last.inputs",
+    "trace.by_user.nobody.last",
+    "trace..session_id",
+    "trace.sessions..answer",
+]
+
+_SYNTAX_KEYS = [
+    *_SESSION_KEYS,
     # default keys of the checks
     "trace.last.inputs",
     "trace.last.inputs.expected_keyword",
@@ -232,10 +339,17 @@ _PARITY_KEYS = [
     "trace.last.nope",
     "trace.interactions[99].inputs",
 ]
+# Real defaults of the checks, so a new default key is covered automatically.
+_PARITY_KEYS = [
+    *_SYNTAX_KEYS,
+    *(k for k in _default_check_keys() if k not in _SYNTAX_KEYS),
+]
 
 
-@pytest.mark.parametrize("key", _PARITY_KEYS)
-@pytest.mark.parametrize("index", range(3))
+@pytest.mark.parametrize("key", _PARITY_KEYS, ids=str)
+@pytest.mark.parametrize("index", range(4), ids=["many", "one", "empty", "sessions"])
 def test_resolve_matches_the_dump_based_reference(index: int, key: str):
     trace = _parity_traces()[index]
-    assert resolve(trace, key) == _reference_resolve(trace, key)
+    assert _strip_nested_last(resolve(trace, key)) == _strip_nested_last(
+        _reference_resolve(trace, key)
+    )
