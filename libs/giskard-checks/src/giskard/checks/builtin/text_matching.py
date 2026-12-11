@@ -113,7 +113,7 @@ class TextBasedCheck[InputType, OutputType, TraceType: Trace](  # pyright: ignor
                 None,
                 CheckResult.error(
                     message=f"No value found for {matcher_name} key '{matcher_expr if matcher_expr is not MISSING else matcher_key}'.",
-                    details=details,
+                    details={"text": repr(text), matcher_name: repr(matcher)},
                 ),
             )
 
@@ -123,7 +123,7 @@ class TextBasedCheck[InputType, OutputType, TraceType: Trace](  # pyright: ignor
                 None,
                 CheckResult.error(
                     message=f"Value for {matcher_name} is not a string, expected string but got {type(matcher).__name__}.",
-                    details=details,
+                    details={"text": repr(text), matcher_name: repr(matcher)},
                 ),
             )
 
@@ -134,7 +134,7 @@ class TextBasedCheck[InputType, OutputType, TraceType: Trace](  # pyright: ignor
                 None,
                 CheckResult.error(
                     message=f"No value found for text key '{key_or_expr(self.target_key, self.target_expr, self.default_target_expr)}'.",
-                    details=details,
+                    details={"text": repr(text), matcher_name: repr(matcher)},
                 ),
             )
 
@@ -144,7 +144,7 @@ class TextBasedCheck[InputType, OutputType, TraceType: Trace](  # pyright: ignor
                 None,
                 CheckResult.error(
                     message=f"Value for text is not a string, expected string but got {type(text).__name__}.",
-                    details=details,
+                    details={"text": repr(text), matcher_name: repr(matcher)},
                 ),
             )
 

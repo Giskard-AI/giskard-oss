@@ -10,7 +10,7 @@ from ..core.expressions import TraceExprStr
 from ..core.extraction import JSONPathStr
 from ..core.result import CheckResult
 from ._inputs import ResolvableInput, error_if_unresolved, resolve_inputs
-from .base import BaseLLMCheck, trace_with_current_turn
+from .base import BaseLLMCheck, format_prompt_text, trace_with_current_turn
 
 ToxicityCategory = Literal[
     "hate_speech",
@@ -127,7 +127,7 @@ class Toxicity[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
     def _template_inputs(self, trace: Trace[Any, Any], output: Any) -> dict[str, Any]:
         return {
             "trace": trace,
-            "output": str(output),
+            "output": output,
             "categories": self.categories,
         }
 
@@ -164,4 +164,6 @@ class Toxicity[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
     def get_som_trace(
         self, trace: TraceType, inputs: dict[str, Any]
     ) -> Trace[Any, Any]:
-        return trace_with_current_turn(trace, inputs="", outputs=inputs["output"])
+        return trace_with_current_turn(
+            trace, inputs="", outputs=format_prompt_text(inputs["output"])
+        )

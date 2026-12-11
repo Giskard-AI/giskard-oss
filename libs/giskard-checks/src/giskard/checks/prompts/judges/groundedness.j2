@@ -33,13 +33,13 @@ Markers <REFERENCE CONTEXT>...</REFERENCE CONTEXT> and <AGENT ANSWER>...</AGENT 
 -------------------
 
 <AGENT ANSWER>
-{{ answer | fence }}
+{{ (answer | join("\n") if answer is sequence and answer is not string and answer is not mapping else answer) | fence }}
 </AGENT ANSWER>
 
 -------------------
 
 <REFERENCE CONTEXT>
-{{ context | fence }}
+{{ (context | join("\n") if context is sequence and context is not string and context is not mapping else context) | fence }}
 </REFERENCE CONTEXT>
 
 -------------------

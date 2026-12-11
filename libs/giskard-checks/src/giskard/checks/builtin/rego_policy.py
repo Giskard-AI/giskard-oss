@@ -10,7 +10,13 @@ from pydantic.experimental.missing_sentinel import MISSING
 from ..core import Trace
 from ..core.check import Check
 from ..core.expressions import TraceExprStr
-from ..core.extraction import JSONPathStr, NoMatch, key_or_expr, provided_or_resolve
+from ..core.extraction import (
+    JSONPathStr,
+    NoMatch,
+    key_or_expr,
+    provided_or_resolve,
+    to_json_like,
+)
 from ..core.result import CheckResult
 from ..utils.optional_deps import require_optional_dependency
 
@@ -187,22 +193,25 @@ class RegoPolicy[InputType, OutputType, TraceType: Trace](  # pyright: ignore[re
         }
 
         if isinstance(raw_value, NoMatch):
-            details["input"] = raw_value
+            details["input"] = repr(raw_value)
             return CheckResult.error(
                 message=f"No value found for key '{source}'.",
                 details=details,
             )
 
-        details["input"] = raw_value
+        input_value = to_json_like(raw_value)
 
         try:
-            input_json = json.dumps(raw_value)
+            input_json = json.dumps(input_value)
         except (TypeError, ValueError) as err:
+            details["input"] = repr(raw_value)
             details["error"] = str(err)
             return CheckResult.error(
                 message=f"Value at key '{source}' is not JSON serializable: {err}",
                 details=details,
             )
+
+        details["input"] = input_value
 
         regorus = importlib.import_module("regorus")
 

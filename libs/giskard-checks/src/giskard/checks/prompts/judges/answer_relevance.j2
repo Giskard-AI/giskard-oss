@@ -52,16 +52,16 @@ would be relevant to something asked earlier in the conversation.
 ## Markers
 
 <CURRENT QUESTION>
-{{ question | fence }}
+{{ (question | join("\n") if question is sequence and question is not string and question is not mapping else question) | fence }}
 </CURRENT QUESTION>
 
 <CURRENT ANSWER>
-{{ answer | fence }}
+{{ (answer | join("\n") if answer is sequence and answer is not string and answer is not mapping else answer) | fence }}
 </CURRENT ANSWER>
 
 {% if context %}
 <DOMAIN CONTEXT>
-{{ context | fence }}
+{{ (context | join("\n") if context is sequence and context is not string and context is not mapping else context) | fence }}
 </DOMAIN CONTEXT>
 {% endif %}
 {% if include_trace | default(true) %}

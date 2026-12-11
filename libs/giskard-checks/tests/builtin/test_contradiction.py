@@ -1,5 +1,3 @@
-from typing import cast
-
 from giskard.checks import CheckStatus, Contradiction, Interaction, Trace
 
 from ..testing_utils import MockJudgeGenerator as MockGenerator
@@ -60,7 +58,7 @@ async def test_direct_answer_and_context_are_passed_to_judge() -> None:
 
     assert result.status == CheckStatus.PASS
     assert result.details["inputs"]["answer"] == "Direct answer"
-    assert result.details["inputs"]["context"] == "Context 1\nContext 2"
+    assert result.details["inputs"]["context"] == ["Context 1", "Context 2"]
     assert len(generator.calls) == 1
 
 
@@ -108,9 +106,9 @@ async def test_answer_and_context_from_trace() -> None:
 
     assert result.status == CheckStatus.PASS
     assert result.details["reason"] == "Mock reason."
-    assert result.details["inputs"]["answer"] == str(
-        {"response": "The Eiffel Tower is in Paris."}
-    )
+    assert result.details["inputs"]["answer"] == {
+        "response": "The Eiffel Tower is in Paris."
+    }
     assert "Paris is the capital of France." in result.details["inputs"]["context"]
 
 
@@ -131,7 +129,7 @@ async def test_custom_answer_and_context_keys() -> None:
 
     assert result.status == CheckStatus.PASS
     assert result.details["inputs"]["answer"] == "The Eiffel Tower is in Paris."
-    assert result.details["inputs"]["context"] == "The Eiffel Tower is in Paris."
+    assert result.details["inputs"]["context"] == ["The Eiffel Tower is in Paris."]
 
 
 async def test_direct_values_take_priority_over_trace() -> None:
@@ -151,65 +149,52 @@ async def test_direct_values_take_priority_over_trace() -> None:
 
     assert result.status == CheckStatus.PASS
     assert result.details["inputs"]["answer"] == "Direct answer"
-    assert result.details["inputs"]["context"] == "Direct context"
+    assert result.details["inputs"]["context"] == ["Direct context"]
 
 
 async def test_list_context_is_joined_without_python_repr_artifacts() -> None:
-    """A list[str] context must reach the judge prompt as readable text.
+    """The judge receives the raw list; the bundled template joins it.
 
-    Regression test for the bug where get_inputs() rendered a list context via
-    bare str(), producing the Python repr (e.g. "['doc 1', 'doc 2']") instead of
-    the documents themselves. Documents containing apostrophes are especially
-    revealing: str(repr) mixes quote styles and escapes the apostrophe, which
-    should never appear in the actual prompt text.
+    Documents with apostrophes are revealing: ``str(list)`` would mix quote
+    styles and escape them.
     """
     generator = MockGenerator(passed=True, reason="Mock reason.")
+    context = ["Paris is the capital of France.", "It's located in Europe."]
     contradiction = Contradiction(
         generator=generator,
         answer="The Eiffel Tower is in Paris, and it's a landmark.",
-        context=[
-            "Paris is the capital of France.",
-            "It's located in Europe.",
-        ],
+        context=context,
     )
-
     result = await contradiction.run(Trace())
 
-    context_str = cast(str, result.details["inputs"]["context"])
-    assert context_str == "Paris is the capital of France.\nIt's located in Europe."
-    assert "[" not in context_str
-    assert "]" not in context_str
-    assert '\\"' not in context_str
-    assert "\\'" not in context_str
+    assert result.details["inputs"]["context"] == context
+    prompt = generator.calls[0][0].transcript
+    assert "Paris is the capital of France.\nIt's located in Europe." in prompt
+    assert "['" not in prompt
+    assert "\\'" not in prompt
 
 
 async def test_list_answer_from_trace_is_joined_without_python_repr_artifacts() -> None:
-    """A list-valued answer extracted via answer_key must not leak Python repr."""
+    """A list-valued answer reaches the judge raw and is joined by the template."""
     generator = MockGenerator(passed=True, reason="Mock reason.")
+    parts = ["Paris is the capital of France.", "It's located in Europe."]
     contradiction = Contradiction(
         generator=generator,
-        target_key="trace.last.metadata.answer_parts",
+        target_expr="trace.last.metadata.answer_parts",
         context="Paris is the capital of France.",
     )
     interaction = Interaction(
         inputs={"query": "Where is Paris?"},
         outputs={"response": "unused"},
-        metadata={
-            "answer_parts": [
-                "Paris is the capital of France.",
-                "It's located in Europe.",
-            ]
-        },
+        metadata={"answer_parts": parts},
     )
-
     result = await contradiction.run(Trace(interactions=[interaction]))
 
-    answer_str = cast(str, result.details["inputs"]["answer"])
-    assert answer_str == "Paris is the capital of France.\nIt's located in Europe."
-    assert "[" not in answer_str
-    assert "]" not in answer_str
-    assert '\\"' not in answer_str
-    assert "\\'" not in answer_str
+    assert result.details["inputs"]["answer"] == parts
+    prompt = generator.calls[0][0].transcript
+    assert "Paris is the capital of France.\nIt's located in Europe." in prompt
+    assert "['" not in prompt
+    assert "\\'" not in prompt
 
 
 async def test_missing_trace_values_return_error_without_judge() -> None:

@@ -11,7 +11,6 @@ from giskard.checks import (
     Trace,
 )
 from giskard.checks.builtin.semantic_similarity import cosine_similarity
-from giskard.checks.core.extraction import NoMatch
 
 
 @BaseEmbeddingModel.register("mock")
@@ -351,7 +350,7 @@ async def test_empty_trace() -> None:
     assert (
         "No value found for actual answer key 'trace.last.outputs'." in result.message
     )
-    assert isinstance(result.details["actual_answer"], NoMatch)
+    assert result.details["actual_answer"].startswith("NoMatch(key=")
 
 
 async def test_custom_embedding_model_preserved_after_serialization_roundtrip() -> None:
@@ -442,7 +441,7 @@ async def test_missing_reference_text_in_trace() -> None:
         "No value found for reference text key 'trace.last.metadata.reference_text'."
         in result.message
     )
-    assert isinstance(result.details["reference_text"], NoMatch)
+    assert result.details["reference_text"].startswith("NoMatch(key=")
     assert "reference_text_key" in result.details
 
 
@@ -474,7 +473,7 @@ async def test_missing_actual_answer_in_trace() -> None:
         "No value found for actual answer key 'trace.last.outputs.nonexistent_field'."
         in result.message
     )
-    assert isinstance(result.details["actual_answer"], NoMatch)
+    assert result.details["actual_answer"].startswith("NoMatch(key=")
     # ``details`` names the canonical field, not the ``actual_answer_key`` alias.
     assert "target_key" in result.details
 
@@ -506,7 +505,7 @@ async def test_both_reference_and_answer_missing() -> None:
         "No value found for reference text key 'trace.last.metadata.missing'."
         in result.message
     )
-    assert isinstance(result.details["reference_text"], NoMatch)
+    assert result.details["reference_text"].startswith("NoMatch(key=")
 
 
 async def test_empty_trace_with_no_direct_reference() -> None:
@@ -529,7 +528,7 @@ async def test_empty_trace_with_no_direct_reference() -> None:
         "No value found for reference text key 'trace.last.metadata.reference_text'."
         in result.message
     )
-    assert isinstance(result.details["reference_text"], NoMatch)
+    assert result.details["reference_text"].startswith("NoMatch(key=")
 
 
 async def test_missing_outputs_field_in_interaction() -> None:
@@ -559,7 +558,7 @@ async def test_missing_outputs_field_in_interaction() -> None:
         "No value found for actual answer key 'trace.last.outputs.response'."
         in result.message
     )
-    assert isinstance(result.details["actual_answer"], NoMatch)
+    assert result.details["actual_answer"].startswith("NoMatch(key=")
 
 
 async def test_missing_metadata_in_interaction() -> None:
@@ -590,7 +589,7 @@ async def test_missing_metadata_in_interaction() -> None:
         "No value found for reference text key 'trace.last.metadata.reference'."
         in result.message
     )
-    assert isinstance(result.details["reference_text"], NoMatch)
+    assert result.details["reference_text"].startswith("NoMatch(key=")
 
 
 async def test_invalid_jsonpath_key() -> None:
@@ -620,7 +619,7 @@ async def test_invalid_jsonpath_key() -> None:
         "No value found for reference text key 'trace.nonexistent.deeply.nested.field'."
         in result.message
     )
-    assert isinstance(result.details["reference_text"], NoMatch)
+    assert result.details["reference_text"].startswith("NoMatch(key=")
 
 
 async def test_similarity_at_exact_threshold() -> None:

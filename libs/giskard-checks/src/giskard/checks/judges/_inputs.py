@@ -81,7 +81,7 @@ def error_if_unresolved(
             source = key_or_expr(key, expr, default)
             return CheckResult.error(
                 message=f"No value found for {name} key '{source}'.",
-                details={key_field or f"{name}_key": source, name: value},
+                details={key_field or f"{name}_key": source, name: repr(value)},
             )
 
     return None

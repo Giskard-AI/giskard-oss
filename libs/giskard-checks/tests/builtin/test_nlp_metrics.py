@@ -4,7 +4,6 @@ from types import SimpleNamespace
 import pytest
 from giskard.checks import Check, CheckStatus, Interaction, Readability, Trace
 from giskard.checks.builtin.nlp_metrics import ReadabilityMetric
-from giskard.checks.core.extraction import NoMatch
 from giskard.checks.core.result import Metric
 from giskard.checks.utils import optional_deps
 from pydantic import ValidationError
@@ -136,7 +135,7 @@ async def test_readability_fails_when_key_is_missing(fake_textstat: None) -> Non
 
     assert result.status == CheckStatus.ERROR
     assert result.message == "No value found for key 'trace.last.outputs.answer'."
-    assert isinstance(result.details["text"], NoMatch)
+    assert result.details["text"].startswith("NoMatch(key=")
 
 
 async def test_readability_fails_for_non_string_value(fake_textstat: None) -> None:
