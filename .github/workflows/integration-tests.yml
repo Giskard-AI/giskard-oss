@@ -30,11 +30,15 @@ jobs:
   authorize:
     name: authorize
     # PR path: same-repo branches only (fork PRs never get secrets on pull_request)
-    # and only when a maintainer added the label. Dispatch path: checked below.
+    # and only when the label is on the PR; adding another label starts no run.
+    # This is an opt-in filter, not a security control: the PR branch can edit
+    # this file. The `ci` environment approval gates the secrets.
+    # Dispatch path: checked below.
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
-      contains(github.event.pull_request.labels.*.name, 'run functional tests'))
+      contains(github.event.pull_request.labels.*.name, 'run functional tests') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'run functional tests'))
     runs-on: ubuntu-latest
     permissions:
       pull-requests: read # read the PR head to check the dispatched SHA is current
