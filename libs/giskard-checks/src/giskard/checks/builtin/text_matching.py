@@ -61,6 +61,7 @@ class TextBasedCheck[InputType, OutputType, TraceType: Trace](  # pyright: ignor
         trace: TraceType,
         matcher_value: str | MISSING,
         matcher_key: JSONPathStr | MISSING,
+        matcher_expr: TraceExprStr | MISSING,
         matcher_name: str,
     ) -> tuple[str, str, dict[str, Any]] | tuple[None, None, CheckResult]:
         """Extract and validate the text and the matcher it is checked against.
@@ -76,7 +77,9 @@ class TextBasedCheck[InputType, OutputType, TraceType: Trace](  # pyright: ignor
         matcher_value : str | MISSING
             Direct matcher value (keyword/pattern).
         matcher_key : JSONPathStr | MISSING
-            JSONPath key to extract the matcher from the trace.
+            JSONPath key to extract the matcher from the trace (deprecated).
+        matcher_expr : TraceExprStr | MISSING
+            Trace expression to extract the matcher from the trace.
         matcher_name : str
             Name of the matcher parameter (for error messages).
 
@@ -93,6 +96,7 @@ class TextBasedCheck[InputType, OutputType, TraceType: Trace](  # pyright: ignor
             trace,
             key=matcher_key,
             value=matcher_value,
+            expr=matcher_expr,
         )
 
         details = {"text": text, matcher_name: matcher}
@@ -103,7 +107,7 @@ class TextBasedCheck[InputType, OutputType, TraceType: Trace](  # pyright: ignor
                 None,
                 None,
                 CheckResult.error(
-                    message=f"No value found for {matcher_name} key '{matcher_key}'.",
+                    message=f"No value found for {matcher_name} key '{matcher_expr if matcher_expr is not MISSING else matcher_key}'.",
                     details=details,
                 ),
             )
@@ -174,11 +178,13 @@ class StringMatching[InputType, OutputType, TraceType: Trace](  # pyright: ignor
         JSONPath expression to extract the text from the trace. Defaults to
         "trace.last.outputs" which extracts the last interaction's outputs.
     keyword : str | MISSING
-        The keyword to search for within the text. If omitted, must provide
-        ``keyword_key`` to extract from trace.
+        The keyword to search for within the text.
+    keyword_expr : TraceExprStr | MISSING
+        Trace expression selecting the keyword.
     keyword_key : JSONPathStr | MISSING
-        JSONPath expression to extract the keyword from the trace. Either
-        ``keyword`` or ``keyword_key`` must be provided.
+        Deprecated: use ``keyword_expr``. JSONPath expression selecting the
+        keyword. Exactly one of ``keyword``, ``keyword_expr`` or
+        ``keyword_key`` must be provided.
     normalization_form : NormalizationForm | None
         Unicode normalization form to apply before matching. Options:
         - "NFC": Canonical Composition
@@ -210,18 +216,22 @@ class StringMatching[InputType, OutputType, TraceType: Trace](  # pyright: ignor
     Extract both from trace::
 
         check = StringMatching(
-            target_key="trace.last.outputs.answer",
-            keyword_key="trace.last.inputs.expected_keyword"
+            target_expr="trace.last.outputs.answer",
+            keyword_expr="trace.last.inputs.expected_keyword"
         )
     """
 
     keyword: str | MISSING = Field(
         default=MISSING,
-        description="The keyword to search for within the text. Either this or keyword_key must be provided.",
+        description="The keyword to search for within the text. Exactly one of keyword, keyword_expr or keyword_key must be provided.",
+    )
+    keyword_expr: TraceExprStr | MISSING = Field(
+        default=MISSING,
+        description="Trace expression selecting the keyword (e.g., 'trace.last.metadata.expected'). Exactly one of keyword, keyword_expr or keyword_key must be provided.",
     )
     keyword_key: JSONPathStr | MISSING = Field(
         default=MISSING,
-        description="JSONPath expression to extract the keyword from the trace (e.g., 'trace.last.inputs.expected'). Either this or keyword must be provided.",
+        description="Deprecated: use keyword_expr. JSONPath expression to extract the keyword from the trace.",
     )
     normalization_form: NormalizationForm | None = Field(
         default="NFKC",
@@ -233,8 +243,8 @@ class StringMatching[InputType, OutputType, TraceType: Trace](  # pyright: ignor
     )
 
     @model_validator(mode="after")
-    def validate_keyword_or_keyword_key(self) -> Self:
-        """Validate that exactly one of keyword or keyword_key is provided.
+    def validate_exactly_one_keyword_source(self) -> Self:
+        """Validate that exactly one of keyword, keyword_expr or keyword_key is provided.
 
         Returns
         -------
@@ -244,11 +254,13 @@ class StringMatching[InputType, OutputType, TraceType: Trace](  # pyright: ignor
         Raises
         ------
         ValueError
-            If neither or both keyword and keyword_key are provided.
+            If none or several of keyword, keyword_expr and keyword_key are provided.
         """
-        if (self.keyword is MISSING) == (self.keyword_key is MISSING):
+        sources = (self.keyword, self.keyword_expr, self.keyword_key)
+        if sum(v is not MISSING for v in sources) != 1:
             raise ValueError(
-                "Exactly one of 'keyword' or 'keyword_key' must be provided, not both or neither."
+                "Exactly one of 'keyword_expr' (preferred), 'keyword' or "
+                "'keyword_key' must be provided, not several or none."
             )
 
         return self
@@ -299,7 +311,7 @@ class StringMatching[InputType, OutputType, TraceType: Trace](  # pyright: ignor
         """
         # Extract and validate using base class
         result = self._extract_and_validate(
-            trace, self.keyword, self.keyword_key, "keyword"
+            trace, self.keyword, self.keyword_key, self.keyword_expr, "keyword"
         )
 
         # Check if extraction failed
@@ -353,9 +365,13 @@ class RegexMatching[InputType, OutputType, TraceType: Trace](  # pyright: ignore
         JSONPath expression to extract the text from the trace. Defaults to
         "trace.last.outputs" which extracts the last interaction's outputs.
     pattern : str | MISSING
-        The regex pattern to search for. Either this or ``pattern_key`` must be provided.
+        The regex pattern to search for.
+    pattern_expr : TraceExprStr | MISSING
+        Trace expression selecting the pattern.
     pattern_key : JSONPathStr | MISSING
-        JSONPath expression to extract pattern from trace.
+        Deprecated: use ``pattern_expr``. JSONPath expression selecting the
+        pattern. Exactly one of ``pattern``, ``pattern_expr`` or
+        ``pattern_key`` must be provided.
     match_timeout_seconds : float
         Upper bound on how long matching may take before the check raises an error.
 
@@ -393,8 +409,8 @@ class RegexMatching[InputType, OutputType, TraceType: Trace](  # pyright: ignore
     Extract from trace:
 
         check = RegexMatching(
-            target_key="trace.last.outputs.response",
-            pattern_key="trace.last.inputs.expected_pattern"
+            target_expr="trace.last.outputs.response",
+            pattern_expr="trace.last.inputs.expected_pattern"
         )
 
     Phone number matching::
@@ -409,9 +425,13 @@ class RegexMatching[InputType, OutputType, TraceType: Trace](  # pyright: ignore
         default=MISSING,
         description="The regex pattern to search for within the text.",
     )
+    pattern_expr: TraceExprStr | MISSING = Field(
+        default=MISSING,
+        description="Trace expression selecting the pattern. Exactly one of pattern, pattern_expr or pattern_key must be provided.",
+    )
     pattern_key: JSONPathStr | MISSING = Field(
         default=MISSING,
-        description="JSONPath expression to extract the pattern from the trace.",
+        description="Deprecated: use pattern_expr. JSONPath expression to extract the pattern from the trace.",
     )
     match_timeout_seconds: float = Field(
         default=2.0,
@@ -420,8 +440,8 @@ class RegexMatching[InputType, OutputType, TraceType: Trace](  # pyright: ignore
     )
 
     @model_validator(mode="after")
-    def validate_pattern_or_pattern_key(self) -> Self:
-        """Validate that exactly one of pattern or pattern_key is provided.
+    def validate_exactly_one_pattern_source(self) -> Self:
+        """Validate that exactly one of pattern, pattern_expr or pattern_key is provided.
 
         Returns
         -------
@@ -431,11 +451,13 @@ class RegexMatching[InputType, OutputType, TraceType: Trace](  # pyright: ignore
         Raises
         ------
         ValueError
-            If neither or both pattern and pattern_key are provided.
+            If none or several of pattern, pattern_expr and pattern_key are provided.
         """
-        if (self.pattern is MISSING) == (self.pattern_key is MISSING):
+        sources = (self.pattern, self.pattern_expr, self.pattern_key)
+        if sum(v is not MISSING for v in sources) != 1:
             raise ValueError(
-                "Exactly one of 'pattern' or 'pattern_key' must be provided, not both or neither."
+                "Exactly one of 'pattern_expr' (preferred), 'pattern' or "
+                "'pattern_key' must be provided, not several or none."
             )
         return self
 
@@ -457,7 +479,7 @@ class RegexMatching[InputType, OutputType, TraceType: Trace](  # pyright: ignore
         """
         # Extract and validate using base class
         result = self._extract_and_validate(
-            trace, self.pattern, self.pattern_key, "pattern"
+            trace, self.pattern, self.pattern_key, self.pattern_expr, "pattern"
         )
 
         # Check if extraction failed

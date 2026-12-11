@@ -296,7 +296,9 @@ async def test_missing_pattern_validation() -> None:
 
 async def test_cannot_provide_both_pattern_and_pattern_key() -> None:
     """Test that providing both pattern and pattern_key raises an error."""
-    with pytest.raises(ValueError, match="Exactly one"):
+    with pytest.raises(
+        ValueError, match="Exactly one of 'pattern_expr' \\(preferred\\)"
+    ):
         RegexMatching(
             text="Hello World",
             pattern=r"hello",

@@ -940,7 +940,9 @@ class TestComparisonSentinelDefault:
 
     def test_cannot_provide_both_expected_value_and_expected_value_key(self):
         """Providing both expected_value and expected_value_key must raise ValueError."""
-        with pytest.raises(ValueError, match="Exactly one"):
+        with pytest.raises(
+            ValueError, match="Exactly one of 'expected_value_expr' \\(preferred\\)"
+        ):
             Equals(
                 target_key="trace.last.outputs",
                 expected_value=42,

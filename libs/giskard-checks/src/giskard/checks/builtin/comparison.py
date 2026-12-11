@@ -57,11 +57,15 @@ class ComparisonCheck[InputType, OutputType, TraceType: Trace, ExpectedType](  #
     )
     expected_value: ExpectedType | MISSING = Field(
         default=MISSING,
-        description="The expected value to compare against. If omitted, the expected value is extracted from the trace using expected_value_key. Explicit None is valid and compares against None.",
+        description="The expected value to compare against. If omitted, the expected value is extracted from the trace using expected_value_expr (or the deprecated expected_value_key). Explicit None is valid and compares against None.",
+    )
+    expected_value_expr: TraceExprStr | MISSING = Field(
+        default=MISSING,
+        description="Trace expression selecting the expected value. Exactly one of expected_value, expected_value_expr or expected_value_key must be provided.",
     )
     expected_value_key: JSONPathStr | MISSING = Field(
         default=MISSING,
-        description="The key to extract the expected value from the trace. If omitted, use expected_value directly. If provided, the expected value is extracted from the trace using this key.",
+        description="Deprecated: use expected_value_expr. JSONPath key to extract the expected value from the trace.",
     )
     normalization_form: NormalizationForm | None = Field(
         default="NFKC",
@@ -95,11 +99,20 @@ class ComparisonCheck[InputType, OutputType, TraceType: Trace, ExpectedType](  #
         ...
 
     @model_validator(mode="after")
-    def validate_expected_value_or_expected_value_key(self) -> Self:
-        """Validate that exactly one of expected_value or expected_value_key is provided."""
-        if (self.expected_value is MISSING) == (self.expected_value_key is MISSING):
+    def validate_exactly_one_expected_value_source(self) -> Self:
+        """Validate that exactly one of expected_value, expected_value_expr or expected_value_key is provided."""
+        provided = [
+            v is not MISSING
+            for v in (
+                self.expected_value,
+                self.expected_value_expr,
+                self.expected_value_key,
+            )
+        ]
+        if sum(provided) != 1:
             raise ValueError(
-                "Exactly one of 'expected_value' or 'expected_value_key' must be provided"
+                "Exactly one of 'expected_value_expr' (preferred), 'expected_value' "
+                "or 'expected_value_key' must be provided, not several or none"
             )
         return self
 
@@ -232,6 +245,7 @@ class ComparisonCheck[InputType, OutputType, TraceType: Trace, ExpectedType](  #
             trace,
             key=self.expected_value_key,
             value=self.expected_value,
+            expr=self.expected_value_expr,
         )
 
         details = {
@@ -241,7 +255,7 @@ class ComparisonCheck[InputType, OutputType, TraceType: Trace, ExpectedType](  #
 
         if isinstance(expected_value, NoMatch):
             return CheckResult.error(
-                message=f"No value found for expected value key '{self.expected_value_key}'.",
+                message=f"No value found for expected value key '{key_or_expr(self.expected_value_key, self.expected_value_expr)}'.",
                 details=details,
             )
 

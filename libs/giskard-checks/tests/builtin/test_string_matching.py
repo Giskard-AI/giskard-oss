@@ -390,7 +390,9 @@ async def test_unicode_e_acute_nfkc_matching() -> None:
 
 async def test_cannot_provide_both_keyword_and_keyword_key() -> None:
     """Test that providing both keyword and keyword_key raises an error."""
-    with pytest.raises(ValueError, match="Exactly one"):
+    with pytest.raises(
+        ValueError, match="Exactly one of 'keyword_expr' \\(preferred\\)"
+    ):
         StringMatching(
             text="Hello World",
             keyword="hello",
