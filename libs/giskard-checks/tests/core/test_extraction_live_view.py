@@ -56,7 +56,6 @@ def test_public_property_is_selectable_but_absent_from_dumps():
         "trace.last.__dict__",
         "trace.last.model_dump",
         "trace.last.model_config",
-        "trace.last.metadata._private",
     ],
 )
 def test_hidden_names_resolve_to_no_match(key: str):
@@ -66,15 +65,24 @@ def test_hidden_names_resolve_to_no_match(key: str):
     assert resolve(trace, key) == NoMatch(key=key)
 
 
-def test_underscore_keys_are_not_listed_by_wildcard_or_descendants():
+def test_underscore_mapping_keys_are_visible():
     trace = Trace[str, str](
         interactions=[
-            Interaction(inputs="q", outputs="a", metadata={"_p": "x", "ok": "y"})
+            Interaction(
+                inputs="q",
+                outputs="a",
+                metadata={"_x": 1, "__class__": "c", "nested": {"_y": 2}},
+            )
         ]
     )
-    assert resolve(trace, "trace.last.metadata.*") == ["y"]
-    assert "x" not in resolve(trace, "trace..metadata..*")
-    assert resolve(trace, "trace.interactions[0]..metadata.*") == ["y"]
+    assert resolve(trace, "trace.last.metadata._x") == 1
+    assert resolve(trace, "trace.last.metadata.nested._y") == 2
+    assert resolve(trace, "trace.last.metadata.__class__") == "c"
+    assert sorted(resolve(trace, "trace.last.metadata.*"), key=str) == [
+        1,
+        "c",
+        {"_y": 2},
+    ]
 
 
 def test_non_pydantic_object_in_metadata_is_unreachable():
@@ -153,7 +161,8 @@ def _parity_traces() -> list[Trace[Any, Any]]:
                     "context": [f"c{i}a", f"c{i}b"],
                     "reference_text": f"ref{i}",
                     "ctx": f"doc{i}",
-                    "nested": {"deep": {"x": i}},
+                    "nested": {"deep": {"x": i}, "_hid": i},
+                    "_x": i,
                 },
             )
             for i in range(4)
@@ -187,6 +196,11 @@ _PARITY_KEYS = [
     "trace.interactions[-1].metadata.i",
     "trace.annotations.run",
     "trace.last.metadata.nested.deep",
+    "trace.last.metadata._x",
+    "trace.last.metadata.nested._hid",
+    "trace.._x",
+    "trace..metadata._x",
+    "trace..nested.*",
     # whole subtrees (dumped to plain data)
     "trace.last",
     "trace.interactions",

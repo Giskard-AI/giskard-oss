@@ -190,7 +190,7 @@ API Overview
 - `giskard.checks.StringMatching`, `RegexMatching`, `SemanticSimilarity`, `Equals`, `NotEquals`, `GreaterThan`, `GreaterThanEquals`, `LessThan`, `LessThanEquals`.
 - `giskard.checks.BaseLLMCheck`, `LLMCheckResult`, `Groundedness`, `Conformity`, `LLMJudge`.
 - JSONPath selectors (e.g., `trace.last.outputs`) are supported on relevant checks. The value under test is always selected by `target_key`; other selectors are named after their static sibling (e.g. `context_key`, `expected_value_key`).
-  - Selectors see public fields, computed fields and public `@property` values of the trace and its interactions, plus non-underscore mapping keys. A custom `Trace` subclass can expose a derived value with a plain public `@property`: it is selectable (e.g. `trace.first_outputs`) but absent from `model_dump()`. Properties run on every access, so keep them cheap and side-effect free. Names starting with `_` are never selectable.
+  - Selectors see public fields, computed fields and public `@property` values of the trace and its interactions, plus all mapping keys (including underscore-prefixed ones in `metadata` or dict outputs). A custom `Trace` subclass can expose a derived value with a plain public `@property`: it is selectable (e.g. `trace.first_outputs`) but absent from `model_dump()`. Properties run on every access, so keep them cheap and side-effect free. Model attribute names starting with `_` are never selectable.
   - Guarantee: a selector executes no code and cannot reach outside public `Trace` data. It does not protect against denial of service: path depth and result size scale with the trace.
 
 **Testing utilities**

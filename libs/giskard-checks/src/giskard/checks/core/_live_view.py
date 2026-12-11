@@ -5,8 +5,9 @@ what ``jsonpath-ng`` calls on a dict (``.get``, ``[]``, ``.keys()``, ``len``) an
 wraps children on access, so no whole-trace ``model_dump()`` is needed.
 
 Visible: public fields, computed fields and public properties of pydantic models,
-and non-underscore keys of mappings. Hidden: underscore names, pydantic API names
-(``model_dump``, ``model_config``...) and arbitrary non-pydantic objects.
+and all keys of mappings (keys are plain data, not attribute access). Hidden:
+underscore-prefixed attribute names of models, pydantic API names (``model_dump``,
+``model_config``...) and arbitrary non-pydantic objects.
 """
 
 from collections.abc import Iterator, Mapping
@@ -79,12 +80,7 @@ class _MapView(dict[Any, Any]):
         super().__init__()
         self._mapping = mapping
 
-    def _visible(self) -> list[Any]:
-        return [k for k in self._mapping if not _is_hidden_key(k)]
-
     def __getitem__(self, key: Any) -> Any:
-        if _is_hidden_key(key):
-            raise KeyError(key)
         return wrap(self._mapping[key])
 
     def get(self, key: Any, default: Any = None) -> Any:
@@ -94,22 +90,22 @@ class _MapView(dict[Any, Any]):
             return default
 
     def __contains__(self, key: object) -> bool:
-        return not _is_hidden_key(key) and key in self._mapping
+        return key in self._mapping
 
     def __iter__(self) -> Iterator[Any]:
-        return iter(self._visible())
+        return iter(self._mapping)
 
     def __len__(self) -> int:
-        return len(self._visible())
+        return len(self._mapping)
 
     def keys(self) -> Any:
-        return tuple(self._visible())
+        return tuple(self._mapping)
 
     def values(self) -> Any:
-        return [self[k] for k in self._visible()]
+        return [self[k] for k in self._mapping]
 
     def items(self) -> Any:
-        return [(k, self[k]) for k in self._visible()]
+        return [(k, self[k]) for k in self._mapping]
 
 
 class _SeqView(list[Any]):

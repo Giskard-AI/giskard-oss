@@ -7,7 +7,7 @@ Checks select values from a `Trace` with `jsonpath-ng` strings (`*_key`). Each l
 We keep `*_key` and `jsonpath-ng` and run the path over a lazy, read-only **live view** of the `Trace`, not over a dump. The view implements only what `jsonpath-ng` calls on a dict (`.get`, `[]`, `.keys()`, `len`) and wraps children on access. Matched subtrees are dumped to plain data, so returned values keep today's shape.
 
 - **Visible:** public fields and public `@property` values, including those on custom `Trace` subclasses. A visible property runs on access, so it must be cheap and free of side effects (documented on `Trace`).
-- **Hidden:** names starting with `_`, pydantic API names (`model_dump`, `model_config`), and arbitrary non-pydantic objects reached through `metadata`.
+- **Hidden:** attribute names on pydantic models starting with `_` (`_private`, `__class__`, `__dict__`), pydantic API names (`model_dump`, `model_config`), and arbitrary non-pydantic objects reached through `metadata`. The underscore rule applies to model attribute names only; mapping keys (`metadata`, dict outputs) are plain data, all visible, matching the old dump-based behaviour.
 - **Parser:** today's core `jsonpath-ng` parser, with parsed paths cached (parsing, ~4 ms, costs far more than the dump, ~0.2 ms). No new syntax.
 - **`Trace.last`:** stops being a `computed_field` and becomes a plain `@property`. It was a workaround to make JSONPath see it. Existing paths such as `trace.last.outputs` keep working. Dumps no longer contain `last`; older dumps that do still load (`Trace` ignores extra keys).
 - **`*_key` is not deprecated.** The draft `*_expr` fields and the Jinja engine are dropped; #3045 is superseded.

@@ -51,7 +51,7 @@ def _validate_jsonpath_syntax(v: str) -> str:
 
 
 # Selector guarantee: a selector runs no code beyond reading public ``Trace`` data
-# (fields, computed fields, public properties, non-underscore mapping keys) and
+# (fields, computed fields, public properties, mapping keys) and
 # cannot reach anything outside it. Denial of service is not guaranteed: path
 # depth and result size scale with the trace.
 JSONPathStr = Annotated[

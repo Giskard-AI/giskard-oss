@@ -12,7 +12,7 @@ Check authors select values from a `Trace` with JSONPath `*_key` strings. Every 
 
 ## Solution
 
-Keep `*_key` and today's `jsonpath-ng` syntax. Run the path over a lazy, read-only live view of the `Trace` instead of a dump. Public fields and public `@property` values are selectable, including on custom `Trace` subclasses. Underscore names, pydantic API names and arbitrary non-pydantic objects are not. `Trace.last` becomes a plain `@property`. Returned values keep today's plain-data shape, and existing paths keep working unchanged. Parsed paths are cached.
+Keep `*_key` and today's `jsonpath-ng` syntax. Run the path over a lazy, read-only live view of the `Trace` instead of a dump. Public fields and public `@property` values are selectable, including on custom `Trace` subclasses. Underscore-prefixed model attribute names (not mapping keys), pydantic API names and arbitrary non-pydantic objects are not. `Trace.last` becomes a plain `@property`. Returned values keep today's plain-data shape, and existing paths keep working unchanged. Parsed paths are cached.
 
 ## User Stories
 
@@ -25,7 +25,7 @@ Keep `*_key` and today's `jsonpath-ng` syntax. Run the path over a lazy, read-on
 7. As a check author, I want selected objects to come back as plain data (dicts, lists, scalars), so that downstream code, judges and Rego see the same shapes as today.
 8. As a check author, I want selectors on session traces (`trace.sessions...`) to keep working, so that multi-session scenarios are unaffected.
 9. As a Hub operator, I want a selector string supplied by an end user to be unable to execute code, so that accepting it is safe.
-10. As a Hub operator, I want `_private`, `__class__`, `__dict__` and similar names to return no match, so that a selector cannot reach Python internals.
+10. As a Hub operator, I want `_private`, `__class__`, `__dict__` and similar names to return no match when they are model attributes, so that a selector cannot reach Python internals (underscore keys of plain dicts such as `metadata` stay selectable).
 11. As a Hub operator, I want pydantic API names (`model_dump`, `model_config`, etc.) to return no match, so that a selector cannot reach model machinery.
 12. As a Hub operator, I want arbitrary non-pydantic objects stored in `metadata` to be unreachable by path, so that a selector cannot read secrets such as an `api_key` attribute.
 13. As a security reviewer, I want the guarantee stated precisely (no code execution, no reach outside public `Trace` data; DoS not guaranteed), so that I do not over-trust it.
@@ -41,7 +41,7 @@ Keep `*_key` and today's `jsonpath-ng` syntax. Run the path over a lazy, read-on
 ## Implementation Decisions
 
 - **View module.** A new internal module provides a lazy read-only view over `Trace` and nested pydantic models, mappings and sequences. It implements only the dict operations `jsonpath-ng` uses (`.get`, `[]`, `.keys()`, `len`) and wraps children on access. A ~100-line prototype exists (`.scratch/selector-mechanism/prototype/PROTOTYPE_live_view.py`); it is a starting point and a reference, not shipped code.
-- **Visibility rules.** Visible: public pydantic fields, public computed fields, and public `@property` / `cached_property` values defined by user classes (including custom `Trace` subclasses). Hidden: names starting with `_`, pydantic API names, and anything on arbitrary non-pydantic objects (including objects inside `metadata`), which are not walked at all.
+- **Visibility rules.** Visible: public pydantic fields, public computed fields, and public `@property` / `cached_property` values defined by user classes (including custom `Trace` subclasses). Hidden: model attribute names starting with `_` (the rule applies to attribute names on pydantic models, not mapping keys; all dict keys, including underscore-prefixed ones, stay visible), pydantic API names, and anything on arbitrary non-pydantic objects (including objects inside `metadata`), which are not walked at all.
 - **Sequences.** Sequence views are real `list` subclasses so `jsonpath-ng` index/slice/wildcard operations work.
 - **Result shape.** Matched subtrees are dumped to plain data before return, so returned values keep today's types. This is why `to_json_like()` from #3045 is not needed.
 - **`resolve(trace, key)`.** Runs the cached parsed path over the view of the trace, keeping the existing `{"trace": ...}` root. Parsed paths are cached (bounded cache keyed by the key string). Uses the core `jsonpath-ng` parser only; no `jsonpath_ng.ext`, so no filters, regex or arithmetic.
