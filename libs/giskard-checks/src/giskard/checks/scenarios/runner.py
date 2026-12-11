@@ -230,7 +230,7 @@ class ScenarioRunner:
             )
 
             test_case = TestCase(
-                trace=trace,
+                trace=trace._scoped_to(trace.active_session),
                 checks=step.checks,
             )
             step_result = await test_case.run(return_exception)

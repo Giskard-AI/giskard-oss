@@ -22,6 +22,10 @@ class Interaction[InputType, OutputType](BaseModel, frozen=True):
     metadata : dict[str, Any]
         Optional metadata associated with this interaction. Can include timing
         information, tool calls, intermediate states, or any other relevant data.
+    session : str
+        Session this interaction ran in. Set by the runner (``"default"`` unless
+        the scenario names sessions). A target sees only the interactions of its
+        own session.
 
     Examples
     --------
@@ -36,6 +40,7 @@ class Interaction[InputType, OutputType](BaseModel, frozen=True):
     inputs: InputType
     outputs: OutputType
     metadata: dict[str, Any] = Field(default_factory=dict)
+    session: str = Field(default="default", min_length=1)
 
     def __rich_console__(
         self, console: Console, options: ConsoleOptions

@@ -1,6 +1,7 @@
+import json
 from typing import Any, Self, cast
 
-from pydantic import BaseModel, Field, computed_field
+from pydantic import BaseModel, Field, PrivateAttr, computed_field
 from rich.console import Console, ConsoleOptions, RenderResult
 from rich.rule import Rule
 
@@ -59,6 +60,56 @@ class Trace[InputType, OutputType](BaseModel, frozen=True):
         default_factory=dict,
         description="Shared Scenario/Trace-level annotations.",
     )
+
+    # Set only on session views: the full trace the view was filtered from, and
+    # the session it shows. A view never forks (see `with_interaction`).
+    _full: "Trace[Any, Any] | None" = PrivateAttr(default=None)
+    _session_name: str | None = PrivateAttr(default=None)
+
+    @property
+    def full(self) -> "Trace[InputType, OutputType]":
+        """The whole flat trace (all sessions); ``self`` unless this is a session view."""
+        return self if self._full is None else self._full
+
+    @property
+    def active_session(self) -> str:
+        """Session of the last interaction run, or ``"default"`` for an empty trace."""
+        full = self.full
+        return full.interactions[-1].session if full.interactions else "default"
+
+    @property
+    def sessions(self) -> dict[str, Self]:
+        """Session views by name, in first-appearance order.
+
+        A plain property (not a computed field): it stays out of ``model_dump``,
+        judge prompts and exports.
+        """
+        names = dict.fromkeys(i.session for i in self.full.interactions)
+        return {name: self.session(name) for name in names}
+
+    def session(self, name: str) -> Self:
+        """Return the view of one session: a copy of this trace type restricted to it.
+
+        An unknown name yields an empty view.
+        """
+        full = self.full
+        view = full.model_copy(
+            update={"interactions": [i for i in full.interactions if i.session == name]}
+        )
+        view._full = full  # pyright: ignore[reportAttributeAccessIssue]
+        view._session_name = name  # pyright: ignore[reportAttributeAccessIssue]
+        return cast(Self, view)
+
+    def _scoped_to(self, name: str) -> Self:
+        """The trace handed to targets, generators and checks while ``name`` runs.
+
+        A trace with no other session is returned as is, so scenarios that never
+        name a session see exactly what they always did.
+        """
+        full = self.full
+        if all(i.session == name for i in full.interactions):
+            return cast(Self, full)
+        return self.session(name)
 
     @computed_field
     @property
@@ -148,6 +199,9 @@ class Trace[InputType, OutputType](BaseModel, frozen=True):
             If generation fails, with the completed progress in `partial_trace` and
             the original error chained as its cause.
         """
+        if self._full is not None:
+            return cast(Self, await self._full.with_interaction(interaction))  # pyright: ignore[reportArgumentType]
+
         if isinstance(interaction, Interaction):
             return self.model_copy(
                 update={"interactions": self.interactions + [interaction]}
@@ -175,10 +229,41 @@ class Trace[InputType, OutputType](BaseModel, frozen=True):
 
     # TODO def steps() -> list[list[Interaction[InputType, OutputType]]]: # Index based
 
+    def _repr_prompt_(self) -> str:
+        """Render the full trace for judges.
+
+        With zero or one session this is the plain JSON dump; with several,
+        interactions are grouped under one header per session. A subclass
+        defining its own ``_repr_prompt_`` replaces this and gets the full trace.
+        """
+        full = self.full
+        sessions = full.sessions
+        if len(sessions) <= 1:
+            return json.dumps(full.model_dump(mode="json"), indent=4)
+
+        return "\n\n".join(
+            f"## Session: {name}\n"
+            + json.dumps(
+                [i.model_dump(mode="json") for i in view.interactions], indent=4
+            )
+            for name, view in sessions.items()
+        )
+
     def __rich_console__(
         self, console: Console, options: ConsoleOptions
     ) -> RenderResult:
-        for idx, interaction in enumerate(self.interactions):
+        # Global numbers match `last_interaction_index`, also inside a view.
+        numbered = [
+            (idx, interaction)
+            for idx, interaction in enumerate(self.full.interactions)
+            if self._session_name in (None, interaction.session)
+        ]
+        grouped = self._session_name is None and len(self.sessions) > 1
+        current = None
+        for idx, interaction in numbered:
+            if grouped and interaction.session != current:
+                current = interaction.session
+                yield Rule(f"Session {current}", style="bold cyan")
             yield Rule(f"Interaction {idx + 1}", style="bold")
             yield from interaction.__rich_console__(console, options)
 
