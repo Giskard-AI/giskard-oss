@@ -29,5 +29,3 @@ No code execution, and no reach outside public `Trace` data. Not guaranteed: den
 - Selecting a whole nested trace (e.g. a `sessions` subtree or `trace.*`) now returns a dump without `last`, where the old dump-based code included it. Accepted consequence of making `last` a plain property.
 - No computation inside a selector (joins, defaults, arithmetic).
 - Filters and `*` beyond core JSONPath are a later, separate decision.
-
-Research and prototype: `.scratch/selector-mechanism/` (`research/`, `prototype/PROTOTYPE_live_view.py`).
