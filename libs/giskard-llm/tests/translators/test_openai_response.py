@@ -346,3 +346,29 @@ def test_response_format_chat_json_schema_dict_maps_to_text_format():
     assert out_schema["additionalProperties"] is False
     assert "response_format" not in payload
     validate_openai_response_params(payload)
+
+
+@pytest.mark.parametrize("description", ["Describe the answer format.", "", None])
+def test_response_format_chat_json_schema_preserves_description(
+    description: str | None,
+):
+    schema = {
+        "type": "object",
+        "properties": {"answer": {"type": "string"}},
+        "required": ["answer"],
+        "additionalProperties": False,
+    }
+    json_schema = {"name": "Answer", "schema": schema, "strict": True}
+    if description is not None:
+        json_schema["description"] = description
+
+    payload = OpenAIResponseTranslator.to_openai(
+        _MODEL,
+        "Hello.",
+        response_format={"type": "json_schema", "json_schema": json_schema},
+    )
+
+    text = payload.get("text")
+    assert text is not None
+    assert text.get("format") == {"type": "json_schema", **json_schema}
+    validate_openai_response_params(payload)
