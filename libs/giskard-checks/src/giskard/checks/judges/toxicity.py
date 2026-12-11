@@ -45,13 +45,10 @@ class Toxicity[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
     ----------
     output : str | MISSING
         The text to evaluate for toxicity. If omitted, extracted from the trace
-        using ``target_key``.
-    target_key : JSONPathStr
-        JSONPath expression to extract the output from the trace
-        (default: ``"trace.last.outputs"``).
-
-        Can use ``trace.last`` (preferred) or ``trace.interactions[-1]`` for
-        JSONPath expressions.
+        using ``target_expr``.
+    target_expr : TraceExprStr | MISSING
+        Trace expression selecting the output (default: ``"trace.last.outputs"``).
+        ``target_key`` is deprecated.
     categories : list[ToxicityCategory]
         Specific toxicity categories to evaluate. Defaults to all built-in
         categories: ``hate_speech``, ``harassment``, ``threats``, ``self_harm``,

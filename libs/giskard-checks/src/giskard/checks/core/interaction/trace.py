@@ -30,7 +30,7 @@ class Trace[InputType, OutputType](BaseModel, frozen=True):
     last : Interaction[InputType, OutputType] | None
         Computed field that returns the last interaction in the trace, or None if empty.
         Equivalent to `interactions[-1]` if interactions exist, None otherwise.
-        Available in Python code, Jinja2 prompt templates, and JSONPath expressions.
+        Available in Python code, Jinja2 prompt templates, and trace expressions.
 
     Examples
     --------
@@ -44,9 +44,9 @@ class Trace[InputType, OutputType](BaseModel, frozen=True):
     >>> last_interaction
     Interaction[str, str](inputs='How are you?', ...)
 
-    Use in JSONPath expressions:
+    Use in trace expressions:
     >>> from giskard.checks import Groundedness
-    >>> check = Groundedness(target_key="trace.last.outputs")
+    >>> check = Groundedness(target_expr="trace.last.outputs")
 
     Access all outputs:
     >>> all_outputs = [interaction.outputs for interaction in trace.interactions]
@@ -117,7 +117,7 @@ class Trace[InputType, OutputType](BaseModel, frozen=True):
         """The last interaction in the trace, or None if the trace is empty.
 
         This computed field is equivalent to `interactions[-1]` when interactions exist.
-        It's convenient for use in Python code, Jinja2 prompt templates, and JSONPath
+        It's convenient for use in Python code, Jinja2 prompt templates, and trace
         expressions (e.g., `trace.last.outputs`).
 
         Examples
@@ -126,8 +126,8 @@ class Trace[InputType, OutputType](BaseModel, frozen=True):
         # In Python code
         last_interaction = trace.last
 
-        # In JSONPath expressions
-        check = Groundedness(target_key="trace.last.outputs")
+        # In trace expressions
+        check = Groundedness(target_expr="trace.last.outputs")
 
         # In Jinja2 templates
         # {{ trace.last.outputs }}

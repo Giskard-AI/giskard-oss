@@ -26,23 +26,16 @@ class Groundedness[InputType, OutputType, TraceType: Trace](  # pyright: ignore[
     ----------
     answer : str | MISSING
         The answer text to evaluate for groundedness. If omitted, extracted from
-        the trace using ``target_key``.
-    target_key : str
-        JSONPath expression to extract the answer from the trace
-        (default: "trace.last.outputs").
-
-        Can use `trace.last` (preferred) or `trace.interactions[-1]` for JSONPath expressions.
+        the trace using ``target_expr``.
+    target_expr : str | MISSING
+        Trace expression selecting the answer (default: "trace.last.outputs").
+        ``target_key`` is deprecated.
     context : str | list[str] | MISSING
         Context documents that should support the answer. If omitted, extracted
-        from the trace using ``context_key``.
-    context_key : str
-        JSONPath expression to extract the context from the trace
-        (default: "trace.last.metadata.context").
-
-        Can use `trace.last` (preferred) or `trace.interactions[-1]` for JSONPath expressions.
+        from the trace using ``context_expr``.
     context_expr : str | MISSING
-        Trace expression selecting the context. Takes priority over ``context_key``;
-        a directly provided ``context`` wins over both.
+        Trace expression selecting the context (default: "trace.last.metadata.context").
+        A directly provided ``context`` wins. ``context_key`` is deprecated.
     judge : BaseJudge or None
         Judge backend (inherited from BaseLLMCheck). Legacy ``generator=`` is
         migrated to ``judge`` automatically.

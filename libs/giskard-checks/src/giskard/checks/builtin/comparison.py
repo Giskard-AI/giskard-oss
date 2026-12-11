@@ -311,8 +311,8 @@ class LessThan[InputType, OutputType, TraceType: Trace, ExpectedType](  # pyrigh
     ----------
     expected_value : ExpectedType
         The expected value to compare against the extracted values
-    target_key : JSONPathStr
-        JSONPath expression to extract the actual value from the trace.
+    target_expr : TraceExprStr
+        Trace expression selecting the actual value.
         Defaults to "trace.last.outputs" which extracts the last
         interaction's outputs.
     """
@@ -356,8 +356,8 @@ class GreaterThan[InputType, OutputType, TraceType: Trace, ExpectedType](  # pyr
     ----------
     expected_value : ExpectedType
         The expected value to compare against the extracted values
-    target_key : JSONPathStr
-        JSONPath expression to extract the actual value from the trace.
+    target_expr : TraceExprStr
+        Trace expression selecting the actual value.
         Defaults to "trace.last.outputs" which extracts the last
         interaction's outputs.
     """
@@ -401,8 +401,8 @@ class LessThanEquals[InputType, OutputType, TraceType: Trace, ExpectedType](  # 
     ----------
     expected_value : ExpectedType
         The expected value to compare against the extracted values
-    target_key : JSONPathStr
-        JSONPath expression to extract the actual value from the trace.
+    target_expr : TraceExprStr
+        Trace expression selecting the actual value.
         Defaults to "trace.last.outputs" which extracts the last
         interaction's outputs.
     """
@@ -446,8 +446,8 @@ class GreaterThanEquals[InputType, OutputType, TraceType: Trace, ExpectedType]( 
     ----------
     expected_value : ExpectedType
         The expected value to compare against the extracted values
-    target_key : JSONPathStr
-        JSONPath expression to extract the actual value from the trace.
+    target_expr : TraceExprStr
+        Trace expression selecting the actual value.
         Defaults to "trace.last.outputs" which extracts the last
         interaction's outputs.
     """
@@ -491,8 +491,8 @@ class Equals[InputType, OutputType, TraceType: Trace, ExpectedType](  # pyright:
     ----------
     expected_value : ExpectedType
         The expected value to compare against the extracted values
-    target_key : JSONPathStr
-        JSONPath expression to extract the actual value from the trace.
+    target_expr : TraceExprStr
+        Trace expression selecting the actual value.
         Defaults to "trace.last.outputs" which extracts the last
         interaction's outputs.
     """
@@ -536,8 +536,8 @@ class NotEquals[InputType, OutputType, TraceType: Trace, ExpectedType](  # pyrig
     ----------
     expected_value : ExpectedType
         The expected value to compare against the extracted values
-    target_key : JSONPathStr
-        JSONPath expression to extract the actual value from the trace.
+    target_expr : TraceExprStr
+        Trace expression selecting the actual value.
         Defaults to "trace.last.outputs" which extracts the last
         interaction's outputs.
     """

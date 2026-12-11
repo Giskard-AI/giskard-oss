@@ -19,8 +19,8 @@ class Contradiction[InputType, OutputType, TraceType: Trace](  # pyright: ignore
 ):
     """LLM-based check that fails only on clear contradictions with context.
 
-    The check uses the same ``answer``/``target_key`` and
-    ``context``/``context_key`` inputs as the groundedness judge, but applies a
+    The check uses the same ``answer``/``target_expr`` and
+    ``context``/``context_expr`` inputs as the groundedness judge, but applies a
     permissive criterion: omissions and unsupported additions are tolerated
     unless they directly conflict with the reference context.
 
@@ -28,10 +28,10 @@ class Contradiction[InputType, OutputType, TraceType: Trace](  # pyright: ignore
     ----------
     answer : str | MISSING
         The answer text to evaluate. If omitted, extracted from the trace using
-        ``target_key``.
-    target_key : JSONPathStr
-        JSONPath expression to extract the answer from the trace
-        (default: ``"trace.last.outputs"``).
+        ``target_expr``.
+    target_expr : TraceExprStr | MISSING
+        Trace expression selecting the answer (default: ``"trace.last.outputs"``).
+        ``target_key`` is deprecated.
     """
 
     answer: str | MISSING = Field(

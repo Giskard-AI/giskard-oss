@@ -66,20 +66,18 @@ class SemanticSimilarity[InputType, OutputType, TraceType: Trace](  # pyright: i
         (default: 0.95).
     reference_text : str | MISSING
         The reference text to compare the output against. If omitted, extracted
-        from the trace using ``reference_text_key``.
-    reference_text_key : str
-        JSONPath expression to extract the reference text from the trace
-        (default: "trace.last.metadata.reference_text").
+        from the trace using ``reference_text_expr``.
     reference_text_expr : str | MISSING
-        Trace expression selecting the reference text. Takes priority over
-        ``reference_text_key``; a directly provided ``reference_text`` wins over both.
+        Trace expression selecting the reference text (default:
+        "trace.last.metadata.reference_text"). A directly provided
+        ``reference_text`` wins. ``reference_text_key`` is deprecated.
 
-        Can use `trace.last` (preferred) or `trace.interactions[-1]` for JSONPath expressions.
-    target_key : str
-        JSONPath expression to extract the actual answer from the trace
-        (default: "trace.last.outputs").
+        Can use `trace.last` (preferred) or `trace.interactions[-1]` for trace expressions.
+    target_expr : str | MISSING
+        Trace expression selecting the actual answer (default:
+        "trace.last.outputs"). ``target_key`` is deprecated.
 
-        Can use `trace.last` (preferred) or `trace.interactions[-1]` for JSONPath expressions.
+        Can use `trace.last` (preferred) or `trace.interactions[-1]` for trace expressions.
     embedding_model : BaseEmbeddingModel
         Embedding model for generating vector representations (inherited from WithEmbeddingMixin).
 

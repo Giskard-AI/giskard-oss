@@ -45,7 +45,7 @@ scenario = (
     .check(
         Groundedness(
             name="answer is grounded",
-            target_key="trace.last.outputs",
+            target_expr="trace.last.outputs",
             context="""France is a country in Western Europe. Its capital
                        and largest city is Paris, known for the Eiffel Tower
                        and the Louvre Museum.""",
@@ -81,7 +81,7 @@ scenario = (
     .check(
         Groundedness(
             name="answer is grounded",
-            target_key="trace.last.outputs",
+            target_expr="trace.last.outputs",
             context="France is a country in Western Europe...",
         )
     )
@@ -112,12 +112,12 @@ from giskard.checks import Equals, Scenario, Suite
 scenario1 = (
     Scenario("s1")
     .interact("hello")
-    .check(Equals(expected_value="Echo: hello", target_key="trace.last.outputs"))
+    .check(Equals(expected_value="Echo: hello", target_expr="trace.last.outputs"))
 )
 scenario2 = (
     Scenario("s2")
     .interact("world")
-    .check(Equals(expected_value="Echo: world", target_key="trace.last.outputs"))
+    .check(Equals(expected_value="Echo: world", target_expr="trace.last.outputs"))
 )
 
 # Create a suite with a shared target
@@ -155,7 +155,7 @@ Concepts
 
 - **Fluent API**: The recommended way to create tests using `Scenario(...).interact().check()`. This API builds a scenario and handles interaction generation.
 - **Interact**: A specification for generating interactions dynamically (static values, callables, or generators).
-- **Trace**: Immutable history of all `Interaction` objects produced while executing a scenario. Use `trace.last` in JSONPath expressions (e.g., `trace.last.outputs`).
+- **Trace**: Immutable history of all `Interaction` objects produced while executing a scenario. Use `trace.last` in trace expressions (e.g., `trace.last.outputs`).
 - **Interaction**: A recorded exchange with `inputs`, `outputs`, and optional `metadata`.
 - **Check**: Inspects the `Trace` and returns a `CheckResult`.
 - **Scenario**: Ordered sequence of interactions and checks with a shared `Trace`. Execution stops at the first failed or errored step and later steps are skipped; a skipped step does not stop it. Scenarios can have their own `target` SUT, which will be injected to interactions without defined outputs.
@@ -189,7 +189,7 @@ API Overview
 - `giskard.checks.from_fn`, `FnCheck`: wrap arbitrary callables.
 - `giskard.checks.StringMatching`, `RegexMatching`, `SemanticSimilarity`, `Equals`, `NotEquals`, `GreaterThan`, `GreaterThanEquals`, `LessThan`, `LessThanEquals`.
 - `giskard.checks.BaseLLMCheck`, `LLMCheckResult`, `Groundedness`, `Conformity`, `LLMJudge`.
-- JSONPath selectors (e.g., `trace.last.outputs`) are supported on relevant checks. The value under test is always selected by `target_key`; other selectors are named after their static sibling (e.g. `context_key`, `expected_value_key`).
+- Trace expressions (e.g., `trace.last.outputs`) are supported on relevant checks. The value under test is always selected by `target_expr`; other selectors are named after their static sibling (e.g. `context_expr`, `expected_value_expr`). See [Trace expressions](#trace-expressions).
 
 **Testing utilities**
 - `giskard.checks.WithSpy`: wrapper for spying on function calls during interaction generation.
@@ -266,7 +266,7 @@ Usage Notes
 - Define custom checks with a unique `KIND` via `@Check.register("kind")`.
 - All discriminated types auto-register when imported; ensure modules are imported before deserialization.
 - Prefer `model_dump()` / `model_validate()` for serialization.
-- Attach extra metadata in `CheckResult.details`; JSONPath helpers (`target_key=...`) resolve against the entire trace.
+- Attach extra metadata in `CheckResult.details`; trace expressions (`target_expr=...`) resolve against the entire trace.
 
 Serialization
 -------------
@@ -420,14 +420,14 @@ result = await (
         StringMatching(
             name="contains_paris",
             keyword="Paris",
-            target_key="trace.last.outputs.answer",
+            target_expr="trace.last.outputs.answer",
         )
     )
     .check(
         Equals(
             name="high_confidence",
             expected_value=0.95,
-            target_key="trace.last.outputs.confidence",
+            target_expr="trace.last.outputs.confidence",
         )
     )
     .run()
@@ -465,7 +465,7 @@ result = await (
     .check(
         RegexMatching(
             pattern="test@example.com",
-            target_key="trace.last.outputs",
+            target_expr="trace.last.outputs",
         )
     )
     .run()
@@ -605,10 +605,40 @@ class CustomLLMCheck(BaseLLMCheck):
         )
 ```
 
+Trace expressions
+-----------------
+
+Checks select the data they inspect with `*_expr` fields (`target_expr`, `expected_value_expr`, `keyword_expr`, `pattern_expr`, `context_expr`, `question_expr`, `reference_text_expr`). An expression is a sandboxed Jinja expression evaluated on the live `Trace`:
+
+```python
+Equals(expected_value="Hi", target_expr="trace.last.outputs")
+Equals(expected_value=2, target_expr="trace.interactions | length")
+Equals(
+    expected_value="ok", target_expr="trace.sessions['checkout'].last.outputs.status"
+)
+```
+
+- Expressions can read any plain data on the trace: fields, computed fields and plain `@property` values. This is a superset of what the old `*_key` JSONPath selectors could reach. Custom `Trace` subtypes should expose derived data as a plain `@property`.
+- Sessions are read by item access only: `trace.sessions['x']`. Method calls are not available (nothing is callable inside an expression).
+- The sandbox keeps expressions read-only and caps result sizes, but it is **not** a denial-of-service boundary: do not evaluate expressions from untrusted sources.
+
+> **Deprecated:** the JSONPath `*_key` fields (`target_key`, `expected_value_key`, ...) still work but are deprecated in favour of `*_expr`. They only receive critical and security fixes and will not be removed before 2.0. Setting `X_expr` and `X_key` together is an error.
+
+Release notes
+-------------
+
+**Trace expressions (`*_expr`)**
+
+- New fields: `target_expr`, `expected_value_expr`, `keyword_expr`, `pattern_expr`, `context_expr`, `question_expr`, `reference_text_expr` on the built-in checks and judges.
+- Deprecated: every `*_key` field. Removal not before 2.0.
+- Compatibility: payloads serialized with `*_expr` are rejected by older versions of the library (models use `extra="forbid"`), so upgrade readers before writers.
+- Expressions see plain properties on the trace, a superset of `*_key` JSONPath.
+- Expressions are not a DoS boundary; `trace.sessions['x']` is the only session access (no method calls); custom `Trace` subtypes use plain `@property`.
+
 Notes
 -----
 
-- `Trace` captures every interaction; JSONPath keys like `trace.last.outputs` resolve against that structure.
+- `Trace` captures every interaction; trace expressions like `trace.last.outputs` resolve against that structure.
 - Pass a `judge` (or legacy `generator`) to individual checks or use `set_default_judge()`; without a separate judge, `set_default_generator()` remains the shared LLM fallback.
 - Built-in LLM checks rely on templates bundled in `giskard.checks` and registered with the `giskard-agents` template system; override `get_prompt` or `get_inputs` for customization.
 
@@ -641,7 +671,7 @@ from giskard.checks import (
 
 scenario = Scenario(name="programmatic_scenario").extend(
     Interact(inputs="Hello", outputs=lambda inputs: "Hi"),
-    Equals(expected_value="Hi", target_key="trace.last.outputs"),
+    Equals(expected_value="Hi", target_expr="trace.last.outputs"),
 )
 
 result = await scenario.run()

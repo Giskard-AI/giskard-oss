@@ -20,41 +20,41 @@ Read project rules when relevant: `libs/giskard-checks/.cursor/rules/02-project.
 
 For one-off or experimental logic, users can use `from_fn` / `FnCheck` without a new class—only add a new type when it is a reusable, serializable primitive.
 
-## JSONPath fields (`key` and `*_key`)
+## Trace expression fields (`*_expr`)
 
 ### Naming and typing (required)
 
-Any `Check` field named `key` or whose name ends with `_key` is a JSONPath into the trace. It **must** be annotated with `JSONPathStr`, or `JSONPathStr | None`, or `JSONPathStr | MISSING` (import `MISSING` from `pydantic.experimental.missing_sentinel`). Otherwise `tests/core/test_jsonpath_enforcement.py` fails.
+Fields that select data from the trace are named `*_expr` and typed `TraceExprStr`, `TraceExprStr | None`, or `TraceExprStr | MISSING` (import `MISSING` from `pydantic.experimental.missing_sentinel`). Otherwise `tests/core/test_trace_expr_enforcement.py` fails. Inside the library, import from `..core.extraction` / `..core.expressions`.
 
-Inside the library, import from `..core.extraction` (module `giskard.checks.core.extraction`).
+Do **not** add new `*_key` (JSONPath) fields: they are deprecated (removal not before 2.0) and exist only on legacy checks. New checks expose `*_expr` only.
 
-### Path syntax
+### Expression syntax
 
-- Every path must start with `trace.` (validated at model construction via `jsonpath_ng`).
-- Resolution runs against `{"trace": trace.model_dump()}`. Prefer `trace.last.outputs`, `trace.last.inputs`, `trace.last.metadata.*` over brittle indices; `trace.last` is the usual default for “current turn” data.
+- A sandboxed Jinja expression evaluated on the live `Trace`, e.g. `trace.last.outputs`, `trace.last.metadata.context`. Prefer `trace.last` over brittle indices; it is the usual default for "current turn" data.
+- Plain data only: fields, computed fields and plain `@property` values. Nothing is callable; read sessions as `trace.sessions['x']`.
+- Not a DoS boundary: never document expressions as safe for untrusted input.
 
 ### Reading values
 
-- **`resolve(trace, key)`** — Use when the value always comes from the trace (e.g. the subject `target_key`).
-- **`provided_or_resolve(trace, key=..., value=...)`** — Use when the user may pass an inline value **or** fall back to a path (e.g. `keyword` + `keyword_key`). If `value is not MISSING`, that wins; otherwise the path is evaluated.
+- **`provided_or_resolve(trace, value=..., expr=..., default=self.default_x_expr)`** — direct value > `expr` > default expression (the `ClassVar`). Use it for every selectable input, subject included.
+- Declare the default as `default_target_expr: ClassVar[str] = "trace.last.outputs"` and leave `target_expr` as `TraceExprStr | MISSING = MISSING`.
 
-### Naming JSONPath fields
+### Naming expression fields
 
-- The field naming the **value under test** is always `target_key` (matches the Giskard Hub). It is the only accepted name for that selector and serializes as `target_key`.
-- Every **other** JSONPath field is `{static}_key`, named after the sibling static field holding the literal it would otherwise resolve (`keyword`/`keyword_key`, `context`/`context_key`).
-- Both rules are enforced by `tests/core/test_key_naming_convention.py`.
+- The field naming the **value under test** is always `target_expr` (matches the Giskard Hub).
+- Every **other** expression field is `{static}_expr`, named after the sibling static field holding the literal it would otherwise resolve (`keyword`/`keyword_expr`, `context`/`context_expr`).
 
-Optional inline-or-path fields: type as `T | MISSING = MISSING` (and `JSONPathStr | MISSING = MISSING` for optional `*_key` fields). Pass fields directly to `provided_or_resolve`; validate combinations with a `@model_validator` if only one of (inline, `*_key`) may be set (see `StringMatching` / `ComparisonCheck`). Do not use `None` to mean "extract from trace"—omit the field so it stays `MISSING`. Explicit `None` is only valid when comparing against or supplying `None` as a real value (e.g. `Equals(expected_value=None)`).
+Optional inline-or-expression fields: type as `T | MISSING = MISSING` and `TraceExprStr | MISSING = MISSING`. Validate that exactly one source is set with a `@model_validator` where only one may be (see `StringMatching` / `ComparisonCheck`). Do not use `None` to mean "extract from trace": omit the field so it stays `MISSING`. Explicit `None` is only valid as a real value (e.g. `Equals(expected_value=None)`).
 
 ### Failures and types
 
-- Missing matches become **`NoMatch`**. Check with `isinstance(x, NoMatch)` and return `CheckResult.error` with a message that names the field/key (structural — the assertion could not be evaluated). The same applies to wrong type for the configured mode, unsupported comparison, and similar preconditions.
+- Unresolvable expressions become **`NoMatch`**. Check with `isinstance(x, NoMatch)` and return `CheckResult.error` with a message that names the field/key (structural — the assertion could not be evaluated). The same applies to wrong type for the configured mode, unsupported comparison, and similar preconditions.
 - When the assertion runs and does not hold, return `CheckResult.failure`.
-- Some paths return a **list** (multiple matches or list-producing JSONPath). See `resolve` in `core/extraction.py` if the check must treat collections differently.
+- Some paths return a **list** (multiple matches or list-valued expression). See `resolve` in `core/extraction.py` if the check must treat collections differently.
 
 ### Defaults
 
-Use `Field(default="trace.last.outputs", ...)` (or another sensible default) so typical scenarios need no extra configuration.
+Use a `default_*_expr` `ClassVar` (e.g. `"trace.last.outputs"`) so typical scenarios need no extra configuration.
 
 More detail: [reference.md](reference.md).
 
@@ -68,7 +68,7 @@ More detail: [reference.md](reference.md).
 
 4. **Wire imports so the kind is registered** — Discriminated unions only know subclasses that were imported. Add an import of the new module to the appropriate package `__init__.py` (e.g. `builtin/__init__.py` re-exports; `judges/__init__.py` for judges). Update `src/giskard/checks/__init__.py` exports and `__all__` if the type is public API.
 
-5. **JSONPath fields** — Follow the section above for every `key` / `*_key`; run tests so `test_jsonpath_enforcement` passes.
+5. **Expression fields** — Follow the section above for every `*_expr`; run tests so `test_trace_expr_enforcement` passes.
 
 6. **Tests** — Add `tests/builtin/test_<feature>.py` or extend an existing file (e.g. `test_judge.py`). Mirror package layout. Use `pytest` and async tests where `run` is async. Cover pass, fail, and edge cases (missing values, wrong types).
 
@@ -79,7 +79,7 @@ More detail: [reference.md](reference.md).
 
    Use `make test PACKAGE=giskard-checks` if changes must coexist with functional tests.
 
-   `make test-unit PACKAGE=giskard-checks` includes `tests/core/test_jsonpath_enforcement.py`.
+   `make test-unit PACKAGE=giskard-checks` includes `tests/core/test_trace_expr_enforcement.py`.
 
 ## Serialization note
 

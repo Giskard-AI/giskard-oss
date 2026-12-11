@@ -32,19 +32,16 @@ class AnswerRelevance[InputType, OutputType, TraceType: Trace](  # pyright: igno
     ----------
     question : str | MISSING
         The question to evaluate relevance against. When provided, takes priority
-        over ``question_key``. If omitted, extracted from the trace using ``question_key``.
-    question_key : JSONPathStr
-        JSONPath expression to extract the question from the trace
-        (default: ``"trace.last.inputs"``).
+        over ``question_expr``. If omitted, extracted from the trace using ``question_expr``.
     question_expr : str | MISSING
-        Trace expression selecting the question. Takes priority over
-        ``question_key``; a directly provided ``question`` wins over both.
+        Trace expression selecting the question (default: ``"trace.last.inputs"``).
+        ``question_key`` is deprecated.
     answer : str | MISSING
-        The answer to evaluate. When provided, takes priority over ``target_key``.
-        If omitted, extracted from the trace using ``target_key``.
-    target_key : JSONPathStr
-        JSONPath expression to extract the answer from the trace
-        (default: ``"trace.last.outputs"``).
+        The answer to evaluate. When provided, takes priority over ``target_expr``.
+        If omitted, extracted from the trace using ``target_expr``.
+    target_expr : str | MISSING
+        Trace expression selecting the answer (default: ``"trace.last.outputs"``).
+        ``target_key`` is deprecated.
     context : str | MISSING
         Optional domain context that describes the chatbot's purpose or scope
         (e.g., ``"This is a chatbot that answers questions about programming languages"``).
@@ -57,7 +54,7 @@ class AnswerRelevance[InputType, OutputType, TraceType: Trace](  # pyright: igno
 
     Notes
     -----
-    When ``question_key`` or ``target_key`` matches nothing in the trace, the check
+    When ``question_expr`` or ``target_expr`` matches nothing in the trace, the check
     returns ``CheckStatus.ERROR`` without invoking the judge. History is supporting
     context only: the judge is instructed to score the resolved question/answer and
     never to substitute a question inferred from history, so a misconfigured key

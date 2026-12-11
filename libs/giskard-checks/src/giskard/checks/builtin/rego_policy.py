@@ -67,7 +67,7 @@ class RegoPolicy[InputType, OutputType, TraceType: Trace](  # pyright: ignore[re
 ):
     """Evaluate an inline Rego policy against trace data using regorus.
 
-    Extracts the OPA ``input`` document from the trace via JSONPath, merges
+    Extracts the OPA ``input`` document from the trace via a trace expression, merges
     optional static ``data``, and evaluates a boolean ``rule``. Requires the
     optional ``regorus`` extra (``pip install 'giskard-checks[regorus]'``,
     installs ``celine-regorus`` from PyPI; ``import regorus`` at runtime).
@@ -81,8 +81,8 @@ class RegoPolicy[InputType, OutputType, TraceType: Trace](  # pyright: ignore[re
         Inline Rego source loaded into the engine.
     rule : str
         Fully qualified boolean rule path (e.g. ``data.giskard.allow``).
-    target_key : str, optional
-        JSONPath into the trace for the OPA input document
+    target_expr : str, optional
+        Trace expression selecting the OPA input document
         (default: ``trace.last.outputs``).
     data : dict, optional
         Static data document merged via ``engine.add_data``

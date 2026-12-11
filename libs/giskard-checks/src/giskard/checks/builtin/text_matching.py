@@ -35,9 +35,9 @@ class TextBasedCheck[InputType, OutputType, TraceType: Trace](  # pyright: ignor
     ----------
     text : str | MISSING
         The text string to search within. If omitted, extracted from
-        trace using ``target_key``.
-    target_key : JSONPathStr
-        JSONPath expression to extract the text from the trace. Defaults to
+        trace using ``target_expr``.
+    target_expr : TraceExprStr | MISSING
+        Trace expression selecting the text. (``target_key`` is deprecated.) Defaults to
         "trace.last.outputs" which extracts the last interaction's outputs.
     """
 
@@ -178,9 +178,9 @@ class StringMatching[InputType, OutputType, TraceType: Trace](  # pyright: ignor
     ----------
     text : str | MISSING
         The text string to search within. If omitted, extracted from
-        trace using ``target_key``.
-    target_key : JSONPathStr
-        JSONPath expression to extract the text from the trace. Defaults to
+        trace using ``target_expr``.
+    target_expr : TraceExprStr | MISSING
+        Trace expression selecting the text. (``target_key`` is deprecated.) Defaults to
         "trace.last.outputs" which extracts the last interaction's outputs.
     keyword : str | MISSING
         The keyword to search for within the text.
@@ -215,7 +215,7 @@ class StringMatching[InputType, OutputType, TraceType: Trace](  # pyright: ignor
 
         check = StringMatching(
             keyword="Paris",
-            target_key="trace.last.outputs.response"
+            target_expr="trace.last.outputs.response"
         )
 
     Extract both from trace::
@@ -365,9 +365,9 @@ class RegexMatching[InputType, OutputType, TraceType: Trace](  # pyright: ignore
     ----------
     text : str | MISSING
         The text string to search within. If omitted, extracted from
-        trace using ``target_key``.
-    target_key : JSONPathStr
-        JSONPath expression to extract the text from the trace. Defaults to
+        trace using ``target_expr``.
+    target_expr : TraceExprStr | MISSING
+        Trace expression selecting the text. (``target_key`` is deprecated.) Defaults to
         "trace.last.outputs" which extracts the last interaction's outputs.
     pattern : str | MISSING
         The regex pattern to search for.
