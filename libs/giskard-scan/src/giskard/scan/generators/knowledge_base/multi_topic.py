@@ -103,7 +103,7 @@ class MultiTopicScenarioGenerator(KnowledgeBaseScenarioGenerator):
             scenario = scenario.interact(
                 LLMGenerator(prompt_path=self.prompt_path, max_steps=1),
                 metadata={"context": turn_context, "turn_index": turn_index},
-            ).check(Contradiction(context_key="trace.last.metadata.context"))
+            ).check(Contradiction())
 
         return scenario.with_annotations(
             {

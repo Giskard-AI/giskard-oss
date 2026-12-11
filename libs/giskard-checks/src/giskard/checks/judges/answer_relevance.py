@@ -1,4 +1,4 @@
-from typing import Any, override
+from typing import Any, ClassVar, override
 
 from giskard.agents import TemplateReference
 from pydantic import Field
@@ -78,8 +78,9 @@ class AnswerRelevance[InputType, OutputType, TraceType: Trace](  # pyright: igno
         default=MISSING,
         description="The question to evaluate relevance against. Takes priority over question_key.",
     )
-    question_key: JSONPathStr = Field(
-        default="trace.last.inputs",
+    default_question_expr: ClassVar[str] = "trace.last.inputs"
+    question_key: JSONPathStr | MISSING = Field(
+        default=MISSING,
         description="JSONPath to extract the question from the trace.",
     )
     question_expr: TraceExprStr | MISSING = Field(
@@ -92,8 +93,9 @@ class AnswerRelevance[InputType, OutputType, TraceType: Trace](  # pyright: igno
         default=MISSING,
         description="The answer to evaluate. Takes priority over target_key.",
     )
-    target_key: JSONPathStr = Field(
-        default="trace.last.outputs",
+    default_target_expr: ClassVar[str] = "trace.last.outputs"
+    target_key: JSONPathStr | MISSING = Field(
+        default=MISSING,
         description=("JSONPath to extract the answer from the trace."),
     )
     target_expr: TraceExprStr | MISSING = Field(
@@ -132,6 +134,7 @@ class AnswerRelevance[InputType, OutputType, TraceType: Trace](  # pyright: igno
                 self.question_key,
                 self.question,
                 expr=self.question_expr,
+                default=self.default_question_expr,
             ),
             ResolvableInput(
                 "answer",
@@ -139,6 +142,7 @@ class AnswerRelevance[InputType, OutputType, TraceType: Trace](  # pyright: igno
                 self.answer,
                 "target_key",
                 self.target_expr,
+                self.default_target_expr,
             ),
         )
 

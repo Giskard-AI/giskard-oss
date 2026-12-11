@@ -1,7 +1,7 @@
 """JSON validation check implementation."""
 
 import json
-from typing import Any, override
+from typing import Any, ClassVar, override
 
 from jsonschema import SchemaError, validate
 from jsonschema import ValidationError as JsonSchemaValidationError
@@ -13,7 +13,7 @@ from referencing.exceptions import Unresolvable
 from ..core import Trace
 from ..core.check import Check
 from ..core.expressions import TraceExprStr
-from ..core.extraction import JSONPathStr, NoMatch, provided_or_resolve
+from ..core.extraction import JSONPathStr, NoMatch, key_or_expr, provided_or_resolve
 from ..core.result import CheckResult
 
 
@@ -32,8 +32,9 @@ class JsonValid[InputType, OutputType, TraceType: Trace](  # pyright: ignore[rep
 
     model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
 
-    target_key: JSONPathStr = Field(
-        default="trace.last.outputs",
+    default_target_expr: ClassVar[str] = "trace.last.outputs"
+    target_key: JSONPathStr | MISSING = Field(
+        default=MISSING,
         description="JSONPath expression to extract the value to validate.",
     )
     target_expr: TraceExprStr | MISSING = Field(
@@ -80,8 +81,15 @@ class JsonValid[InputType, OutputType, TraceType: Trace](  # pyright: ignore[rep
 
     @override
     async def run(self, trace: TraceType) -> CheckResult:
-        value = provided_or_resolve(trace, key=self.target_key, expr=self.target_expr)
-        source = self.target_key if self.target_expr is MISSING else self.target_expr
+        value = provided_or_resolve(
+            trace,
+            key=self.target_key,
+            expr=self.target_expr,
+            default=self.default_target_expr,
+        )
+        source = key_or_expr(
+            self.target_key, self.target_expr, self.default_target_expr
+        )
         details: dict[str, Any] = {
             "target_key": source,
             "value": value,

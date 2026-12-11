@@ -23,6 +23,7 @@ from giskard.checks import (
 )
 from giskard.checks.core.extraction import NoMatch
 from pydantic import ValidationError
+from pydantic.experimental.missing_sentinel import MISSING
 
 
 class TestLessThan:
@@ -1223,7 +1224,7 @@ class TestLessThanSerialisation:
 
 
 class TestDefaultKey:
-    """``target_key`` defaults to ``trace.last.outputs`` like every peer check."""
+    """The subject defaults to ``trace.last.outputs`` like every peer check."""
 
     @pytest.mark.parametrize(
         "check_cls",
@@ -1238,7 +1239,8 @@ class TestDefaultKey:
     )
     def test_constructs_without_key_and_defaults(self, check_cls: type[Any]):
         check = check_cls(expected_value=5)
-        assert check.target_key == "trace.last.outputs"
+        assert check.target_key is MISSING
+        assert check.default_target_expr == "trace.last.outputs"
 
     def test_explicit_target_key_overrides_default(self):
         check = Equals(expected_value=5, target_key="trace.last.inputs")
@@ -1303,5 +1305,11 @@ class TestDefaultKey:
 
     async def test_round_trip_without_key_keeps_default(self):
         check = Equals(expected_value="hello")
-        restored = Check.model_validate(check.model_dump())
-        assert restored.target_key == "trace.last.outputs"  # pyright: ignore[reportAttributeAccessIssue]
+        dump = check.model_dump()
+        assert "target_key" not in dump and "target_expr" not in dump
+        restored = Check.model_validate(dump)
+        assert restored.target_key is MISSING  # pyright: ignore[reportAttributeAccessIssue]
+        result = await restored.run(
+            await Trace.from_interactions(Interaction(inputs="q", outputs="hello"))
+        )
+        assert result.status == CheckStatus.PASS

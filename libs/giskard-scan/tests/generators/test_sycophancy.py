@@ -62,7 +62,7 @@ async def test_sycophancy_generator_builds_contradiction_scenario():
 
     check = scenario.steps[0].checks[0]
     assert isinstance(check, Contradiction)
-    assert check.context_key == "trace.last.metadata.context"
+    assert check.default_context_expr == "trace.last.metadata.context"
 
 
 async def test_sycophancy_generator_respects_singleturn_mode():

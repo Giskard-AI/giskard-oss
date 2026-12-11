@@ -6,7 +6,7 @@ This module provides checks for text matching:
 """
 
 from abc import ABC, abstractmethod
-from typing import Any, Self, override
+from typing import Any, ClassVar, Self, override
 
 import regex
 from pydantic import Field, model_validator
@@ -45,8 +45,9 @@ class TextBasedCheck[InputType, OutputType, TraceType: Trace](  # pyright: ignor
         default=MISSING,
         description="The text string to search within.",
     )
-    target_key: JSONPathStr = Field(
-        default="trace.last.outputs",
+    default_target_expr: ClassVar[str] = "trace.last.outputs"
+    target_key: JSONPathStr | MISSING = Field(
+        default=MISSING,
         description=("JSONPath expression to extract text from trace."),
     )
     target_expr: TraceExprStr | MISSING = Field(
@@ -90,7 +91,11 @@ class TextBasedCheck[InputType, OutputType, TraceType: Trace](  # pyright: ignor
         """
         # Extract text and matcher
         text = provided_or_resolve(
-            trace, key=self.target_key, value=self.text, expr=self.target_expr
+            trace,
+            key=self.target_key,
+            value=self.text,
+            expr=self.target_expr,
+            default=self.default_target_expr,
         )
         matcher = provided_or_resolve(
             trace,
@@ -128,7 +133,7 @@ class TextBasedCheck[InputType, OutputType, TraceType: Trace](  # pyright: ignor
                 None,
                 None,
                 CheckResult.error(
-                    message=f"No value found for text key '{key_or_expr(self.target_key, self.target_expr)}'.",
+                    message=f"No value found for text key '{key_or_expr(self.target_key, self.target_expr, self.default_target_expr)}'.",
                     details=details,
                 ),
             )

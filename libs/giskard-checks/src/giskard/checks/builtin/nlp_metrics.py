@@ -1,7 +1,7 @@
 """NLP metric checks for evaluating text quality properties."""
 
 from importlib import import_module
-from typing import Literal, Self, override
+from typing import ClassVar, Literal, Self, override
 
 from pydantic import Field, model_validator
 from pydantic.experimental.missing_sentinel import MISSING
@@ -70,8 +70,9 @@ class Readability[InputType, OutputType, TraceType: Trace](  # pyright: ignore[r
     (``pip install 'giskard-checks[readability]'``).
     """
 
-    target_key: JSONPathStr = Field(
-        default="trace.last.outputs",
+    default_target_expr: ClassVar[str] = "trace.last.outputs"
+    target_key: JSONPathStr | MISSING = Field(
+        default=MISSING,
         description=("JSONPath expression to extract the text to evaluate."),
     )
     target_expr: TraceExprStr | MISSING = Field(
@@ -125,8 +126,15 @@ class Readability[InputType, OutputType, TraceType: Trace](  # pyright: ignore[r
         """Execute the readability check against the provided trace."""
         textstat = import_module("textstat")
 
-        text = provided_or_resolve(trace, key=self.target_key, expr=self.target_expr)
-        source = key_or_expr(self.target_key, self.target_expr)
+        text = provided_or_resolve(
+            trace,
+            key=self.target_key,
+            expr=self.target_expr,
+            default=self.default_target_expr,
+        )
+        source = key_or_expr(
+            self.target_key, self.target_expr, self.default_target_expr
+        )
         details = {
             "target_key": source,
             "metric": self.metric,

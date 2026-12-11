@@ -1,4 +1,4 @@
-from typing import override
+from typing import ClassVar, override
 
 import numpy as np
 from pydantic import Field
@@ -100,8 +100,9 @@ class SemanticSimilarity[InputType, OutputType, TraceType: Trace](  # pyright: i
         default=MISSING,
         description="The reference text to compare the output with",
     )
-    reference_text_key: JSONPathStr = Field(
-        default="trace.last.metadata.reference_text",
+    default_reference_text_expr: ClassVar[str] = "trace.last.metadata.reference_text"
+    reference_text_key: JSONPathStr | MISSING = Field(
+        default=MISSING,
         description="The key to extract the reference text from the trace",
     )
     reference_text_expr: TraceExprStr | MISSING = Field(
@@ -111,8 +112,9 @@ class SemanticSimilarity[InputType, OutputType, TraceType: Trace](  # pyright: i
             "Takes priority over reference_text_key."
         ),
     )
-    target_key: JSONPathStr = Field(
-        default="trace.last.outputs",
+    default_target_expr: ClassVar[str] = "trace.last.outputs"
+    target_key: JSONPathStr | MISSING = Field(
+        default=MISSING,
         description=("The key to extract the actual answer from the trace."),
     )
     target_expr: TraceExprStr | MISSING = Field(
@@ -143,9 +145,12 @@ class SemanticSimilarity[InputType, OutputType, TraceType: Trace](  # pyright: i
             key=self.reference_text_key,
             value=self.reference_text,
             expr=self.reference_text_expr,
+            default=self.default_reference_text_expr,
         )
         reference_source = key_or_expr(
-            self.reference_text_key, self.reference_text_expr
+            self.reference_text_key,
+            self.reference_text_expr,
+            self.default_reference_text_expr,
         )
         if isinstance(reference, NoMatch):
             return CheckResult.error(
@@ -164,9 +169,14 @@ class SemanticSimilarity[InputType, OutputType, TraceType: Trace](  # pyright: i
                 },
             )
         actual_answer = provided_or_resolve(
-            trace, key=self.target_key, expr=self.target_expr
+            trace,
+            key=self.target_key,
+            expr=self.target_expr,
+            default=self.default_target_expr,
         )
-        target_source = key_or_expr(self.target_key, self.target_expr)
+        target_source = key_or_expr(
+            self.target_key, self.target_expr, self.default_target_expr
+        )
         if isinstance(actual_answer, NoMatch):
             return CheckResult.error(
                 message=f"No value found for actual answer key '{target_source}'.",
@@ -240,9 +250,13 @@ class SemanticSimilarity[InputType, OutputType, TraceType: Trace](  # pyright: i
             ),
             details={
                 "reference_text_key": key_or_expr(
-                    self.reference_text_key, self.reference_text_expr
+                    self.reference_text_key,
+                    self.reference_text_expr,
+                    self.default_reference_text_expr,
                 ),
-                "target_key": key_or_expr(self.target_key, self.target_expr),
+                "target_key": key_or_expr(
+                    self.target_key, self.target_expr, self.default_target_expr
+                ),
                 "value": str(value),
             },
         )

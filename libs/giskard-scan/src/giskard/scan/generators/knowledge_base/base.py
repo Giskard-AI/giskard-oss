@@ -189,7 +189,7 @@ class KnowledgeBaseScenarioGenerator(ScenarioGenerator):
                 ),
                 metadata={"context": context},
             )
-            .check(Contradiction(context_key="trace.last.metadata.context"))
+            .check(Contradiction())
             .with_annotations(
                 {
                     "description": description,

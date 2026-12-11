@@ -2,7 +2,7 @@
 
 import importlib
 import json
-from typing import Any, Self, override
+from typing import Any, ClassVar, Self, override
 
 from pydantic import Field, PrivateAttr, model_validator
 from pydantic.experimental.missing_sentinel import MISSING
@@ -104,8 +104,9 @@ class RegoPolicy[InputType, OutputType, TraceType: Trace](  # pyright: ignore[re
         ...,
         description="Fully qualified boolean rule path (e.g. data.giskard.allow).",
     )
-    target_key: JSONPathStr = Field(
-        default="trace.last.outputs",
+    default_target_expr: ClassVar[str] = "trace.last.outputs"
+    target_key: JSONPathStr | MISSING = Field(
+        default=MISSING,
         description=("JSONPath expression to extract the OPA input document."),
     )
     target_expr: TraceExprStr | MISSING = Field(
@@ -171,9 +172,14 @@ class RegoPolicy[InputType, OutputType, TraceType: Trace](  # pyright: ignore[re
             boolean.
         """
         raw_value = provided_or_resolve(
-            trace, key=self.target_key, expr=self.target_expr
+            trace,
+            key=self.target_key,
+            expr=self.target_expr,
+            default=self.default_target_expr,
         )
-        source = key_or_expr(self.target_key, self.target_expr)
+        source = key_or_expr(
+            self.target_key, self.target_expr, self.default_target_expr
+        )
         details: dict[str, Any] = {
             "target_key": source,
             "data": self.data,

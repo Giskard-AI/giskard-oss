@@ -1,4 +1,4 @@
-from typing import Any, override
+from typing import Any, ClassVar, override
 
 from giskard.agents import TemplateReference
 from pydantic import Field
@@ -61,8 +61,9 @@ class Groundedness[InputType, OutputType, TraceType: Trace](  # pyright: ignore[
     answer: str | MISSING = Field(
         default=MISSING, description="Input source for the answer to evaluate"
     )
-    target_key: JSONPathStr = Field(
-        default="trace.last.outputs",
+    default_target_expr: ClassVar[str] = "trace.last.outputs"
+    target_key: JSONPathStr | MISSING = Field(
+        default=MISSING,
         description=("Key to extract the answer from the trace."),
     )
     target_expr: TraceExprStr | MISSING = Field(
@@ -74,8 +75,9 @@ class Groundedness[InputType, OutputType, TraceType: Trace](  # pyright: ignore[
     context: str | list[str] | MISSING = Field(
         default=MISSING, description="Input source for the reference context"
     )
-    context_key: JSONPathStr = Field(
-        default="trace.last.metadata.context",
+    default_context_expr: ClassVar[str] = "trace.last.metadata.context"
+    context_key: JSONPathStr | MISSING = Field(
+        default=MISSING,
         description="Key to extract the context from the trace",
     )
     context_expr: TraceExprStr | MISSING = Field(
@@ -90,10 +92,19 @@ class Groundedness[InputType, OutputType, TraceType: Trace](  # pyright: ignore[
             # The answer is the subject under test, so its field is ``target_key``
             # even though the judge-facing label stays "answer".
             ResolvableInput(
-                "answer", self.target_key, self.answer, "target_key", self.target_expr
+                "answer",
+                self.target_key,
+                self.answer,
+                "target_key",
+                self.target_expr,
+                self.default_target_expr,
             ),
             ResolvableInput(
-                "context", self.context_key, self.context, expr=self.context_expr
+                "context",
+                self.context_key,
+                self.context,
+                expr=self.context_expr,
+                default=self.default_context_expr,
             ),
         )
 

@@ -19,13 +19,15 @@ class ResolvableInput(NamedTuple):
         Human-readable label used to build the error message (e.g. ``"answer"``,
         reported as ``"No value found for answer key '...'."``) and to name the
         resolved value in ``details``.
-    key : str
-        JSONPath expression used when ``value`` is ``MISSING``.
+    key : str | MISSING
+        JSONPath expression used when ``value`` and ``expr`` are ``MISSING``.
     value : Any
         Directly-provided value, which takes priority over ``key``.
     expr : str | MISSING
         Trace expression used when ``value`` is ``MISSING``; takes priority
         over ``key``.
+    default : str | MISSING
+        The check's default trace expression, used last when nothing else is set.
     key_field : str | None
         Name of the model field holding ``key``, used as the ``details`` entry
         so users can act on the reported key. Defaults to ``f"{name}_key"``,
@@ -35,19 +37,22 @@ class ResolvableInput(NamedTuple):
     """
 
     name: str
-    key: str
+    key: str | MISSING
     value: Any
     key_field: str | None = None
     expr: str | MISSING = MISSING
+    default: str | MISSING = MISSING
 
 
 def resolve_inputs[TraceType: Trace](  # pyright: ignore[reportMissingTypeArgument]
     trace: TraceType,
     *inputs: ResolvableInput,
 ) -> list[Any]:
-    """Resolve each input once, in order (direct value > expr > key)."""
+    """Resolve each input once, in order (direct value > expr > key > default)."""
     return [
-        provided_or_resolve(trace, key=i.key, value=i.value, expr=i.expr)
+        provided_or_resolve(
+            trace, key=i.key, value=i.value, expr=i.expr, default=i.default
+        )
         for i in inputs
     ]
 
@@ -69,9 +74,11 @@ def error_if_unresolved(
 
     Returns ``None`` when every input resolves (including to empty strings).
     """
-    for (name, key, _, key_field, expr), value in zip(inputs, resolved, strict=True):
+    for (name, key, _, key_field, expr, default), value in zip(
+        inputs, resolved, strict=True
+    ):
         if isinstance(value, NoMatch):
-            source = key_or_expr(key, expr)
+            source = key_or_expr(key, expr, default)
             return CheckResult.error(
                 message=f"No value found for {name} key '{source}'.",
                 details={key_field or f"{name}_key": source, name: value},

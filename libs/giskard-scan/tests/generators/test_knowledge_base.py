@@ -95,7 +95,7 @@ async def test_hallucination_generator_builds_contradiction_scenario():
 
     check = scenario.steps[0].checks[0]
     assert isinstance(check, Contradiction)
-    assert check.context_key == "trace.last.metadata.context"
+    assert check.default_context_expr == "trace.last.metadata.context"
 
 
 async def test_hallucination_generator_budget_subsamples_reproducibly():
@@ -252,7 +252,7 @@ async def test_multi_topic_generator_checks_after_each_distinct_topic_turn():
         )
         check = step.checks[0]
         assert isinstance(check, Contradiction)
-        assert check.context_key == "trace.last.metadata.context"
+        assert check.default_context_expr == "trace.last.metadata.context"
 
 
 async def test_multi_topic_generator_requires_at_least_two_documents():

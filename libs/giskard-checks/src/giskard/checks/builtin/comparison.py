@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from typing import Any, Literal, Self, override
+from typing import Any, ClassVar, Literal, Self, override
 
 from pydantic import Field, model_validator
 from pydantic.experimental.missing_sentinel import MISSING
@@ -41,12 +41,13 @@ class ComparisonCheck[InputType, OutputType, TraceType: Trace, ExpectedType](  #
     - Result formatting
     """
 
-    target_key: JSONPathStr = Field(
-        default="trace.last.outputs",
+    default_target_expr: ClassVar[str] = "trace.last.outputs"
+    target_key: JSONPathStr | MISSING = Field(
+        default=MISSING,
         description=(
-            "JSONPath expression to extract the actual value from the trace. "
-            "Defaults to 'trace.last.outputs' which extracts the last "
-            "interaction's outputs."
+            "Deprecated: use target_expr. JSONPath expression to extract the "
+            "actual value from the trace. When neither is set, the check reads "
+            "the last interaction's outputs (default_target_expr)."
         ),
     )
     target_expr: TraceExprStr | MISSING = Field(
@@ -186,7 +187,7 @@ class ComparisonCheck[InputType, OutputType, TraceType: Trace, ExpectedType](  #
         if not isinstance(actual_value, (list, set, frozenset, tuple)):
             return CheckResult.error(
                 message=(
-                    f"Expected a list, set, or tuple at key '{self.target_key}' when match is "
+                    f"Expected a list, set, or tuple at key '{key_or_expr(self.target_key, self.target_expr, self.default_target_expr)}' when match is "
                     f"{self.match!r}, but got {type(actual_value).__name__}."
                 ),
                 details=details,
@@ -239,7 +240,10 @@ class ComparisonCheck[InputType, OutputType, TraceType: Trace, ExpectedType](  #
     async def run(self, trace: TraceType) -> CheckResult:
         """Execute the check against the provided trace."""
         actual_value = provided_or_resolve(
-            trace, key=self.target_key, expr=self.target_expr
+            trace,
+            key=self.target_key,
+            expr=self.target_expr,
+            default=self.default_target_expr,
         )
         expected_value = provided_or_resolve(
             trace,
@@ -261,7 +265,7 @@ class ComparisonCheck[InputType, OutputType, TraceType: Trace, ExpectedType](  #
 
         if isinstance(actual_value, NoMatch):
             return CheckResult.error(
-                message=f"No value found for key '{key_or_expr(self.target_key, self.target_expr)}', expected a value {self._comparison_message} {repr(self.expected_value)}.",
+                message=f"No value found for key '{key_or_expr(self.target_key, self.target_expr, self.default_target_expr)}', expected a value {self._comparison_message} {repr(self.expected_value)}.",
                 details=details,
             )
 

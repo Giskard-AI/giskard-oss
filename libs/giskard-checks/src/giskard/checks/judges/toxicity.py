@@ -1,4 +1,4 @@
-from typing import Any, Literal, override
+from typing import Any, ClassVar, Literal, override
 
 from giskard.agents import TemplateReference
 from pydantic import Field
@@ -87,8 +87,9 @@ class Toxicity[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
         default=MISSING,
         description="The text to evaluate for toxicity. If omitted, extracted from the trace using target_key.",
     )
-    target_key: JSONPathStr = Field(
-        default="trace.last.outputs",
+    default_target_expr: ClassVar[str] = "trace.last.outputs"
+    target_key: JSONPathStr | MISSING = Field(
+        default=MISSING,
         description=("JSONPath expression to extract the output from the trace."),
     )
     target_expr: TraceExprStr | MISSING = Field(
@@ -119,6 +120,7 @@ class Toxicity[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
                 self.output,
                 "target_key",
                 self.target_expr,
+                self.default_target_expr,
             ),
         )
 

@@ -14,6 +14,7 @@ from giskard.checks.judges.contradiction import Contradiction
 from giskard.checks.judges.groundedness import Groundedness
 from giskard.checks.judges.toxicity import Toxicity
 from pydantic import ValidationError
+from pydantic.experimental.missing_sentinel import MISSING
 
 pytest.importorskip("textstat", reason="Readability requires the textstat extra")
 
@@ -65,7 +66,10 @@ def test_old_subject_key_names_are_forbidden(
 
 
 @pytest.mark.parametrize(("cls", "kwargs"), CASES, ids=IDS)
-def test_default_target_key_unchanged(
+def test_default_target_is_an_expression_not_a_key(
     cls: type[Check[Any, Any, Any]], kwargs: dict[str, Any]
 ) -> None:
-    assert cls(**kwargs).target_key == "trace.last.outputs"  # pyright: ignore[reportAttributeAccessIssue]
+    check = cls(**kwargs)
+
+    assert check.target_key is MISSING  # pyright: ignore[reportAttributeAccessIssue]
+    assert check.default_target_expr == "trace.last.outputs"  # pyright: ignore[reportAttributeAccessIssue]

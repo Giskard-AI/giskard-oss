@@ -5,11 +5,11 @@ from giskard.agents import (
     TemplateReference,
 )
 from giskard.llm.types import ChatMessage
-from pydantic import BaseModel, SerializerFunctionWrapHandler, model_serializer
+from pydantic import BaseModel
 
 from .._judge_result import LLMCheckResult as LLMCheckResult
 from ..core import Interaction, Trace
-from ..core.check import Check, omit_defaulted_keys_beside_expr
+from ..core.check import Check
 from ..core.judge import MissingJudgeEvidenceError, SOMJudge
 from ..core.mixin import WithJudgeMixin
 from ..core.result import CheckResult
@@ -48,16 +48,6 @@ class BaseLLMCheck[InputType, OutputType, TraceType: Trace](  # pyright: ignore[
         Judge backend. Defaults to the global default judge when unset.
         Legacy ``generator=`` kwargs are migrated to ``judge`` automatically.
     """
-
-    # pydantic keeps one serializer per class, the last declared (Check's, same name
-    # overridden here) rather than the mixin's, so this one does both jobs.
-    @model_serializer(mode="wrap")
-    def _serialize_without_defaulted_key(
-        self, handler: SerializerFunctionWrapHandler
-    ) -> dict[str, Any]:
-        data: dict[str, Any] = handler(self)
-        data.pop("generator", None)
-        return omit_defaulted_keys_beside_expr(self, data)
 
     @property
     def output_type(self) -> type[BaseModel] | None:

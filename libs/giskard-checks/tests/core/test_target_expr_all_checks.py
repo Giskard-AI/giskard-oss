@@ -1,6 +1,6 @@
 """Every check with ``target_key`` also accepts ``target_expr``."""
 
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 import pytest
@@ -79,9 +79,44 @@ def test_target_expr_with_an_explicit_target_key_is_rejected(
 def test_old_dump_with_target_key_still_loads(
     cls: type[Check[Any, Any, Any]], kwargs: dict[str, Any]
 ) -> None:
-    check = cls.model_validate(cls(**kwargs).model_dump())
+    old_dump = {**cls(**kwargs).model_dump(), "target_key": "trace.last.outputs"}
+
+    check = cls.model_validate(old_dump)
 
     assert check.target_key == "trace.last.outputs"  # pyright: ignore[reportAttributeAccessIssue]
+    assert "target_expr" not in check.model_fields_set
+
+
+@pytest.mark.parametrize(("cls", "kwargs"), CASES, ids=IDS)
+def test_default_constructed_dump_omits_key_and_expr(
+    cls: type[Check[Any, Any, Any]], kwargs: dict[str, Any]
+) -> None:
+    dump = cls(**kwargs).model_dump(mode="json")
+
+    assert "target_key" not in dump
+    assert "target_expr" not in dump
+
+
+@pytest.mark.parametrize(("cls", "kwargs"), CASES, ids=IDS)
+def test_subclass_can_override_the_default_target_expr(
+    cls: type[Check[Any, Any, Any]], kwargs: dict[str, Any]
+) -> None:
+    class Custom(cls):
+        default_target_expr: ClassVar[str] = EXPR
+
+    assert Custom(**kwargs).default_target_expr == EXPR
+
+
+async def test_subclass_default_expr_is_what_gets_resolved() -> None:
+    class FirstOutput(Equals):  # pyright: ignore[reportMissingTypeArgument]
+        default_target_expr: ClassVar[str] = EXPR
+
+    trace = await _trace("a", "b")
+
+    assert (await FirstOutput(expected_value="a").run(trace)).status == (
+        CheckStatus.PASS
+    )
+    assert (await Equals(expected_value="a").run(trace)).status == CheckStatus.FAIL
 
 
 async def _trace(first: object, last: object) -> Trace:  # pyright: ignore[reportMissingTypeArgument]
