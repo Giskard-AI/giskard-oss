@@ -17,6 +17,7 @@ from jsonpath_ng.exceptions import JsonPathLexerError, JsonPathParserError
 from pydantic import AfterValidator, BaseModel, Field
 from pydantic.experimental.missing_sentinel import MISSING
 
+from ._live_view import unwrap, wrap
 from .interaction import Trace
 
 
@@ -87,12 +88,12 @@ def _is_list_expression(expression: JSONPath) -> bool:
 
 def resolve[TraceType: Trace](trace: TraceType, key: str) -> Any:  # pyright: ignore[reportMissingTypeArgument]
     expression: JSONPath = parse(key)
-    matches: list[DatumInContext] = expression.find({"trace": trace.model_dump()})
+    matches: list[DatumInContext] = expression.find({"trace": wrap(trace)})
 
     if len(matches) > 1 or _is_list_expression(expression):
-        return [m.value for m in matches]
+        return [unwrap(m.value) for m in matches]
 
-    return matches[0].value if matches else NoMatch(key=key)
+    return unwrap(matches[0].value) if matches else NoMatch(key=key)
 
 
 def provided_or_resolve[TraceType: Trace](  # pyright: ignore[reportMissingTypeArgument]
