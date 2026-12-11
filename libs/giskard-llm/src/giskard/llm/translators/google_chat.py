@@ -211,6 +211,7 @@ class GoogleChatConfigParams(_BaseModel):
     max_output_tokens: int | None = Field(default=None, validation_alias="max_tokens")
     response_mime_type: Literal["application/json"] | None = None
     response_schema: type[BaseModel] | None = None
+    response_json_schema: dict[str, Any] | None = None
 
 
 class GoogleChatParams(_BaseModel):
@@ -272,13 +273,29 @@ class GoogleChatParams(_BaseModel):
         ]
 
         # Setup response_format for JSON output
-        if (
-            "response_format" in v["config"]
-            and isinstance(v["config"]["response_format"], type)
-            and issubclass(v["config"]["response_format"], BaseModel)
-        ):
+        response_format = v["config"].get("response_format")
+        if isinstance(response_format, type) and issubclass(response_format, BaseModel):
             v["config"]["response_mime_type"] = "application/json"
             v["config"]["response_schema"] = v["config"].pop("response_format")
+        elif isinstance(response_format, dict):
+            v["config"].pop("response_format")
+            rf_type = response_format.get("type")
+            if rf_type == "json_schema":
+                schema = response_format.get("schema")
+                if schema is None and isinstance(
+                    response_format.get("json_schema"), dict
+                ):
+                    schema = response_format["json_schema"].get("schema")
+                if not isinstance(schema, dict):
+                    raise ValueError(
+                        "response_format json_schema must contain a schema object"
+                    )
+                v["config"]["response_mime_type"] = "application/json"
+                v["config"]["response_json_schema"] = schema
+            elif rf_type == "json_object":
+                v["config"]["response_mime_type"] = "application/json"
+            elif rf_type != "text":
+                raise ValueError(f"unsupported Google response_format type {rf_type!r}")
 
         return v
 
