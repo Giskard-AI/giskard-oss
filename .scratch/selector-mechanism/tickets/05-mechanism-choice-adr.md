@@ -1,7 +1,7 @@
 ---
 labels: [wayfinder:grilling]
 status: open
-assignee:
+assignee: claude
 blocked-by: [03-threat-model-and-trust-tiers, 04-derived-values-approach, 06-competitor-selector-approaches]
 ---
 ## Question
