@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self
 from giskard.core import Discriminated, discriminated_base
 from pydantic import ConfigDict, Field, model_validator
 
+from ._deprecation import warn_once
 from .interaction import Trace
 
 if TYPE_CHECKING:
@@ -36,13 +37,17 @@ class Check[InputType, OutputType, TraceType: Trace](  # pyright: ignore[reportM
         """``X_expr`` and ``X_key`` select the same input: set at most one.
 
         Checked on fields explicitly set, not on values, so an explicit
-        ``target_key`` equal to its default still conflicts.
+        ``target_key`` equal to its default still conflicts. An explicit
+        ``X_key`` also emits a once-per-field deprecation warning.
         """
         for name in self.model_fields_set:
             if name.endswith("_expr") and f"{name[:-5]}_key" in self.model_fields_set:
                 raise ValueError(
                     f"Cannot set both '{name}' and '{name[:-5]}_key': use one or the other"
                 )
+        for name in self.model_fields_set:
+            if name.endswith("_key"):
+                warn_once(name, f"'{name}'", f"{name[:-4]}_expr")
         return self
 
     @classmethod
