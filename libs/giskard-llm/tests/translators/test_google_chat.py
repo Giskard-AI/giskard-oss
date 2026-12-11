@@ -3,7 +3,7 @@
 Content shape: https://ai.google.dev/api/generate-content#Content
 """
 
-from typing import Literal
+from typing import Any, Literal, cast
 
 import pytest
 from giskard.llm.translators.google_chat import (
@@ -515,3 +515,56 @@ def test_function_message_raises():
     ]
     with pytest.raises(ValueError, match="Unsupported message role"):
         GoogleChatTranslator.to_google(_MODEL, messages)
+
+
+@pytest.mark.parametrize(
+    "response_format",
+    [
+        {
+            "type": "json_schema",
+            "json_schema": {
+                "name": "Result",
+                "schema": {
+                    "type": "object",
+                    "properties": {"value": {"type": "string"}},
+                },
+            },
+        },
+        {
+            "type": "json_schema",
+            "name": "Result",
+            "schema": {"type": "object", "properties": {"value": {"type": "string"}}},
+        },
+    ],
+)
+def test_response_format_json_schema_dict_sets_json_schema_config(
+    response_format: dict[str, Any],
+):
+    """A dict ``response_format`` is enforced, not silently dropped."""
+    google_types = pytest.importorskip("google.genai.types")
+    payload = GoogleChatTranslator.to_google(
+        _MODEL, [UserMessage(content="hi")], response_format=response_format
+    )
+    config = cast(dict[str, Any], cast(object, payload.get("config", {})))
+    assert config == {
+        "response_mime_type": "application/json",
+        "response_json_schema": {
+            "type": "object",
+            "properties": {"value": {"type": "string"}},
+        },
+    }
+    google_types.GenerateContentConfig.model_validate(config)
+
+
+def test_response_format_json_object_dict_sets_json_mime_type():
+    payload = GoogleChatTranslator.to_google(
+        _MODEL, [UserMessage(content="hi")], response_format={"type": "json_object"}
+    )
+    assert payload.get("config") == {"response_mime_type": "application/json"}
+
+
+def test_response_format_unsupported_dict_raises():
+    with pytest.raises(ValueError, match="response_format"):
+        _ = GoogleChatTranslator.to_google(
+            _MODEL, [UserMessage(content="hi")], response_format={"type": "xml"}
+        )
