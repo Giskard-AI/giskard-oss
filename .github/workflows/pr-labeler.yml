@@ -5,6 +5,7 @@ on:
     types: [opened, synchronize] # fork PRs get a read-only token: labels apply to same-repo PRs only
 
 permissions: {}
+cache-mode: none
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}

@@ -18,6 +18,7 @@ on:
         type: string
 
 permissions: {}
+cache-mode: none
 
 # Keyed by SHA and never cancelling: an unrelated or skipped event must not
 # cancel an approved run.
