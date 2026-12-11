@@ -29,9 +29,11 @@ A **spec** (plus one **ADR** recording the mechanism choice) for how giskard-che
 - [Survey safe selector alternatives](tickets/01-survey-safe-selector-alternatives.md): JMESPath, CEL, JSONata, jsonpath-ng, Rego and JSON Logic only read dicts/lists (a dumped copy), so none sees pydantic properties; only `glom` reads live objects (no underscore filtering, specs are Python objects). JMESPath and CEL are non-Turing-complete with string filters; JSONata is Turing-complete; `celine-regorus` is third-party, stale and has no timeout.
 - [Jinja sandbox security record](tickets/02-jinja-sandbox-security-record.md): Jinja 3.1.6 has fixed every known sandbox escape (all via format/`|attr` paths bypassing attribute checks), but the PR's caps leave DoS open (100 MB strings in ~1s via filters, 13.8s big-int chains, no timeout) and any public attribute on objects in `metadata` is readable.
 
+- [Salvage from the superseded `*_expr` PR](tickets/09-salvage-from-superseded-expr-pr.md): nothing carries forward as its own change (`to_json_like()`, serializable judge `details`, judge list joining, return-type list-ness, scaffolding/README all dropped); only the default-selector parity test becomes a required spec test, alongside a hidden-names test. List-ness stays syntax-based.
+
 ## Not yet specified
 
-- Error and missing-value semantics (`NoMatch` vs raise) and list-ness rules; likely unchanged from today, to confirm when writing the spec.
+- Error and missing-value semantics (`NoMatch` vs raise); likely unchanged from today, to confirm when writing the spec.
 - The spec itself: view rules, `Trace` property conventions, parse cache, migration of `Trace.last`, tests required.
 
 ## Out of scope
