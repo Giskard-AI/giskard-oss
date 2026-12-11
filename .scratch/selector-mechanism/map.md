@@ -13,6 +13,7 @@ A **spec** (plus one **ADR** recording the mechanism choice) for how giskard-che
 - Domain: `libs/giskard-checks`. Today `resolve()` in `core/extraction.py` runs `jsonpath-ng` on `trace.model_dump()` for every lookup.
 - Draft PR #3045 (`feature/trace-expressions`, stacked on #3043) adds `*_expr` fields: a sandboxed Jinja expression evaluated on the live `Trace`. It admits its caps are "not a DoS boundary". It supersedes closed #3044 (`path_document`).
 - Priorities from the user: (1) derived values are most important; (2) filters are nice to have; (3) performance is negligible next to LLM calls; (4) threat model is mixed: selectors may be untrusted (Hub or LLM-authored) but the OSS is also used on trusted content, so balance safety against ergonomics.
+- Leaning (user, not yet decided in ticket 05): if the live view over `jsonpath-ng` (see prototype ticket) is adopted, it supersedes the `*_expr` approach in #3045; `*_key` stays and is not deprecated.
 - No GLOSSARY.md or tracker doc exists in the repo. This map uses the local-markdown tracker in `.scratch/selector-mechanism/` (nothing committed).
 - Research tickets write findings to `research/` here. They are not pushed to a branch (this session may only push to its dev branch).
 
@@ -28,6 +29,7 @@ A **spec** (plus one **ADR** recording the mechanism choice) for how giskard-che
 
 ## Not yet specified
 
+- What to salvage from #3045 if superseded (e.g. `to_json_like()`, raw values in judge templates, default-selector parity test) and what to drop.
 - Syntax prototype: candidate selector strings written against 6 to 8 real selectors from the repo (HITL "how should it feel").
 - Filters ("tool calls where name == X"): in the mechanism or a separate layer; depends on the mechanism choice.
 - Field naming and migration: relation to `*_key` and `*_expr` in #3045 (supersede, coexist, rename), wire compatibility with older versions and the Hub.
