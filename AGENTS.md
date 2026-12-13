@@ -59,3 +59,17 @@ Non-obvious context for cloud agents (startup refresh is `make install` then `ma
 – Lint/test/build/run all work without secrets: `make lint`, `make test-unit [PACKAGE=<lib>]`, and importing the libs. Unit tests exclude anything marked `functional`.
 – Functional/integration tests are excluded by default and require live LLM provider API keys (e.g. `OPENAI_API_KEY`, `GOOGLE_API_KEY`, `ANTHROPIC_API_KEY`); `giskard-scan` may also reach Hugging Face Hub. Do not expect these to run without those secrets and network access.
 – `make check` runs `security` (`pip-audit`), `check-secrets` (detect-secrets; first run clones the hook repo from GitHub) and license checks (`check-licenses`/`check-notices`) that reach the network (PyPI / license metadata); if offline these steps can fail even when the code is fine. If `check-secrets` says the baseline is stale (a baselined line moved), run `make secrets` and commit `.secrets.baseline`.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues for `Giskard-AI/giskard-oss` (via `gh`). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default triage vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
