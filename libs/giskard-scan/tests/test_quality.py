@@ -2,6 +2,7 @@ from collections.abc import Sequence
 from typing import Any, override
 
 import giskard.checks.settings as settings
+import giskard.scan._run as scan_run
 import giskard.scan.quality as quality_module
 import numpy as np
 import pytest
@@ -247,7 +248,7 @@ async def test_quality_scan_warns_and_skips_empty_raw_knowledge_base(
         captured_knowledge_bases.append(kwargs["knowledge_base"])
         return _FakeSuite()
 
-    monkeypatch.setattr(quality_module, "generate_suite", generate_suite_spy)
+    monkeypatch.setattr(scan_run, "generate_suite", generate_suite_spy)
 
     async def target(inputs: str) -> str:
         return inputs
@@ -299,7 +300,7 @@ async def test_quality_scan_configures_knowledge_base_generator(
         captured_knowledge_bases.append(kwargs["knowledge_base"])
         return _FakeSuite()
 
-    monkeypatch.setattr(quality_module, "generate_suite", generate_suite_spy)
+    monkeypatch.setattr(scan_run, "generate_suite", generate_suite_spy)
     monkeypatch.setattr(
         SuiteResult,
         "print_report",
@@ -397,11 +398,11 @@ async def test_quality_scan_emits_privacy_safe_product_telemetry(
     )
     events: list[tuple[str, dict[str, object]]] = []
     monkeypatch.setattr(
-        quality_module,
+        scan_run,
         "telemetry_capture",
         lambda event, *, properties: events.append((event, properties)),
     )
-    monkeypatch.setattr(quality_module, "telemetry_tag", lambda *_: None)
+    monkeypatch.setattr(scan_run, "telemetry_tag", lambda *_: None)
 
     result = await quality_scan(
         target=lambda inputs: inputs,
@@ -445,11 +446,11 @@ async def test_quality_scan_allowlists_caller_controlled_telemetry_values(
     quality_suite_generator_registry.register(_DeterministicQualityGenerator())
     events: list[tuple[str, dict[str, object]]] = []
     monkeypatch.setattr(
-        quality_module,
+        scan_run,
         "telemetry_capture",
         lambda event, *, properties: events.append((event, properties)),
     )
-    monkeypatch.setattr(quality_module, "telemetry_tag", lambda *_: None)
+    monkeypatch.setattr(scan_run, "telemetry_tag", lambda *_: None)
     monkeypatch.setattr(SuiteResult, "print_report", lambda self, **_: None)
 
     private_string: Any = "private-caller-controlled-value"
@@ -478,11 +479,11 @@ async def test_quality_scan_finishes_telemetry_when_scan_raises(
 ):
     events: list[tuple[str, dict[str, object]]] = []
     monkeypatch.setattr(
-        quality_module,
+        scan_run,
         "telemetry_capture",
         lambda event, *, properties: events.append((event, properties)),
     )
-    monkeypatch.setattr(quality_module, "telemetry_tag", lambda *_: None)
+    monkeypatch.setattr(scan_run, "telemetry_tag", lambda *_: None)
 
     private_error = "private-scan-failure"
 
@@ -495,7 +496,7 @@ async def test_quality_scan_finishes_telemetry_when_scan_raises(
             raise RuntimeError(private_error)
         return _FailingSuite()
 
-    monkeypatch.setattr(quality_module, "generate_suite", generate_suite_spy)
+    monkeypatch.setattr(scan_run, "generate_suite", generate_suite_spy)
 
     with pytest.warns(RuntimeWarning, match="received no knowledge base"):
         with pytest.raises(RuntimeError, match=private_error):
