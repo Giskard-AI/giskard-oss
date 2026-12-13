@@ -7,6 +7,7 @@ from giskard.checks import (
     Check,
     CheckStatus,
     Interaction,
+    Not,
     SemanticSimilarity,
     Trace,
 )
@@ -670,7 +671,7 @@ async def test_list_valued_key_is_rejected_instead_of_embedding_its_repr():
 
     result = await check.run(trace)
 
-    assert not result.passed
+    assert result.status == CheckStatus.ERROR
     assert "must be a single value" in (result.message or "")
     assert "reference text" in (result.message or "")
     assert "list" in (result.message or "")
@@ -679,7 +680,7 @@ async def test_list_valued_key_is_rejected_instead_of_embedding_its_repr():
 
 @pytest.mark.asyncio
 async def test_dict_valued_actual_answer_key_is_rejected():
-    """Default-style dict outputs must fail on the actual_answer guard path.
+    """Default-style dict outputs must error on the actual_answer guard path.
 
     The list-valued reference test only exercises the first loop iteration.
     `trace.last.outputs` often resolves to a dict; that path must reject
@@ -704,11 +705,78 @@ async def test_dict_valued_actual_answer_key_is_rejected():
 
     result = await check.run(trace)
 
-    assert not result.passed
+    assert result.status == CheckStatus.ERROR
     assert "must be a single value" in (result.message or "")
     assert "actual answer" in (result.message or "")
     assert "dict" in (result.message or "")
     assert embedded == [], "nothing should have been sent to the embedding model"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "outputs",
+    [
+        {"answer": "Paris"},
+        ["Paris", "France"],
+        ("Paris", "France"),
+        {"Paris"},
+    ],
+    ids=["dict", "list", "tuple", "set"],
+)
+async def test_not_semantic_similarity_returns_error_on_collection_actual_answer(
+    outputs: object,
+) -> None:
+    """Not(SemanticSimilarity) must preserve ERROR when actual_answer is a collection."""
+    embedded: list[list[str]] = []
+    trace = Trace(interactions=[Interaction(inputs={"q": "hi"}, outputs=outputs)])
+    inner = SemanticSimilarity(
+        embedding_model=_recording_embedding_model(embedded),
+        threshold=0.8,
+        reference_text="Paris is the capital of France.",
+    )
+
+    inner_result = await inner.run(trace)
+    outer_result = await Not(check=inner).run(trace)
+
+    assert inner_result.status == CheckStatus.ERROR
+    assert outer_result.status == CheckStatus.ERROR
+    assert embedded == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "ref_value",
+    [
+        {"text": "Paris"},
+        ["Paris", "France"],
+    ],
+    ids=["dict", "list"],
+)
+async def test_not_semantic_similarity_returns_error_on_collection_reference_text(
+    ref_value: object,
+) -> None:
+    """Not(SemanticSimilarity) must preserve ERROR when reference_text is a collection."""
+    embedded: list[list[str]] = []
+    trace = Trace(
+        interactions=[
+            Interaction(
+                inputs={"q": "hi"},
+                outputs="Paris",
+                metadata={"reference_text": ref_value},
+            )
+        ]
+    )
+    inner = SemanticSimilarity(
+        embedding_model=_recording_embedding_model(embedded),
+        threshold=0.8,
+    )
+
+    inner_result = await inner.run(trace)
+    outer_result = await Not(check=inner).run(trace)
+
+    assert inner_result.status == CheckStatus.ERROR
+    assert outer_result.status == CheckStatus.ERROR
+    assert embedded == []
 
 
 @pytest.mark.asyncio
