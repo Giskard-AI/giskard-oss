@@ -20,7 +20,13 @@ from pydantic.experimental.missing_sentinel import MISSING
 from .._telemetry_props import scenario_shape_properties
 from ..core import InteractionGenerationError, Trace
 from ..core.interaction import Interact
-from ..core.result import CheckResult, ScenarioResult, TestCaseError, TestCaseResult
+from ..core.result import (
+    STATUS_PAST_TENSE,
+    CheckResult,
+    ScenarioResult,
+    TestCaseError,
+    TestCaseResult,
+)
 from ..core.scenario import Scenario, Step
 from ..core.testcase import TestCase
 from ..core.types import Target
@@ -31,7 +37,23 @@ from ..utils.inference import _infer_trace_type
 # the default WARNING level, so existing behavior is unchanged. Each record
 # carries the scenario name so output remains readable when scenarios run
 # concurrently under ``Suite.run(parallel=True)``.
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("giskard")
+
+
+def _log_step_finished(
+    scenario_name: str,
+    step_index: int,
+    total_steps: int,
+    step_result: TestCaseResult,
+) -> None:
+    if logger.isEnabledFor(logging.INFO):
+        logger.info(
+            "Scenario %r: step %d/%d %s",
+            scenario_name,
+            step_index,
+            total_steps,
+            STATUS_PAST_TENSE[step_result.status.value],
+        )
 
 
 def _validate_multiple_runs(value: int | None) -> int | None:
@@ -245,13 +267,7 @@ class ScenarioRunner:
                     ),
                 )
                 steps_results.append(step_result)
-                logger.info(
-                    "Scenario %r: step %d/%d %s",
-                    scenario.name,
-                    step_index,
-                    total_steps,
-                    "passed" if step_result.passed else "failed",
-                )
+                _log_step_finished(scenario.name, step_index, total_steps, step_result)
                 break
 
             last_interaction_index = (
@@ -268,14 +284,7 @@ class ScenarioRunner:
             )
             steps_results.append(step_result)
 
-            if logger.isEnabledFor(logging.INFO):
-                logger.info(
-                    "Scenario %r: step %d/%d %s",
-                    scenario.name,
-                    step_index,
-                    total_steps,
-                    "passed" if step_result.passed else "failed",
-                )
+            _log_step_finished(scenario.name, step_index, total_steps, step_result)
 
             # Stop on FAIL or ERROR. A SKIP is not a verdict (see AllOf
             # after #2723), so later steps still run — otherwise
