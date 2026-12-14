@@ -19,6 +19,8 @@ from giskard.llm.types import (
     AssistantMessage,
     ChatMessage,
     ChatMessageParam,
+    ToolCall,
+    ToolCallFunction,
     ToolMessage,
 )
 from giskard.llm.utils import deserialize_arguments
@@ -70,6 +72,55 @@ StepGenerator = AsyncGenerator[WorkflowStep, None]
 
 OutputType = TypeVar("OutputType", bound=BaseModel)
 NewOutputType = TypeVar("NewOutputType", bound=BaseModel)
+
+
+def _legacy_assistant(message: Any) -> Any:
+    """Map an any-llm reply onto a legacy ``AssistantMessage``.
+
+    ``LLMGenerator`` is accepted wherever ``compat.BaseGenerator`` is (judges
+    included) but returns ``ChatCompletionMessage``: no ``text`` / ``is_refusal``,
+    and tool arguments as a JSON string. Leaving that object in the workflow
+    crashes the step after the model has already answered.
+    """
+    if isinstance(message, AssistantMessage):
+        return message
+
+    # any-llm is optional. Import it only when the reply is not already legacy,
+    # so ChatWorkflow does not require the extra.
+    try:
+        from any_llm.types.completion import ChatCompletionMessage
+    except ImportError:
+        return message
+    if not isinstance(message, ChatCompletionMessage):
+        return message
+
+    tool_calls: list[ToolCall] | None = None
+    if message.tool_calls:
+        tool_calls = []
+        for call in message.tool_calls:
+            function = getattr(call, "function", None)
+            if function is None or not call.id:
+                raise ValueError(
+                    "ChatWorkflow cannot run a non-function tool call from LLMGenerator"
+                )
+            tool_calls.append(
+                ToolCall(
+                    id=call.id,
+                    type="function",
+                    function=ToolCallFunction(
+                        name=function.name or "",
+                        arguments=deserialize_arguments(function.arguments or {}),
+                    ),
+                )
+            )
+
+    # shortcut: thought_signature is dropped, same as from_legacy; map it if Gemini tool replay starts 400ing here.
+    return AssistantMessage(
+        role="assistant",
+        content=message.content,
+        refusal=message.refusal,
+        tool_calls=tool_calls,
+    )
 
 
 class _StepRunner:
@@ -215,7 +266,7 @@ class _StepRunner:
         if not response.choices:
             raise RuntimeError("Provider returned an empty choices list.")
 
-        return response.choices[0].message
+        return _legacy_assistant(response.choices[0].message)
 
     async def _run_completion_with_output_validation(
         self, chat: Chat[OutputType], output_model: type[OutputType]
@@ -225,19 +276,21 @@ class _StepRunner:
         if not response.choices:
             raise RuntimeError("Provider returned an empty choices list.")
 
+        message = _legacy_assistant(response.choices[0].message)
+
         # If the assistant produced tool calls, defer parsing to after tools are run
-        if response.choices[0].message.tool_calls:
-            return response.choices[0].message
+        if message.tool_calls:
+            return message
 
         # If the model refused to generate content, raise a ModelRefusalError
         choice = response.choices[0]
-        if choice.finish_reason == "refusal" or choice.message.is_refusal:
-            raise ModelRefusalError(refusal=choice.message.text)
+        if choice.finish_reason == "refusal" or message.is_refusal:
+            raise ModelRefusalError(refusal=message.text)
 
         # Attempt the parsing to raise ValidationError if output is not compatible
-        output_model.model_validate_json(choice.message.text or "")
+        output_model.model_validate_json(message.text or "")
 
-        return choice.message
+        return message
 
 
 class ChatWorkflow(BaseModel, Generic[OutputType]):
