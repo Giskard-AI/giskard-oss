@@ -32,9 +32,9 @@ type Message = ChatCompletionMessage | InputMessage
 
 def to_wire(message: Message) -> dict[str, Any]:
     """OpenAI-format dict for any-llm, without unset (None) fields."""
-    # Reasoning is display-only, never replayed to a provider.
-    exclude = {"reasoning"} if isinstance(message, ChatCompletionMessage) else None
-    dumped = message.model_dump(exclude_none=True, exclude=exclude)
+    # Reasoning is replayed: Anthropic rebuilds its signed thinking block from it
+    # and DeepSeek-style backends take it as-is.
+    dumped = message.model_dump(exclude_none=True)
     # Legacy AssistantMessage stores arguments as a dict. OpenAI wire format,
     # and any-llm's Function type, require a JSON string.
     calls = dumped.get("tool_calls")

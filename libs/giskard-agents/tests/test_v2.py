@@ -542,13 +542,13 @@ def test_from_legacy_round_trip():
     assert isinstance(tool_turn, ChatCompletionMessage)
     turn: Any = tool_turn
     assert turn.content == "calling" and turn.refusal == "no"
-    assert turn.reasoning.content == "thinking"  # kept for display
+    assert turn.reasoning.content == "thinking"
     assert turn.tool_calls[0].function.arguments == '{"a": 1}'
     assert json.loads(turn.tool_calls[0].function.arguments) == {"a": 1}
     assert tool_res.tool_call_id == "c1"
     assert final.content == "done"
     wire = to_wire(turn)
-    assert "reasoning" not in wire  # never sent back
+    assert wire["reasoning"] == "thinking"  # replayed as-is
     # thought_signature is dropped (documented loss)
     assert "sig" not in json.dumps(chat.model_dump(mode="json"))
 
@@ -583,7 +583,7 @@ async def test_converted_chat_continues_on_new_path(fake_backend):
         "assistant",
         "user",
     ]
-    assert "reasoning" not in sent[2]
+    assert sent[2]["reasoning"] == "thinking"
     assert result.last.content == "pong"
 
 
