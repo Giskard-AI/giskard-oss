@@ -3,6 +3,7 @@ import json
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from enum import StrEnum
+from importlib import import_module
 from typing import (
     Any,
     Generic,
@@ -88,10 +89,10 @@ def _legacy_assistant(message: Any) -> Any:
     # any-llm is optional. Import it only when the reply is not already legacy,
     # so ChatWorkflow does not require the extra.
     try:
-        from any_llm.types.completion import ChatCompletionMessage
+        completion = import_module("any_llm.types.completion")
     except ImportError:
         return message
-    if not isinstance(message, ChatCompletionMessage):
+    if not isinstance(message, completion.ChatCompletionMessage):
         return message
 
     tool_calls: list[ToolCall] | None = None
