@@ -1,8 +1,8 @@
 from collections.abc import Mapping
-from typing import Any, ClassVar, Self
+from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 from giskard.agents import BaseEmbeddingModel
-from giskard.agents.compat import BaseGenerator
+from giskard.agents.compat import BaseGeneratorField
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -20,15 +20,18 @@ from ..settings import (
 )
 from .judge import BaseJudge, LLMChatJudge, OptionalJudgeInput
 
+if TYPE_CHECKING:
+    from giskard.agents.compat import BaseGenerator
+
 
 class WithGeneratorMixin(BaseModel):
-    generator: BaseGenerator | None = Field(
+    generator: BaseGeneratorField | None = Field(
         default=None,
         description="Generator for LLM evaluation. Defaults to the global default generator if None.",
     )
 
     @property
-    def _generator(self) -> BaseGenerator:
+    def _generator(self) -> "BaseGenerator":
         """Get the generator. If not set, return the global default generator."""
         return self.generator if self.generator is not None else get_default_generator()
 
@@ -53,7 +56,7 @@ class WithJudgeMixin(WithGeneratorMixin):
             "when None."
         ),
     )
-    generator: BaseGenerator | None = Field(default=None, exclude=True)
+    generator: BaseGeneratorField | None = Field(default=None, exclude=True)
 
     @model_validator(mode="before")
     @classmethod

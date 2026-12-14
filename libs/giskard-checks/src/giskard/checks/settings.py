@@ -1,17 +1,21 @@
 """Runtime and environment configuration for giskard-checks."""
 
+from typing import TYPE_CHECKING
+
 from giskard.agents import (
     BaseEmbeddingModel,
     EmbeddingModel,
     Generator,
 )
-from giskard.agents.compat import BaseGenerator
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .core.judge import BaseJudge, JudgeInput, LLMChatJudge
 
-_default_generator: BaseGenerator | None = None
+if TYPE_CHECKING:
+    from giskard.agents.compat import BaseGenerator
+
+_default_generator: "BaseGenerator | None" = None
 _default_judge: BaseJudge | None = None
 _default_embedding_model: BaseEmbeddingModel | None = None
 
@@ -78,7 +82,7 @@ def get_settings() -> GiskardChecksSettings:
     return GiskardChecksSettings()
 
 
-def set_default_generator(generator: BaseGenerator | str) -> None:
+def set_default_generator(generator: "BaseGenerator | str") -> None:
     """Set the default model for content generation.
 
     Judges also use this generator until a separate default judge is configured.
@@ -110,7 +114,7 @@ def set_default_generator(generator: BaseGenerator | str) -> None:
         _default_generator = generator
 
 
-def get_default_generator() -> BaseGenerator:
+def get_default_generator() -> "BaseGenerator":
     """Get the current default generator.
 
     Returns

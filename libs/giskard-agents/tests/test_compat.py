@@ -61,3 +61,19 @@ def test_legacy_workflow_use_does_not_import_any_llm(statement):
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip().splitlines()[-1] == "[]"
+
+
+def test_is_base_generator_covers_both_paths_without_importing_any_llm():
+    pytest.importorskip("any_llm")
+    code = (
+        "import sys\n"
+        "from giskard.agents import Generator\n"
+        "from giskard.agents.compat import is_base_generator\n"
+        "assert is_base_generator(Generator(model='openai/gpt-4o'))\n"
+        "assert not is_base_generator('x')\n"
+        "assert 'any_llm' not in sys.modules\n"
+        "from giskard.agents import LLMGenerator\n"
+        "assert is_base_generator(LLMGenerator(model='openai/gpt-4o'))\n"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr

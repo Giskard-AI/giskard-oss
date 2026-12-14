@@ -32,6 +32,7 @@ __all__ = [
     "ChatField",
     "BaseGeneratorField",
     "ChatMessageField",
+    "is_base_generator",
 ]
 
 _NEW_PATH_MODULE = f"{__package__}._v2"
@@ -53,6 +54,17 @@ def _legacy(name: str) -> Any:
         "BaseGenerator": LegacyBaseGenerator,
         "ChatMessage": LegacyChatMessage,
     }[name]
+
+
+def is_base_generator(value: Any) -> bool:
+    """``isinstance(value, BaseGenerator)`` without importing any-llm.
+
+    A new-path generator cannot exist until ``_v2`` has been imported.
+    """
+    if isinstance(value, LegacyBaseGenerator):
+        return True
+    new_path = sys.modules.get(_NEW_PATH_MODULE)
+    return new_path is not None and isinstance(value, new_path.LLMGenerator)
 
 
 class _LazyUnion:

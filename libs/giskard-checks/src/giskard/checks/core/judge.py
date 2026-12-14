@@ -1,7 +1,7 @@
 """Discriminated judge backends for LLM and System One Model evaluation."""
 
 import json
-from typing import Annotated, Any, ClassVar, override
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, override
 
 from giskard.agents import (
     BaseSOM,
@@ -13,7 +13,7 @@ from giskard.agents import (
     get_prompts_manager,
     resolve_som,
 )
-from giskard.agents.compat import BaseGenerator
+from giskard.agents.compat import BaseGeneratorField, is_base_generator
 from giskard.core import Discriminated, discriminated_base
 from giskard.core.messages import judged_text
 from giskard.llm.types import ChatMessage, UserMessage
@@ -194,7 +194,7 @@ class BaseJudge(Discriminated):
         """
         if isinstance(value, BaseJudge):
             judge: BaseJudge = value
-        elif isinstance(value, BaseGenerator):
+        elif is_base_generator(value):
             judge = LLMChatJudge(generator=value)
         elif isinstance(value, BaseSOM):
             judge = SOMJudge(model=value)
@@ -304,6 +304,9 @@ class BaseJudge(Discriminated):
         raise NotImplementedError
 
 
+if TYPE_CHECKING:
+    from giskard.agents.compat import BaseGenerator
+
 # Loose values accepted by ``BaseJudge.parse`` (and ``set_default_judge``).
 type JudgeInput = BaseJudge | BaseGenerator | BaseSOM | str | dict[str, Any]
 # Field annotation: static type is ``BaseJudge | None``; runtime accepts JudgeInput.
@@ -327,7 +330,7 @@ class LLMChatJudge(BaseJudge):
     >>> judge = LLMChatJudge(generator=Generator(model="openai/gpt-4o-mini"))
     """
 
-    generator: BaseGenerator | None = Field(
+    generator: BaseGeneratorField | None = Field(
         default=None,
         description=(
             "Generator used for evaluation. When None, the global default "
@@ -336,7 +339,7 @@ class LLMChatJudge(BaseJudge):
     )
 
     @property
-    def _generator(self) -> BaseGenerator:
+    def _generator(self) -> "BaseGenerator":
         if self.generator is not None:
             return self.generator
         # Local import: settings imports BaseJudge for default resolution.
