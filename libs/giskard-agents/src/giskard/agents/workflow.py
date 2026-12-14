@@ -279,7 +279,7 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
 
     generator: BaseGeneratorField
 
-    messages: list[ChatMessageField | MessageTemplate | TemplateReference] = Field(
+    messages: list[MessageTemplate | TemplateReference | ChatMessageField] = Field(
         default_factory=list
     )
     tools: dict[str, Tool] = Field(default_factory=dict)
