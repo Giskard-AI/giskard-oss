@@ -232,22 +232,11 @@ class Trace[InputType, OutputType](BaseModel, frozen=True):
     def _repr_prompt_(self) -> str:
         """Render the full trace for judges.
 
-        With zero or one session this is the plain JSON dump; with several,
-        interactions are grouped under one header per session. A subclass
+        The raw JSON dump of the whole trace: annotations and every interaction's
+        ``session`` field stay visible, in chronological order. A subclass
         defining its own ``_repr_prompt_`` replaces this and gets the full trace.
         """
-        full = self.full
-        sessions = full.sessions
-        if len(sessions) <= 1:
-            return json.dumps(full.model_dump(mode="json"), indent=4)
-
-        return "\n\n".join(
-            f"## Session: {name}\n"
-            + json.dumps(
-                [i.model_dump(mode="json") for i in view.interactions], indent=4
-            )
-            for name, view in sessions.items()
-        )
+        return json.dumps(self.full.model_dump(mode="json"), indent=4)
 
     def __rich_console__(
         self, console: Console, options: ConsoleOptions

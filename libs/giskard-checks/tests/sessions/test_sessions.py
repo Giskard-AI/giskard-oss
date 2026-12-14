@@ -117,10 +117,12 @@ def test_single_session_prompt_identical_to_json_dump():
     assert t.session("default")._repr_prompt_() == t._repr_prompt_()
 
 
-def test_multi_session_prompt_is_grouped_and_full():
-    p = _trace().session("x")._repr_prompt_()
-    assert p.index("## Session: v") < p.index("## Session: x")
-    assert '"a"' in p and '"b"' in p
+def test_multi_session_prompt_is_full_dump_with_annotations():
+    t = _trace().model_copy(update={"annotations": {"goal": "reach-the-vault"}})
+    p = t.session("x")._repr_prompt_()
+    assert p == json.dumps(t.model_dump(mode="json"), indent=4)
+    assert "reach-the-vault" in p
+    assert '"session": "v"' in p and '"session": "x"' in p
 
 
 def test_user_repr_prompt_not_overridden():
@@ -139,3 +141,11 @@ def test_rich_groups_sessions_with_global_numbers():
     out = c.export_text()
     assert out.index("Session v") < out.index("Interaction 1") < out.index("Session x")
     assert "Interaction 3" in out
+
+
+def test_som_messages_use_full_trace_even_for_an_empty_session_view():
+    from giskard.checks.core.judge import _som_messages_from_trace
+
+    view = _trace().session("nobody")
+    assert view.interactions == []
+    assert len(_som_messages_from_trace(view)) == 1

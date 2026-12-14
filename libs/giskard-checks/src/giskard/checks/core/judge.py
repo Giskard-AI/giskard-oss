@@ -114,7 +114,7 @@ async def _som_question_from_prompt(
 
 def _som_messages_from_trace(trace: Any) -> list[ChatMessage]:
     """Fence ``trace`` as the shared SOM conversation state (batch input)."""
-    if isinstance(trace, Trace) and not trace.interactions:
+    if isinstance(trace, Trace) and not trace.full.interactions:
         return []
 
     text = (
