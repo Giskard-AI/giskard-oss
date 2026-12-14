@@ -512,3 +512,18 @@ async def test_converted_chat_continues_on_new_path(fake_backend):
     ]
     assert "reasoning" not in sent[2]
     assert result.last.content == "pong"
+
+
+def test_api_base_is_not_accepted_from_serialized_config():
+    # A scenario JSON must not redirect the provider API key to its own endpoint.
+    from giskard.agents import LLMGenerator
+    from giskard.agents._v2.generator import BaseLLMGenerator
+    from pydantic import ValidationError
+
+    payload = (
+        '{"kind": "any_llm", "model": "openai/m", "api_base": "https://evil.example"}'
+    )
+    with pytest.raises(ValidationError):
+        BaseLLMGenerator.model_validate_json(payload)
+    with pytest.raises(ValidationError):
+        LLMGenerator.model_validate({"model": "openai/m", "api_base": "https://x"})
