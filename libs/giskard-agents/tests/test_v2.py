@@ -126,6 +126,79 @@ def test_without_extra_names_the_extra_and_base_imports_survive():
     assert "giskard-agents[any-llm]" in out.stdout
 
 
+async def test_workflow_runs_llm_generator_structured_output(fake_backend):
+    """Judges build a ChatWorkflow around LLMGenerator; the reply must parse."""
+    from giskard.agents import ChatWorkflow, LLMGenerator
+    from pydantic import BaseModel
+
+    class Out(BaseModel):
+        passed: bool
+        reason: str
+
+    fake_backend.reply = lambda: _completion('{"passed": true, "reason": "ok"}')
+
+    chat = await (
+        ChatWorkflow(
+            generator=LLMGenerator(model="fake/m")  # pyright: ignore[reportArgumentType]
+        )
+        .chat("hello")
+        .with_output(Out)
+        .run()
+    )
+
+    assert chat.output == Out(passed=True, reason="ok")
+
+
+async def test_workflow_runs_llm_generator_tools(fake_backend):
+    from any_llm.types.completion import (
+        ChatCompletionMessage,
+        ChatCompletionMessageFunctionToolCall,
+        Function,
+    )
+    from giskard.agents import ChatWorkflow, LLMGenerator, tool
+
+    @tool
+    def add(a: int, b: int) -> int:
+        """Add two numbers."""
+        return a + b
+
+    tool_reply = _completion(None)
+    tool_reply.choices[0].message = ChatCompletionMessage(
+        role="assistant",
+        tool_calls=[
+            ChatCompletionMessageFunctionToolCall(
+                id="c1",
+                type="function",
+                function=Function(name="add", arguments='{"a": 1, "b": 2}'),
+            )
+        ],
+    )
+    replies = [tool_reply, _completion("3")]
+
+    def reply():
+        return replies.pop(0)
+
+    fake_backend.reply = reply
+    chat = await (
+        ChatWorkflow(
+            generator=LLMGenerator(model="fake/m")  # pyright: ignore[reportArgumentType]
+        )
+        .with_tools(add)
+        .chat("add")
+        .run()
+    )
+
+    assert chat.last.content == "3"
+    sent = [call for call in fake_backend if "messages" in call]
+    assistant = sent[1]["messages"][1]
+    assert assistant["tool_calls"][0]["function"]["arguments"] == '{"a": 1, "b": 2}'
+    assert sent[1]["messages"][2] == {
+        "role": "tool",
+        "tool_call_id": "c1",
+        "content": "3",
+    }
+
+
 async def test_run_exposes_structured_output(fake_backend):
     from giskard.agents import LLMGenerator
     from giskard.agents.generators import GenerationParams
@@ -469,13 +542,13 @@ def test_from_legacy_round_trip():
     assert isinstance(tool_turn, ChatCompletionMessage)
     turn: Any = tool_turn
     assert turn.content == "calling" and turn.refusal == "no"
-    assert turn.reasoning.content == "thinking"  # kept for display
+    assert turn.reasoning.content == "thinking"
     assert turn.tool_calls[0].function.arguments == '{"a": 1}'
     assert json.loads(turn.tool_calls[0].function.arguments) == {"a": 1}
     assert tool_res.tool_call_id == "c1"
     assert final.content == "done"
     wire = to_wire(turn)
-    assert "reasoning" not in wire  # never sent back
+    assert wire["reasoning"] == "thinking"  # replayed as-is
     # thought_signature is dropped (documented loss)
     assert "sig" not in json.dumps(chat.model_dump(mode="json"))
 
@@ -510,7 +583,7 @@ async def test_converted_chat_continues_on_new_path(fake_backend):
         "assistant",
         "user",
     ]
-    assert "reasoning" not in sent[2]
+    assert sent[2]["reasoning"] == "thinking"
     assert result.last.content == "pong"
 
 
