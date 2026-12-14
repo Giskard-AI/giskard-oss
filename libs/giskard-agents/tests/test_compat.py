@@ -1,6 +1,8 @@
 import subprocess
 import sys
 
+import pytest
+
 
 def test_legacy_names_are_existing_classes():
     from giskard.agents import (
@@ -32,3 +34,13 @@ def test_compat_import_does_not_import_any_llm():
     )
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip() == "False"
+
+
+def test_compat_chat_message_works_in_isinstance_for_both_paths():
+    pytest.importorskip("any_llm")
+    from giskard.agents._v2.chat import InputMessage
+    from giskard.agents.compat import ChatMessage
+    from giskard.llm.types import UserMessage
+
+    assert isinstance(UserMessage(content="a"), ChatMessage)
+    assert isinstance(InputMessage(role="user", content="a"), ChatMessage)

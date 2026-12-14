@@ -666,8 +666,10 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
                     message.template_name, context_vars
                 )
                 rendered_messages.extend(typed(m) for m in template_messages)
-            else:
+            elif chat_type is LegacyChat:
                 rendered_messages.append(message)
+            else:
+                rendered_messages.append(chat_type.coerce_message(message))
         return rendered_messages
 
 

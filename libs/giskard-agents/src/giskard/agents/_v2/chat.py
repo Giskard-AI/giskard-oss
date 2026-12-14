@@ -55,6 +55,8 @@ class Chat[OutputType: BaseModel](BaseModel):
         if isinstance(message, ChatCompletionMessage | InputMessage):
             return message
         if isinstance(message, dict):
+            if message.get("role") == "assistant":
+                return ChatCompletionMessage.model_validate(message)
             return InputMessage.model_validate(message)
         from .bridge import legacy_message  # bridge imports this module
 

@@ -39,9 +39,11 @@ def __getattr__(name: str) -> Any:
 
         value = (
             legacy
-            | {"Chat": NewChat, "BaseGenerator": LLMGenerator, "ChatMessage": Message}[
-                name
-            ]
+            | {
+                "Chat": NewChat,
+                "BaseGenerator": LLMGenerator,
+                "ChatMessage": Message.__value__,
+            }[name]
         )
     globals()[name] = value
     return value

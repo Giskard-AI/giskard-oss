@@ -1,4 +1,5 @@
 import asyncio
+import re
 import weakref
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
@@ -145,6 +146,17 @@ class LLMGenerator(BaseLLMGenerator):
     ) -> ChatCompletion:
         merged = self.params.merge(params)
         kwargs = merged.model_dump(exclude={"tools"}, exclude_unset=True)
+        if fmt := kwargs.get("response_format"):
+            # A Pydantic class makes the SDK call parse(), which rejects
+            # non-strict tools; send the schema ourselves. Names must be
+            # [a-zA-Z0-9_-] (generics like Foo[int] contain brackets).
+            kwargs["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": re.sub(r"[^a-zA-Z0-9_-]", "_", fmt.__name__),
+                    "schema": fmt.model_json_schema(),
+                },
+            }
         if merged.tools:
             kwargs["tools"] = [
                 {
