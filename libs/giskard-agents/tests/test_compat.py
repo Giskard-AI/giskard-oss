@@ -44,3 +44,20 @@ def test_compat_chat_message_works_in_isinstance_for_both_paths():
 
     assert isinstance(UserMessage(content="a"), ChatMessage)
     assert isinstance(InputMessage(role="user", content="a"), ChatMessage)
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "from giskard.agents import ChatWorkflow",
+        "from giskard.agents import ChatWorkflow, Generator; ChatWorkflow(generator=Generator(model='openai/gpt-4o'))",
+        "import giskard.agents.workflow",
+    ],
+)
+def test_legacy_workflow_use_does_not_import_any_llm(statement):
+    pytest.importorskip("any_llm")
+    heavy = ("any_llm", "openai", "anthropic")
+    code = f"import sys; {statement}; print([m for m in {heavy!r} if m in sys.modules])"
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip().splitlines()[-1] == "[]"
