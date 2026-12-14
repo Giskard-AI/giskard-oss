@@ -138,7 +138,9 @@ async def test_workflow_runs_llm_generator_structured_output(fake_backend):
     fake_backend.reply = lambda: _completion('{"passed": true, "reason": "ok"}')
 
     chat = await (
-        ChatWorkflow(generator=LLMGenerator(model="fake/m"))
+        ChatWorkflow(
+            generator=LLMGenerator(model="fake/m")  # pyright: ignore[reportArgumentType]
+        )
         .chat("hello")
         .with_output(Out)
         .run()
@@ -178,7 +180,9 @@ async def test_workflow_runs_llm_generator_tools(fake_backend):
 
     fake_backend.reply = reply
     chat = await (
-        ChatWorkflow(generator=LLMGenerator(model="fake/m"))
+        ChatWorkflow(
+            generator=LLMGenerator(model="fake/m")  # pyright: ignore[reportArgumentType]
+        )
         .with_tools(add)
         .chat("add")
         .run()
