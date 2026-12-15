@@ -336,6 +336,17 @@ def suite_summary(result: "SuiteResult") -> RenderableType:
     grid.add_row(
         Text("duration", style="dim"), Text(format_duration(result.duration_ms)), "", ""
     )
+    usage = result.usage
+    if usage.total_tokens > 0:
+        grid.add_row(
+            Text("tokens", style="dim"),
+            Text(
+                f"in={usage.input_tokens} out={usage.output_tokens} "
+                f"total={usage.total_tokens}"
+            ),
+            "",
+            "",
+        )
     return Gutter(
         Group(Rule(Text("Summary", style="bold"), align="left", style="dim"), grid),
         top=1,
