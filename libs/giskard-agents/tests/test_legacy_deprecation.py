@@ -63,3 +63,11 @@ def test_each_legacy_generator_warns_separately():
         GiskardLLMGenerator(model="openai/gpt-4.1-nano")
         LiteLLMGenerator(model="openai/gpt-4.1-nano")
     assert len([w for w in caught if issubclass(w.category, FutureWarning)]) == 2
+
+
+def test_warning_points_at_the_users_line_not_pydantic():
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        GiskardLLMGenerator(model="openai/gpt-4.1-nano")  # the line a user must fix
+    (w,) = [w for w in caught if issubclass(w.category, FutureWarning)]
+    assert w.filename == __file__
