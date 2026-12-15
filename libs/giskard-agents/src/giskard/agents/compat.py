@@ -98,8 +98,12 @@ class _LazyUnion:
     def __get_pydantic_json_schema__(
         self, _core: core_schema.CoreSchema, handler: GetJsonSchemaHandler
     ) -> JsonSchemaValue:
-        # Schema generation is not import time, so loading any-llm here is fine.
-        return handler(_full_adapter(self._name).core_schema)
+        # Fixed schema: the validator above is a plain function pydantic cannot
+        # render, and delegating would import any-llm (absent without the extra).
+        return {
+            "type": "object",
+            "description": "Serialized value, discriminated by `kind`.",
+        }
 
 
 if TYPE_CHECKING:
