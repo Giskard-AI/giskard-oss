@@ -1,31 +1,18 @@
+import importlib.util
+import sys
+
 import pytest
 from giskard.agents import Generator
 from giskard.checks import get_default_generator, set_default_generator
 from giskard.checks.settings import GeneratorBackend
 
-any_llm = pytest.importorskip("any_llm")
-from giskard.agents import LLMGenerator  # noqa: E402
+# Only the tests that build or stub an any-llm generator need the extra.
+requires_any_llm = pytest.mark.skipif(
+    importlib.util.find_spec("any_llm") is None, reason="any-llm extra not installed"
+)
 
 
 def test_default_is_legacy():
-    assert type(get_default_generator()) is Generator
-
-
-def test_backend_option_selects_any_llm():
-    set_default_generator("openai/gpt-4o-mini", backend="any-llm")
-    assert isinstance(get_default_generator(), LLMGenerator)
-
-
-def test_env_var_selects_any_llm(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("GISKARD_GENERATOR_BACKEND", "any-llm")
-    assert isinstance(get_default_generator(), LLMGenerator)
-    set_default_generator("openai/gpt-4o-mini")
-    assert isinstance(get_default_generator(), LLMGenerator)
-
-
-def test_option_overrides_env(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("GISKARD_GENERATOR_BACKEND", "any-llm")
-    set_default_generator("openai/gpt-4o-mini", backend="legacy")
     assert type(get_default_generator()) is Generator
 
 
@@ -34,13 +21,44 @@ def test_backend_with_instance_rejected():
         set_default_generator(Generator(model="openai/gpt-4o-mini"), backend="legacy")
 
 
+def test_option_overrides_env(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("GISKARD_GENERATOR_BACKEND", "any-llm")
+    set_default_generator("openai/gpt-4o-mini", backend="legacy")
+    assert type(get_default_generator()) is Generator
+
+
+def test_any_llm_without_extra_raises_install_hint(monkeypatch: pytest.MonkeyPatch):
+    import giskard.agents
+
+    # Simulate a missing extra: the lazy LLMGenerator export imports ._v2.
+    monkeypatch.delitem(vars(giskard.agents), "LLMGenerator", raising=False)
+    monkeypatch.setitem(sys.modules, "giskard.agents._v2", None)
+    with pytest.raises(ImportError, match=r"giskard-agents\[any-llm\]"):
+        set_default_generator("openai/gpt-4o-mini", backend="any-llm")
+
+
+@requires_any_llm
+def test_backend_option_selects_any_llm():
+    from giskard.agents import LLMGenerator
+
+    set_default_generator("openai/gpt-4o-mini", backend="any-llm")
+    assert isinstance(get_default_generator(), LLMGenerator)
+
+
+@requires_any_llm
+def test_env_var_selects_any_llm(monkeypatch: pytest.MonkeyPatch):
+    from giskard.agents import LLMGenerator
+
+    monkeypatch.setenv("GISKARD_GENERATOR_BACKEND", "any-llm")
+    assert isinstance(get_default_generator(), LLMGenerator)
+    set_default_generator("openai/gpt-4o-mini")
+    assert isinstance(get_default_generator(), LLMGenerator)
+
+
 def _patch_backends(monkeypatch: pytest.MonkeyPatch, text: str) -> None:
     """Make both generator classes answer ``text`` without any network call."""
-    from any_llm.types.completion import (  # pyright: ignore[reportMissingImports]
-        ChatCompletion,
-        ChatCompletionMessage,
-        Choice,
-    )
+    from any_llm.types.completion import ChatCompletion, ChatCompletionMessage, Choice
+    from giskard.agents import LLMGenerator
     from giskard.llm.types import AssistantMessage, CompletionResponse
     from giskard.llm.types import Choice as LegacyChoice
 
@@ -74,6 +92,7 @@ def _patch_backends(monkeypatch: pytest.MonkeyPatch, text: str) -> None:
     monkeypatch.setattr(LLMGenerator, "complete", new)
 
 
+@requires_any_llm
 @pytest.mark.parametrize("backend", ["legacy", "any-llm"])
 async def test_check_runs_with_each_backend(
     backend: GeneratorBackend, monkeypatch: pytest.MonkeyPatch
@@ -84,3 +103,14 @@ async def test_check_runs_with_each_backend(
     set_default_generator("openai/gpt-4o-mini", backend=backend)
     result = await Conformity(rule="Be polite.").run(Trace())
     assert result.status == CheckStatus.PASS
+
+
+@requires_any_llm
+def test_string_judge_uses_selected_backend(monkeypatch: pytest.MonkeyPatch):
+    from giskard.agents import LLMGenerator
+    from giskard.checks import BaseJudge, LLMChatJudge
+
+    monkeypatch.setenv("GISKARD_GENERATOR_BACKEND", "any-llm")
+    judge = BaseJudge.parse("openai/gpt-4o")
+    assert isinstance(judge, LLMChatJudge)
+    assert isinstance(judge.generator, LLMGenerator)

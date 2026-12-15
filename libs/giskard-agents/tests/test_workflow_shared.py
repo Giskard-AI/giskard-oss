@@ -1,6 +1,7 @@
 """One ChatWorkflow loop serves both the legacy and the any-llm path (ENG-2341)."""
 
 import json
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -250,3 +251,76 @@ async def test_workflow_error_message_includes_underlying_cause(start):
 
     with pytest.raises(WorkflowError, match="validation error"):
         await wf.chat("go").with_output(Answer, num_retries=0).run()
+
+
+@pytest.mark.any_llm
+async def test_new_path_accepts_assistant_dict_message(monkeypatch):
+    wf = _new(monkeypatch, [("ok", [])])
+
+    chat = await wf.chat({"role": "assistant", "content": "earlier"}).run()  # type: ignore[arg-type]
+
+    assert chat.messages[0].role == "assistant"
+    assert content_text(chat.messages[0].content) == "earlier"
+
+
+@pytest.mark.any_llm
+async def test_new_path_coerces_constructor_messages(monkeypatch):
+    from giskard.llm.types import UserMessage
+
+    wf = _new(monkeypatch, [("ok", [])])
+    wf = ChatWorkflow(generator=wf.generator, messages=[UserMessage(content="hi")])
+
+    chat = await wf.run()
+
+    assert chat.messages[0].role == "user"
+    assert content_text(chat.messages[0].content) == "hi"
+
+
+@pytest.mark.any_llm
+async def test_response_format_is_sent_as_json_schema_dict(monkeypatch):
+    """A Pydantic class makes the SDK call parse(), which rejects non-strict tools."""
+    from any_llm import AnyLLM
+    from any_llm.types.completion import (
+        ChatCompletion,
+        ChatCompletionMessage,
+        Choice,
+    )
+    from giskard.agents import LLMGenerator
+    from giskard.agents.generators import GenerationParams
+
+    class Generic[T](BaseModel):
+        value: int
+
+    sent: dict[str, Any] = {}
+
+    class Fake:
+        async def acompletion(self, **kwargs):
+            sent.update(kwargs)
+            return ChatCompletion(
+                id="x",
+                created=0,
+                model="fake",
+                object="chat.completion",
+                choices=[
+                    Choice(
+                        index=0,
+                        finish_reason="stop",
+                        message=ChatCompletionMessage(
+                            role="assistant", content=json.dumps({"value": 1})
+                        ),
+                    )
+                ],
+            )
+
+    monkeypatch.setattr(AnyLLM, "create", staticmethod(lambda *a, **k: Fake()))
+    gen = LLMGenerator(
+        model="fake/m", params=GenerationParams(response_format=Generic[int])
+    )
+
+    chat = await gen.chat("go").run()
+
+    fmt = sent["response_format"]
+    assert fmt["type"] == "json_schema"
+    assert fmt["json_schema"]["name"] == "Generic_int_"
+    assert fmt["json_schema"]["schema"] == Generic[int].model_json_schema()
+    assert chat.output.value == 1  # type: ignore[attr-defined]

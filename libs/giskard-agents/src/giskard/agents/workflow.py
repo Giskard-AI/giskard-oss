@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from enum import StrEnum
 from importlib.util import find_spec
 from typing import (
+    TYPE_CHECKING,
     Any,
     Generic,
     Literal,
@@ -26,13 +27,16 @@ from giskard.llm.utils import deserialize_arguments
 from pydantic import BaseModel, Field, ValidationError
 
 from .chat import LegacyChat
-from .compat import BaseGenerator, Chat, ChatMessage
+from .compat import BaseGeneratorField, ChatField, ChatMessageField
 from .context import RunContext
 from .errors.serializable import Error
 from .errors.workflow_errors import ModelRefusalError, WorkflowError
 from .generators import GenerationParams
 from .templates import MessageTemplate, PromptsManager, Trusted, get_prompts_manager
 from .tools.tool import Tool
+
+if TYPE_CHECKING:
+    from .compat import BaseGenerator, Chat, ChatMessage  # noqa: F401
 
 
 class TemplateReference(BaseModel):
@@ -63,8 +67,8 @@ class WorkflowStep(BaseModel):
     step_type: StepType
     workflow: "ChatWorkflow[Any]"
     # Runtime unions (legacy | any-llm) are not subscriptable, hence bare Chat.
-    chat: Chat
-    message: ChatMessage
+    chat: ChatField
+    message: ChatMessageField
     previous: "WorkflowStep | None" = Field(default=None)
 
 
@@ -168,7 +172,9 @@ class _StepRunner:
             if not tool_calls(message):
                 break
 
-    async def _run_tools(self, chat: "Chat[Any]") -> AsyncGenerator[ChatMessage, None]:
+    async def _run_tools(
+        self, chat: "Chat[Any]"
+    ) -> AsyncGenerator["ChatMessage", None]:
         if not chat.messages:
             return
 
@@ -199,7 +205,7 @@ class _StepRunner:
                 tool_call.id, tool_content
             )
 
-    async def _run_completion(self, chat: "Chat[Any]") -> ChatMessage:
+    async def _run_completion(self, chat: "Chat[Any]") -> "ChatMessage":
         # Determine if strict output parsing is enabled
         strict_parsing = chat.output_model and self._workflow.output_model_strict
         if strict_parsing:
@@ -225,7 +231,7 @@ class _StepRunner:
 
     async def _run_completion_with_output_validation(
         self, chat: "Chat[OutputType]", output_model: type[OutputType]
-    ) -> ChatMessage:
+    ) -> "ChatMessage":
         response = await self._workflow.generator.complete(chat.messages, self._params)
 
         if not response.choices:
@@ -271,9 +277,9 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
         Error handling behavior.
     """
 
-    generator: BaseGenerator
+    generator: BaseGeneratorField
 
-    messages: list[ChatMessage | MessageTemplate | TemplateReference] = Field(
+    messages: list[MessageTemplate | TemplateReference | ChatMessageField] = Field(
         default_factory=list
     )
     tools: dict[str, Tool] = Field(default_factory=dict)
@@ -297,7 +303,7 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
 
     def chat(
         self,
-        message: str | ChatMessage | ChatMessageParam | MessageTemplate,
+        message: "str | ChatMessage | ChatMessageParam | MessageTemplate",
         role: Literal["user", "assistant", "system", "developer"] = "user",
         *,
         as_template: bool = False,
@@ -642,7 +648,7 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
 
             yield result
 
-    async def _render_messages(self) -> list[ChatMessage]:
+    async def _render_messages(self) -> "list[ChatMessage]":
         rendered_messages: list[ChatMessage] = []
         context_vars = {}
         if self.output_model is not None:
@@ -650,7 +656,7 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
         context_vars.update(self.inputs)
         chat_type = self._chat_type()
 
-        def typed(message: Any) -> ChatMessage:
+        def typed(message: Any) -> "ChatMessage":
             # Templates render (role, text); the path's chat builds the typed message.
             if chat_type is LegacyChat:
                 return message
@@ -666,8 +672,10 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
                     message.template_name, context_vars
                 )
                 rendered_messages.extend(typed(m) for m in template_messages)
-            else:
+            elif chat_type is LegacyChat:
                 rendered_messages.append(message)
+            else:
+                rendered_messages.append(chat_type.coerce_message(message))
         return rendered_messages
 
 

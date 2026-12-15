@@ -35,7 +35,8 @@ def _azure_kwargs() -> dict[str, Any]:
         pytest.skip("AZURE_API_KEY / AZURE_API_BASE not set")
     # any-llm's azureopenai provider reads AZURE_OPENAI_API_KEY.
     os.environ.setdefault("AZURE_OPENAI_API_KEY", key)
-    return {"api_base": base.rstrip("/") + "/openai/v1/"}
+    os.environ.setdefault("AZURE_OPENAI_ENDPOINT", base.rstrip("/") + "/openai/v1/")
+    return {}
 
 
 def _anthropic_kwargs() -> dict[str, Any]:

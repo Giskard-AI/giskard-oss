@@ -19,6 +19,14 @@
         "root": "libs/giskard-agents/tests/functional",
         "reportMissingImports": "none"
       },
+      {
+        "root": "libs/giskard-checks/tests/test_generator_backend.py",
+        "reportMissingImports": "none"
+      },
+      {
+        "root": "libs/giskard-scan/tests/test_generator_backend.py",
+        "reportMissingImports": "none"
+      },
       { "root": "libs/giskard-agents/src" },
       { "root": "libs/giskard-checks/src" },
       {

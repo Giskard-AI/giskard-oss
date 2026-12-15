@@ -1,3 +1,4 @@
+import json
 from typing import Any, Literal
 
 from any_llm.types.completion import ChatCompletionMessage
@@ -31,9 +32,23 @@ type Message = ChatCompletionMessage | InputMessage
 
 def to_wire(message: Message) -> dict[str, Any]:
     """OpenAI-format dict for any-llm, without unset (None) fields."""
-    # Reasoning is display-only, never replayed to a provider.
-    exclude = {"reasoning"} if isinstance(message, ChatCompletionMessage) else None
-    return message.model_dump(exclude_none=True, exclude=exclude)
+    # Reasoning is replayed: Anthropic rebuilds its signed thinking block from it
+    # and DeepSeek-style backends take it as-is.
+    dumped = message.model_dump(exclude_none=True)
+    # Legacy AssistantMessage stores arguments as a dict. OpenAI wire format,
+    # and any-llm's Function type, require a JSON string.
+    calls = dumped.get("tool_calls")
+    if isinstance(calls, list):
+        for call in calls:
+            function = call.get("function") if isinstance(call, dict) else None
+            if not isinstance(function, dict):
+                continue
+            arguments = function.get("arguments")
+            if not isinstance(arguments, str):
+                function["arguments"] = json.dumps(
+                    arguments if arguments is not None else {}
+                )
+    return dumped
 
 
 class Chat[OutputType: BaseModel](BaseModel):
@@ -55,6 +70,8 @@ class Chat[OutputType: BaseModel](BaseModel):
         if isinstance(message, ChatCompletionMessage | InputMessage):
             return message
         if isinstance(message, dict):
+            if message.get("role") == "assistant":
+                return ChatCompletionMessage.model_validate(message)
             return InputMessage.model_validate(message)
         from .bridge import legacy_message  # bridge imports this module
 

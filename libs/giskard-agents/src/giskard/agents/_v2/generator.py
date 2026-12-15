@@ -1,4 +1,5 @@
 import asyncio
+import re
 import weakref
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
@@ -72,7 +73,6 @@ class LLMGenerator(BaseLLMGenerator):
     model: str = Field(
         description="'<provider>/<model>', e.g. 'gemini/gemini-3.5-flash'"
     )
-    api_base: str | None = None
     params: GenerationParams = Field(default_factory=GenerationParams)
     # Retries on by default, like ``GiskardLLMGenerator``; pass ``None`` to disable.
     retry_policy: RetryPolicy | None = Field(default_factory=RetryPolicy)
@@ -90,13 +90,14 @@ class LLMGenerator(BaseLLMGenerator):
         # A client holds its loop, so the weak key alone never frees a closed one.
         for closed in [lp for lp in self._clients if lp.is_closed()]:
             del self._clients[closed]
-        key = (self.model, self.api_base)
+        key = self.model
         cached = self._clients.get(loop)
         if cached is None or cached[0] != key:
             # max_retries=0: RetryPolicy is the only retry layer.
-            client = AnyLLM.create(
-                provider, api_base=self.api_base, unified_exceptions=True, max_retries=0
-            )
+            # No api_base: the endpoint comes only from the provider's env var
+            # (e.g. OPENAI_BASE_URL), never from serialized scenarios, which could
+            # otherwise redirect the provider API key to an attacker's host.
+            client = AnyLLM.create(provider, unified_exceptions=True, max_retries=0)
             cached = self._clients[loop] = (key, client)
         return cached[1], name
 
@@ -145,6 +146,17 @@ class LLMGenerator(BaseLLMGenerator):
     ) -> ChatCompletion:
         merged = self.params.merge(params)
         kwargs = merged.model_dump(exclude={"tools"}, exclude_unset=True)
+        if fmt := kwargs.get("response_format"):
+            # A Pydantic class makes the SDK call parse(), which rejects
+            # non-strict tools; send the schema ourselves. Names must be
+            # [a-zA-Z0-9_-] (generics like Foo[int] contain brackets).
+            kwargs["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": re.sub(r"[^a-zA-Z0-9_-]", "_", fmt.__name__),
+                    "schema": fmt.model_json_schema(),
+                },
+            }
         if merged.tools:
             kwargs["tools"] = [
                 {
