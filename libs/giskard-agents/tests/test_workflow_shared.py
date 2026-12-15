@@ -322,7 +322,10 @@ async def test_response_format_is_sent_as_json_schema_dict(monkeypatch):
     fmt = sent["response_format"]
     assert fmt["type"] == "json_schema"
     assert fmt["json_schema"]["name"] == "Generic_int_"
-    assert fmt["json_schema"]["schema"] == Generic[int].model_json_schema()
+    assert fmt["json_schema"]["schema"] == {
+        **Generic[int].model_json_schema(),
+        "additionalProperties": False,
+    }
     assert chat.output.value == 1  # type: ignore[attr-defined]
 
 
