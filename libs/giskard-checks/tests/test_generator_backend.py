@@ -56,6 +56,15 @@ def test_env_var_selects_any_llm(monkeypatch: pytest.MonkeyPatch):
     assert isinstance(get_default_generator(), LLMGenerator)
 
 
+def test_settings_generator_reused_until_config_changes(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    first = get_default_generator()
+    assert get_default_generator() is first
+    monkeypatch.setenv("GISKARD_CHECKS_DEFAULT_MODEL", "openai/gpt-4o")
+    assert get_default_generator() is not first
+
+
 def _patch_backends(monkeypatch: pytest.MonkeyPatch, text: str) -> None:
     """Make both generator classes answer ``text`` without any network call."""
     from any_llm.types.completion import ChatCompletion, ChatCompletionMessage, Choice

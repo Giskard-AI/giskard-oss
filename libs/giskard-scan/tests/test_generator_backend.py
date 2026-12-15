@@ -46,6 +46,7 @@ async def test_recommendation_with_each_backend(
     monkeypatch.setattr(
         "giskard.checks.settings._default_generator", None
     )  # restored on teardown
+    monkeypatch.setattr("giskard.checks.settings._default_backend", None)
     set_default_generator("openai/gpt-4o-mini", backend=backend)
 
     failing = (
