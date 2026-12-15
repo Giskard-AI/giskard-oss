@@ -24,11 +24,17 @@ def test_legacy_default_warns_once():
         warnings.simplefilter("always")
         settings.get_default_generator()
         settings.get_default_generator()
-    msgs = [
-        str(w.message) for w in _dep(caught) if "default generator" in str(w.message)
-    ]
-    assert len(msgs) == 1
-    assert "any-llm" in msgs[0]
+    assert len(_dep(caught)) == 1  # no second "GiskardLLMGenerator" warning
+    assert "default generator" in str(_dep(caught)[0].message)
+    assert "any-llm" in str(_dep(caught)[0].message)
+
+
+def test_env_chosen_legacy_backend_does_not_warn(monkeypatch):
+    monkeypatch.setenv("GISKARD_CHECKS_GENERATOR_BACKEND", "legacy")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        settings.get_default_generator()
+    assert not [w for w in _dep(caught) if "default generator" in str(w.message)]
 
 
 def test_explicit_legacy_backend_does_not_warn_about_default():

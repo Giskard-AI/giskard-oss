@@ -1,5 +1,6 @@
 """Runtime and environment configuration for giskard-checks."""
 
+import os
 import warnings
 from importlib.util import find_spec
 from typing import Any, Literal, cast, get_args
@@ -10,6 +11,7 @@ from giskard.agents import (
     Generator,
 )
 from giskard.agents.compat import BaseGenerator
+from giskard.agents.generators._deprecation import silenced
 from pydantic import Field, field_validator
 from pydantic.experimental.missing_sentinel import MISSING
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -110,7 +112,7 @@ def _warn_legacy_default() -> None:
         "`pip install giskard-agents[any-llm]`); the default will switch in a "
         "future release.",
         FutureWarning,
-        stacklevel=3,
+        skip_file_prefixes=(os.path.dirname(__file__),),
     )
 
 
@@ -143,7 +145,9 @@ def _build_generator(model: str, backend: GeneratorBackend) -> BaseGenerator:
             ) from e
         # shortcut: compat.BaseGenerator is statically legacy-only, so cast.
         return cast(Any, LLMGenerator(model=model))
-    return Generator(model=model)
+    # The default-backend warning already covers this build.
+    with silenced():
+        return Generator(model=model)
 
 
 def set_default_generator(
@@ -207,7 +211,11 @@ def get_default_generator() -> BaseGenerator:
     if _default_generator is not None:
         return _default_generator
     key = (get_settings().default_model, _resolve_backend())
-    if key[1] == "legacy":
+    # Warn only for the built-in default, not an explicit env/backend choice.
+    if (
+        key[1] == "legacy"
+        and "generator_backend" not in get_settings().model_fields_set
+    ):
         _warn_legacy_default()
     # Reuse across calls: each any-llm generator opens its own client.
     if _settings_generator is None or _settings_generator[0] != key:

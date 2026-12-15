@@ -41,3 +41,11 @@ def test_warning_visible_under_default_filters():
         check=True,
     ).stderr
     assert "giskard-llm is deprecated" in stderr
+
+
+def test_submodule_attributes_still_resolve_silently():
+    assert "Warning" not in _run(
+        "import giskard.llm\n"
+        "giskard.llm.errors.LLMError, giskard.llm.routing.acompletion, "
+        "giskard.llm.retry.should_retry"
+    )

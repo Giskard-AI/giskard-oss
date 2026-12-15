@@ -1,9 +1,13 @@
 import os
 import warnings
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 import pydantic
 
 _warned: set[str] = set()
+_silenced: ContextVar[bool] = ContextVar("_silenced", default=False)
 # Frames inside pydantic (model_post_init runs there) or this package are not the
 # caller to blame: point the warning at the first frame outside them.
 _SKIP = (
@@ -12,9 +16,19 @@ _SKIP = (
 )
 
 
+@contextmanager
+def silenced() -> Iterator[None]:
+    """Library-internal builds: no warning, and the key stays free for user code."""
+    token = _silenced.set(True)
+    try:
+        yield
+    finally:
+        _silenced.reset(token)
+
+
 def warn_once(key: str, subject: str) -> None:
     """Emit one FutureWarning per ``key`` (DeprecationWarning is hidden by default)."""
-    if key in _warned:
+    if _silenced.get() or key in _warned:
         return
     _warned.add(key)
     warnings.warn(
