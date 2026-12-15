@@ -48,3 +48,18 @@ def test_plain_property_is_not_selectable():
 def test_default_trace_dump_has_no_selectables():
     assert "last" not in Trace[str, Any]().model_dump()
     assert Trace[str, Any]().model_dump(context={"select": True})["last"] is None
+
+
+def test_select_dump_honors_exclude_none():
+    dumped = Trace[str, Any]().model_dump(context={"select": True}, exclude_none=True)
+    assert "last" not in dumped
+
+
+def test_overriding_selectable_with_plain_property_hides_it():
+    class Hidden(ConvTrace, frozen=True):
+        @property
+        def conversation_id(self) -> str | None:
+            return "leak"
+
+    dumped = Hidden(interactions=[]).model_dump(context={"select": True})
+    assert "conversation_id" not in dumped

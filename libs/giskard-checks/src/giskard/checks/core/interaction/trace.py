@@ -85,14 +85,18 @@ class Trace[InputType, OutputType](BaseModel, frozen=True):
     ) -> dict[str, Any]:
         data: dict[str, Any] = handler(self)
         if info.context and info.context.get("select"):
-            for cls in reversed(type(self).__mro__):
-                for name, attr in vars(cls).items():
-                    if isinstance(attr, selectable):
-                        data[name] = _ANY.dump_python(
-                            getattr(self, name),
-                            mode="json" if info.mode_is_json() else "python",
-                            context=info.context,
-                        )
+            for name in dir(type(self)):
+                if not isinstance(getattr(type(self), name, None), selectable):
+                    continue
+                value = _ANY.dump_python(
+                    getattr(self, name),
+                    mode="json" if info.mode_is_json() else "python",
+                    by_alias=info.by_alias,
+                    exclude_none=info.exclude_none,
+                    context=info.context,
+                )
+                if value is not None or not info.exclude_none:
+                    data[name] = value
         return data
 
     @selectable
