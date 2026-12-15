@@ -58,6 +58,8 @@ def test_scan_entrypoints_expose_shared_explicit_kwargs():
     for name in SHARED_SCAN_DEFAULTS:
         assert quality_params[name].default == vulnerability_params[name].default
 
+    # Bounded by default so large scans don't flood provider rate limits.
+    assert quality_params["max_concurrency"].default == 16
     assert quality_params["group_by"].default == "component"
     assert vulnerability_params["group_by"].default == "threat-type"
 

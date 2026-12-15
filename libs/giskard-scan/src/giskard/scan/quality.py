@@ -18,7 +18,7 @@ from .generators.knowledge_base import (
     SycophancyScenarioGenerator,
 )
 from .registry import SuiteGeneratorRegistry
-from .types import resolve_scan_options
+from .types import DEFAULT_MAX_CONCURRENCY, resolve_scan_options
 from .utils.knowledge_base import KnowledgeBase, normalize_knowledge_base
 from .utils.recommendation import generate_quality_recommendation
 
@@ -48,7 +48,7 @@ async def quality_scan[InputType, OutputType, TraceType: Trace](  # pyright: ign
     seed: int = 42,
     group_by: str | None = "component",
     parallel: bool = True,
-    max_concurrency: int | None = None,
+    max_concurrency: int | None = DEFAULT_MAX_CONCURRENCY,
     return_exception: bool = False,
     target_mode: TargetMode = DEFAULT_TARGET_MODE,
 ) -> SuiteResult:
@@ -83,7 +83,9 @@ async def quality_scan[InputType, OutputType, TraceType: Trace](  # pyright: ign
         *execution*; scenario *generation* always runs generators concurrently
         via :func:`~giskard.scan.catalog.generate_suite`.
     max_concurrency : int, optional
-        Cap on concurrent scenarios when ``parallel=True``. ``None`` runs all
+        Cap on concurrent scenarios when ``parallel=True``. Defaults to
+        :data:`~giskard.scan.types.DEFAULT_MAX_CONCURRENCY` (16), which keeps
+        large scans under typical provider rate limits. ``None`` runs all
         scenarios at once (provider rate limits become the effective cap).
         When ``parallel=False``, a valid value has no effect on scheduling,
         but invalid values are still rejected.
