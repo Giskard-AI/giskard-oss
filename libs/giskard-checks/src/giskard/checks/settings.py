@@ -20,7 +20,6 @@ _default_embedding_model: BaseEmbeddingModel | None = None
 
 DEFAULT_MODEL = "openai/gpt-4o-mini"
 DEFAULT_EMBEDDING_MODEL = "text-embedding-3-small"
-GENERATOR_BACKEND_ENV_VAR = "GISKARD_GENERATOR_BACKEND"
 GeneratorBackend = Literal["legacy", "any-llm"]
 MAX_REPORTED_FAILURES_ENV_VAR = "GISKARD_CHECKS_MAX_REPORTED_FAILURES"
 
@@ -57,7 +56,6 @@ class GiskardChecksSettings(BaseSettings):
     )
     generator_backend: GeneratorBackend = Field(
         default="legacy",
-        validation_alias=GENERATOR_BACKEND_ENV_VAR,
         description=(
             "Backend for generators built from model strings: 'legacy' (default) "
             "or 'any-llm' (requires the any-llm extra)."
@@ -121,7 +119,7 @@ def set_default_generator(
         :class:`~giskard.agents.Generator`.
     backend : {"legacy", "any-llm"}, optional
         Backend used to build a generator from a model string. Defaults to
-        :envvar:`GISKARD_GENERATOR_BACKEND`, then ``"legacy"``. Ignored (and
+        :envvar:`GISKARD_CHECKS_GENERATOR_BACKEND`, then ``"legacy"``. Ignored (and
         rejected) when a generator instance is passed.
 
     Examples
