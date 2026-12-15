@@ -6,6 +6,7 @@ from enum import StrEnum
 from importlib.util import find_spec
 from typing import (
     TYPE_CHECKING,
+    Annotated,
     Any,
     Generic,
     Literal,
@@ -191,12 +192,15 @@ class _StepRunner:
             tool = self._workflow.tools[tool_name]
             try:
                 raw = tool_call.function.arguments
+                # "" means no arguments (some OpenAI-compatible backends emit it).
                 arguments = (
-                    deserialize_arguments(raw) if isinstance(raw, str) else dict(raw)
+                    deserialize_arguments(raw or "{}")
+                    if isinstance(raw, str)
+                    else dict(raw)
                 )
                 if not isinstance(arguments, dict):
                     raise ValueError("Tool arguments must be a JSON object.")
-            except ValueError as err:
+            except (ValueError, RecursionError) as err:
                 # Report to the model rather than abort the run, so it can retry.
                 tool_content = f"Error: {err}"
             else:
@@ -279,9 +283,14 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
 
     generator: BaseGeneratorField
 
-    messages: list[MessageTemplate | TemplateReference | ChatMessageField] = Field(
-        default_factory=list
-    )
+    # left_to_right: the lenient message validator would otherwise swallow a
+    # TemplateReference dict as an empty AssistantMessage on round-trip.
+    messages: list[
+        Annotated[
+            MessageTemplate | TemplateReference | ChatMessageField,
+            Field(union_mode="left_to_right"),
+        ]
+    ] = Field(default_factory=list)
     tools: dict[str, Tool] = Field(default_factory=dict)
     inputs: dict[str, Any] = Field(default_factory=dict)
     output_model: type[OutputType] | None = Field(default=None)
@@ -295,9 +304,9 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
         """The Chat class of the generator's path; used for construction only."""
         if find_spec("any_llm") is not None:
             from ._v2 import Chat as NewChat
-            from ._v2 import LLMGenerator
+            from ._v2.generator import BaseLLMGenerator
 
-            if isinstance(self.generator, LLMGenerator):
+            if isinstance(self.generator, BaseLLMGenerator):
                 return NewChat
         return LegacyChat
 

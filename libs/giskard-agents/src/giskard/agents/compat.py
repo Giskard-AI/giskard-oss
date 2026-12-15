@@ -102,14 +102,14 @@ def __getattr__(name: str) -> Any:
     value: Any = legacy
     if find_spec("any_llm") is not None:
         from ._v2 import Chat as NewChat
-        from ._v2 import LLMGenerator
         from ._v2.chat import Message
+        from ._v2.generator import BaseLLMGenerator
 
         value = (
             legacy
             | {
                 "Chat": NewChat,
-                "BaseGenerator": LLMGenerator,
+                "BaseGenerator": BaseLLMGenerator,
                 "ChatMessage": Message.__value__,
             }[name]
         )

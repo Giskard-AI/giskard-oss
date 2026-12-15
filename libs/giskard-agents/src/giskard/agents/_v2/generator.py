@@ -1,5 +1,4 @@
 import asyncio
-import re
 import weakref
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
@@ -14,7 +13,9 @@ from any_llm.exceptions import (
 )
 from any_llm.types.completion import ChatCompletion
 from giskard.core import BaseRateLimiter, Discriminated, discriminated_base
-from pydantic import ConfigDict, Field, PrivateAttr
+from giskard.llm.types._serialization import close_object_schemas
+from giskard.llm.utils import sanitize_schema_name
+from pydantic import ConfigDict, Field, PrivateAttr, field_validator
 
 from ..generators._types import GenerationParams
 from ..generators.middleware import (
@@ -25,7 +26,11 @@ from ..generators.middleware import (
     compose_middlewares,
     update_retry_policy,
 )
-from .chat import Message, to_wire
+from .chat import Chat, Message, to_wire
+
+# shortcut: fixed list mirroring the legacy registry (any-llm has ~55 providers,
+# incl. keyless loopback ones); make it configurable when a new provider is needed.
+_PROVIDERS = frozenset({"openai", "gemini", "anthropic", "azure", "azureopenai"})
 
 _RETRYABLE = (RateLimitError, ProviderError, UpstreamProviderError, GatewayTimeoutError)
 
@@ -82,10 +87,26 @@ class LLMGenerator(BaseLLMGenerator):
     # One client per running loop: its connection pool is bound to that loop.
     _clients: Any = PrivateAttr(default_factory=weakref.WeakKeyDictionary)
 
-    def _client(self) -> tuple[AnyLLM, str]:
-        provider, _, name = self.model.partition("/")
+    @staticmethod
+    def _split_model(model: str) -> tuple[str, str]:
+        provider, _, name = model.partition("/")
+        provider = provider.strip().lower()
         if not name:
-            raise ValueError(f"Expected '<provider>/<model>', got {self.model!r}")
+            raise ValueError(f"Expected '<provider>/<model>', got {model!r}")
+        if provider not in _PROVIDERS:
+            raise ValueError(
+                f"Provider {provider!r} is not allowed; use one of {sorted(_PROVIDERS)}"
+            )
+        return provider, name
+
+    @field_validator("model")
+    @classmethod
+    def _check_model(cls, model: str) -> str:
+        cls._split_model(model)
+        return model
+
+    def _client(self) -> tuple[AnyLLM, str]:
+        provider, name = self._split_model(self.model)
         loop = asyncio.get_running_loop()
         # A client holds its loop, so the weak key alone never frees a closed one.
         for closed in [lp for lp in self._clients if lp.is_closed()]:
@@ -93,11 +114,18 @@ class LLMGenerator(BaseLLMGenerator):
         key = self.model
         cached = self._clients.get(loop)
         if cached is None or cached[0] != key:
-            # max_retries=0: RetryPolicy is the only retry layer.
+            # max_retries=0: RetryPolicy is the only retry layer (providers that
+            # cannot set it, e.g. azure, reject the argument, so it is omitted).
             # No api_base: the endpoint comes only from the provider's env var
             # (e.g. OPENAI_BASE_URL), never from serialized scenarios, which could
             # otherwise redirect the provider API key to an attacker's host.
-            client = AnyLLM.create(provider, unified_exceptions=True, max_retries=0)
+            retries: dict[str, Any] = (
+                {}
+                if AnyLLM.get_provider_class(provider).MAX_RETRIES_SUPPORT
+                == "unsupported"
+                else {"max_retries": 0}
+            )
+            client = AnyLLM.create(provider, unified_exceptions=True, **retries)
             cached = self._clients[loop] = (key, client)
         return cached[1], name
 
@@ -148,13 +176,14 @@ class LLMGenerator(BaseLLMGenerator):
         kwargs = merged.model_dump(exclude={"tools"}, exclude_unset=True)
         if fmt := kwargs.get("response_format"):
             # A Pydantic class makes the SDK call parse(), which rejects
-            # non-strict tools; send the schema ourselves. Names must be
-            # [a-zA-Z0-9_-] (generics like Foo[int] contain brackets).
+            # non-strict tools; send the schema ourselves, closed like the legacy
+            # translator does. Names must be [a-zA-Z0-9_-] (generics like Foo[int]
+            # contain brackets).
             kwargs["response_format"] = {
                 "type": "json_schema",
                 "json_schema": {
-                    "name": re.sub(r"[^a-zA-Z0-9_-]", "_", fmt.__name__),
-                    "schema": fmt.model_json_schema(),
+                    "name": sanitize_schema_name(fmt.__name__),
+                    "schema": close_object_schemas(fmt.model_json_schema()),
                 },
             }
         if merged.tools:
@@ -171,7 +200,9 @@ class LLMGenerator(BaseLLMGenerator):
             ]
         client, name = self._client()
         response = await client.acompletion(
-            model=name, messages=[to_wire(m) for m in messages], **kwargs
+            model=name,
+            messages=[to_wire(Chat.coerce_message(m)) for m in messages],
+            **kwargs,
         )
         if not isinstance(response, ChatCompletion):  # stream is never requested
             raise TypeError(f"Unexpected any-llm response: {type(response).__name__}")
