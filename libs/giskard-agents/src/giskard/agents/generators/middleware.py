@@ -72,7 +72,7 @@ class RetryPolicy(BaseModel):
 
 @CompletionMiddleware.register("retry")
 class RetryMiddleware(CompletionMiddleware):
-    """Retries failed completions with exponential back-off (tenacity).
+    """Retries failed completions with jittered exponential back-off (tenacity).
 
     Override ``_should_retry`` in subclasses for provider-specific logic.
     """
@@ -91,13 +91,18 @@ class RetryMiddleware(CompletionMiddleware):
         next_fn: NextFn,
     ) -> Any:
         policy = self.retry_policy
-        wait_kwargs: dict[str, float] = {"multiplier": policy.base_delay}
+        # Jitter spreads out callers that failed together (e.g. on a shared rate
+        # limit) so they don't all retry at the same instant.
+        wait_kwargs: dict[str, float] = {
+            "initial": policy.base_delay,
+            "jitter": policy.base_delay,
+        }
         if policy.max_delay is not None:
             wait_kwargs["max"] = policy.max_delay
 
         retrier = t.AsyncRetrying(
             stop=t.stop_after_attempt(policy.max_attempts),
-            wait=t.wait_exponential(**wait_kwargs),
+            wait=t.wait_exponential_jitter(**wait_kwargs),
             retry=self._tenacity_retry_condition,
             reraise=True,
         )
