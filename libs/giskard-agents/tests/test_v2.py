@@ -5,6 +5,7 @@ import time
 from typing import Any, cast
 
 import pytest
+from pydantic import BaseModel
 
 pytestmark = pytest.mark.any_llm
 
@@ -61,11 +62,11 @@ async def test_complete(fake_backend):
     from giskard.agents import LLMGenerator
     from giskard.agents._v2.chat import InputMessage
 
-    response = await LLMGenerator(model="fake/m").complete(
+    response = await LLMGenerator(model="openai/m").complete(
         [InputMessage(role="user", content="ping")]
     )
     assert response.choices[0].message.content == "pong"
-    assert fake_backend[0]["provider"] == "fake"
+    assert fake_backend[0]["provider"] == "openai"
     assert fake_backend[0]["max_retries"] == 0
     assert fake_backend[1]["model"] == "m"
 
@@ -74,7 +75,7 @@ async def test_chat_returns_new_chat(fake_backend):
     from giskard.agents import LLMGenerator
     from giskard.agents._v2 import Chat
 
-    chat = await LLMGenerator(model="fake/m").chat("ping").run()
+    chat = await LLMGenerator(model="openai/m").chat("ping").run()
     assert isinstance(chat, Chat)
     assert chat.transcript == "[user]: ping\n[assistant]: pong"
     assert getattr(chat.last, "content") == "pong"
@@ -84,7 +85,41 @@ async def test_bad_model_string():
     from giskard.agents import LLMGenerator
 
     with pytest.raises(ValueError, match="provider"):
-        await LLMGenerator(model="nope").complete([])
+        LLMGenerator(model="nope")
+
+
+@pytest.mark.parametrize("model", ["llamafile/x", "vllm/x", "bedrock/x"])
+def test_unlisted_provider_is_rejected(model):
+    from giskard.agents import LLMGenerator
+
+    with pytest.raises(ValueError, match="not allowed"):
+        LLMGenerator(model=model)
+
+
+async def test_provider_is_normalised(fake_backend):
+    from giskard.agents import LLMGenerator
+
+    await LLMGenerator(model=" OpenAI/m").complete([])
+    assert fake_backend[0]["provider"] == "openai"
+
+
+async def test_azure_client_omits_unsupported_max_retries(fake_backend):
+    from giskard.agents import LLMGenerator
+
+    await LLMGenerator(model="azure/m").complete([])
+    assert "max_retries" not in fake_backend[0]
+
+
+async def test_complete_accepts_dict_and_legacy_messages(fake_backend):
+    from giskard.agents import LLMGenerator
+    from giskard.llm.types import UserMessage
+
+    await LLMGenerator(model="openai/m").complete(
+        cast(Any, [{"role": "user", "content": "a"}, UserMessage(content="b")])
+    )
+    sent = fake_backend[1]["messages"]
+    assert [m["role"] for m in sent] == ["user", "user"]
+    assert [m["content"] for m in sent] == ["a", "b"]
 
 
 def test_compat_unions_include_both_paths():
@@ -95,7 +130,7 @@ def test_compat_unions_include_both_paths():
     assert isinstance(LegacyChat(messages=[]), Chat)
     assert isinstance(NewChat(messages=[]), Chat)
     assert issubclass(LegacyBaseGenerator, BaseGenerator)
-    assert isinstance(LLMGenerator(model="a/b"), BaseGenerator)
+    assert isinstance(LLMGenerator(model="openai/b"), BaseGenerator)
 
 
 def test_new_chat_output():
@@ -139,7 +174,7 @@ async def test_workflow_runs_llm_generator_structured_output(fake_backend):
 
     chat = await (
         ChatWorkflow(
-            generator=LLMGenerator(model="fake/m")  # pyright: ignore[reportArgumentType]
+            generator=LLMGenerator(model="openai/m")  # pyright: ignore[reportArgumentType]
         )
         .chat("hello")
         .with_output(Out)
@@ -181,7 +216,7 @@ async def test_workflow_runs_llm_generator_tools(fake_backend):
     fake_backend.reply = reply
     chat = await (
         ChatWorkflow(
-            generator=LLMGenerator(model="fake/m")  # pyright: ignore[reportArgumentType]
+            generator=LLMGenerator(model="openai/m")  # pyright: ignore[reportArgumentType]
         )
         .with_tools(add)
         .chat("add")
@@ -201,29 +236,27 @@ async def test_workflow_runs_llm_generator_tools(fake_backend):
 
 async def test_run_exposes_structured_output(fake_backend):
     from giskard.agents import LLMGenerator
-    from giskard.agents.generators import GenerationParams
     from pydantic import BaseModel
 
     class Out(BaseModel):
         a: int
 
     fake_backend.reply = lambda: _completion('{"a": 1}')
-    generator = LLMGenerator(
-        model="fake/m", params=GenerationParams(response_format=Out)
-    )
 
-    chat = await generator.chat("ping").run()
+    chat = await LLMGenerator(model="openai/m").chat("ping").with_output(Out).run()
 
     assert chat.output == Out(a=1)
 
 
 async def test_run_raises_clear_error_on_empty_choices(fake_backend):
     from giskard.agents import LLMGenerator
+    from giskard.agents.errors import WorkflowError
 
     fake_backend.reply = lambda: _completion(None, choices=0)
 
-    with pytest.raises(ValueError, match="no choices"):
-        await LLMGenerator(model="fake/m").chat("ping").run()
+    with pytest.raises(WorkflowError, match="Step processing failed") as exc:
+        await LLMGenerator(model="openai/m").chat("ping").run()
+    assert "empty choices" in str(exc.value.exception)
 
 
 async def test_complete_sends_tools_as_function_dicts_and_only_set_params(
@@ -238,7 +271,7 @@ async def test_complete_sends_tools_as_function_dicts_and_only_set_params(
         """Add two numbers."""
         return a + b
 
-    await LLMGenerator(model="fake/m").complete(
+    await LLMGenerator(model="openai/m").complete(
         [InputMessage(role="user", content="x")],
         GenerationParams(tools=[add], max_tokens=5),
     )
@@ -255,7 +288,7 @@ def test_client_is_cached_per_loop_and_rebuilt_on_model_change(fake_backend):
 
     from giskard.agents import LLMGenerator
 
-    generator = LLMGenerator(model="fake/m")
+    generator = LLMGenerator(model="openai/m")
 
     async def two_calls():
         await generator.complete([])
@@ -271,7 +304,7 @@ def test_client_is_cached_per_loop_and_rebuilt_on_model_change(fake_backend):
 
     async def change_model_midway():
         await generator.complete([])
-        generator.model = "fake/other"
+        generator.model = "openai/other"
         await generator.complete([])
 
     asyncio.run(change_model_midway())
@@ -281,7 +314,7 @@ def test_client_is_cached_per_loop_and_rebuilt_on_model_change(fake_backend):
 def test_clients_of_closed_loops_are_evicted(fake_backend):
     from giskard.agents import LLMGenerator
 
-    generator = LLMGenerator(model="fake/m")
+    generator = LLMGenerator(model="openai/m")
     for _ in range(3):
         asyncio.run(generator.complete([]))
 
@@ -328,7 +361,7 @@ async def test_complete_sends_messages_in_openai_wire_format(fake_backend):
         ]
     )
 
-    await LLMGenerator(model="fake/m").complete(chat.messages)
+    await LLMGenerator(model="openai/m").complete(chat.messages)
 
     assert fake_backend[1]["messages"] == [
         _USER_WITH_IMAGE,
@@ -349,7 +382,7 @@ async def test_retries_transient_failures_once_per_attempt(fake_backend):
         return _completion("pong")
 
     fake_backend.reply = reply
-    generator = LLMGenerator(model="fake/m").with_retries(3, base_delay=0.001)
+    generator = LLMGenerator(model="openai/m").with_retries(3, base_delay=0.001)
 
     response = await generator.complete([])
 
@@ -368,7 +401,9 @@ async def test_non_transient_errors_are_not_retried(fake_backend):
     fake_backend.reply = reply
     with pytest.raises(AuthenticationError):
         await (
-            LLMGenerator(model="fake/m").with_retries(3, base_delay=0.001).complete([])
+            LLMGenerator(model="openai/m")
+            .with_retries(3, base_delay=0.001)
+            .complete([])
         )
     assert len([c for c in fake_backend if "model" in c]) == 1
 
@@ -386,7 +421,7 @@ async def test_rate_limiter_and_user_middleware_run(fake_backend):
             return await next_fn(messages, params, metadata)
 
     limiter = MinIntervalRateLimiter(min_interval=0.2)
-    generator = LLMGenerator(model="fake/m", middlewares=[Spy()]).with_rate_limiter(
+    generator = LLMGenerator(model="openai/m", middlewares=[Spy()]).with_rate_limiter(
         limiter
     )
     start = time.monotonic()
@@ -399,14 +434,14 @@ def test_unknown_field_is_rejected():
     from giskard.agents import LLMGenerator
 
     with pytest.raises(ValueError, match="retry_polcy"):
-        LLMGenerator.model_validate({"model": "fake/m", "retry_polcy": None})
+        LLMGenerator.model_validate({"model": "openai/m", "retry_polcy": None})
 
 
 def test_retries_are_on_by_default_and_can_be_disabled():
     from giskard.agents import LLMGenerator
 
-    assert LLMGenerator(model="fake/m").retry_policy is not None
-    assert LLMGenerator(model="fake/m", retry_policy=None).retry_policy is None
+    assert LLMGenerator(model="openai/m").retry_policy is not None
+    assert LLMGenerator(model="openai/m", retry_policy=None).retry_policy is None
 
 
 @pytest.mark.parametrize(
@@ -425,7 +460,7 @@ async def test_every_transient_error_type_is_retried(fake_backend, error_name):
         return _completion("pong")
 
     fake_backend.reply = reply
-    generator = LLMGenerator(model="fake/m").with_retries(2, base_delay=0.001)
+    generator = LLMGenerator(model="openai/m").with_retries(2, base_delay=0.001)
 
     assert (await generator.complete([])).choices[0].message.content == "pong"
 
@@ -444,7 +479,7 @@ async def test_rate_limiter_throttles_every_retry_attempt(fake_backend):
 
     fake_backend.reply = reply
     generator = (
-        LLMGenerator(model="fake/m")
+        LLMGenerator(model="openai/m")
         .with_retries(2, base_delay=0.001)
         .with_rate_limiter(MinIntervalRateLimiter(min_interval=0.2))
     )
@@ -461,10 +496,10 @@ def test_new_path_roundtrip_with_and_without_retry():
     from giskard.agents.generators import RetryPolicy
 
     for gen in (
-        LLMGenerator(model="fake/m"),
-        LLMGenerator(model="fake/m", retry_policy=None),
+        LLMGenerator(model="openai/m"),
+        LLMGenerator(model="openai/m", retry_policy=None),
         LLMGenerator(
-            model="fake/m",
+            model="openai/m",
             retry_policy=RetryPolicy(max_attempts=7),
             middlewares=[AnyLLMRetryMiddleware(retry_policy=RetryPolicy())],
         ),
@@ -490,7 +525,7 @@ def test_loading_never_converts_legacy_kind():
         BaseLLMGenerator.model_validate(legacy)
     ta = TypeAdapter(BaseGenerator)
     assert type(ta.validate_python(legacy)) is GiskardLLMGenerator
-    new = LLMGenerator(model="fake/m").model_dump(mode="json")
+    new = LLMGenerator(model="openai/m").model_dump(mode="json")
     assert type(ta.validate_python(new)) is LLMGenerator
 
 
@@ -565,15 +600,11 @@ def test_from_legacy_rejects_function_message():
 async def test_converted_chat_continues_on_new_path(fake_backend):
     from giskard.agents import LLMGenerator
     from giskard.agents._v2 import from_legacy
-    from giskard.agents._v2.chat import InputMessage
-    from giskard.agents._v2.generator import ChatRun
 
     chat = from_legacy(_legacy_chat())
-    run = ChatRun(
-        LLMGenerator(model="fake/m"),
-        [*chat.messages, InputMessage(role="user", content="again")],
-    )
-    result = await run.run()
+    workflow = LLMGenerator(model="openai/m").template_workflow()
+    workflow = workflow.model_copy(update={"messages": list(chat.messages)})
+    result = await workflow.chat("again").run()
     sent = fake_backend[-1]["messages"]
     assert [m["role"] for m in sent] == [
         "system",
@@ -600,3 +631,32 @@ def test_api_base_is_not_accepted_from_serialized_config():
         BaseLLMGenerator.model_validate_json(payload)
     with pytest.raises(ValidationError):
         LLMGenerator.model_validate({"model": "openai/m", "api_base": "https://x"})
+
+
+@pytest.mark.any_llm
+async def test_response_format_schema_is_closed_and_name_sanitised(monkeypatch):
+    from any_llm import AnyLLM
+    from giskard.agents import LLMGenerator
+    from giskard.agents.generators import GenerationParams
+
+    class Inner(BaseModel):
+        x: int
+
+    class Outer(BaseModel):
+        inner: Inner
+
+    sent: dict[str, Any] = {}
+
+    class Fake:
+        async def acompletion(self, **kwargs):
+            sent.update(kwargs)
+            raise RuntimeError("stop")
+
+    monkeypatch.setattr(AnyLLM, "create", staticmethod(lambda *a, **k: Fake()))
+    gen = LLMGenerator(model="openai/m", params=GenerationParams(response_format=Outer))
+    with pytest.raises(RuntimeError):
+        await gen.complete([])
+
+    schema = sent["response_format"]["json_schema"]["schema"]
+    assert schema["additionalProperties"] is False
+    assert schema["$defs"]["Inner"]["additionalProperties"] is False
