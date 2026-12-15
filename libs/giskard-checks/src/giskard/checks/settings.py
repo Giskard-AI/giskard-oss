@@ -1,5 +1,7 @@
 """Runtime and environment configuration for giskard-checks."""
 
+import os
+import warnings
 from importlib.util import find_spec
 from typing import Any, Literal, cast, get_args
 
@@ -9,6 +11,7 @@ from giskard.agents import (
     Generator,
 )
 from giskard.agents.compat import BaseGenerator
+from giskard.agents.generators._deprecation import silenced
 from pydantic import Field, field_validator
 from pydantic.experimental.missing_sentinel import MISSING
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -93,6 +96,35 @@ def get_settings() -> GiskardChecksSettings:
     return GiskardChecksSettings()
 
 
+_warned_legacy_default = False
+
+
+def _warn_legacy_default() -> None:
+    global _warned_legacy_default
+    if _warned_legacy_default:
+        return
+    _warned_legacy_default = True
+    warnings.warn(
+        "The default generator backend is the legacy giskard-llm path, which is "
+        "deprecated and will be removed in the next major release. Opt in to "
+        "any-llm with `set_default_generator(model, backend='any-llm')` or "
+        "`GISKARD_CHECKS_GENERATOR_BACKEND=any-llm` (install with "
+        "`pip install giskard-agents[any-llm]`); the default will switch in a "
+        "future release.",
+        FutureWarning,
+        skip_file_prefixes=(os.path.dirname(__file__),),
+    )
+
+
+def _maybe_warn_legacy_default(backend: GeneratorBackend) -> None:
+    # Warn only for the built-in default, not an explicit env/backend choice.
+    if (
+        backend == "legacy"
+        and "generator_backend" not in get_settings().model_fields_set
+    ):
+        _warn_legacy_default()
+
+
 def _resolve_backend() -> GeneratorBackend:
     """Backend for strings: explicit choice, then the default instance's family, then env."""
     if _default_backend:
@@ -122,7 +154,9 @@ def _build_generator(model: str, backend: GeneratorBackend) -> BaseGenerator:
             ) from e
         # shortcut: compat.BaseGenerator is statically legacy-only, so cast.
         return cast(Any, LLMGenerator(model=model))
-    return Generator(model=model)
+    # The default-backend warning already covers this build.
+    with silenced():
+        return Generator(model=model)
 
 
 def set_default_generator(
@@ -163,6 +197,8 @@ def set_default_generator(
     global _default_generator, _default_backend
     if isinstance(generator, str):
         resolved = get_settings().generator_backend if backend is MISSING else backend
+        if backend is MISSING:
+            _maybe_warn_legacy_default(resolved)
         _default_generator = _build_generator(generator, resolved)
         # String judges (BaseJudge.parse) follow the explicit choice too.
         _default_backend = None if backend is MISSING else backend
@@ -186,6 +222,7 @@ def get_default_generator() -> BaseGenerator:
     if _default_generator is not None:
         return _default_generator
     key = (get_settings().default_model, _resolve_backend())
+    _maybe_warn_legacy_default(key[1])
     # Reuse across calls: each any-llm generator opens its own client.
     if _settings_generator is None or _settings_generator[0] != key:
         _settings_generator = (key, _build_generator(*key))
