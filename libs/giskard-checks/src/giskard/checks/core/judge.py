@@ -138,9 +138,9 @@ def _coerce_judge(value: Any) -> Any:
 
 def _generator_for_model(model: str) -> BaseGenerator:
     # Lazy import: settings imports this module.
-    from ..settings import _build_generator, get_settings
+    from ..settings import _build_generator, _resolve_backend
 
-    return _build_generator(model, get_settings().generator_backend)
+    return _build_generator(model, _resolve_backend())
 
 
 @discriminated_base

@@ -128,3 +128,14 @@ def test_invalid_env_backend_rejected(monkeypatch: pytest.MonkeyPatch, bad: str)
     monkeypatch.setenv("GISKARD_CHECKS_GENERATOR_BACKEND", bad)
     with pytest.raises(ValueError, match="(?i)generator_backend"):
         get_default_generator()
+
+
+@requires_any_llm
+def test_string_judge_honours_explicit_backend():
+    from giskard.agents import LLMGenerator
+    from giskard.checks import BaseJudge, LLMChatJudge
+
+    set_default_generator("openai/gpt-4o-mini", backend="any-llm")
+    judge = BaseJudge.parse("openai/gpt-4o")
+    assert isinstance(judge, LLMChatJudge)
+    assert isinstance(judge.generator, LLMGenerator)

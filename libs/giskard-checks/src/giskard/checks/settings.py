@@ -17,6 +17,7 @@ from .core.judge import BaseJudge, JudgeInput, LLMChatJudge
 GeneratorBackend = Literal["legacy", "any-llm"]
 
 _default_generator: BaseGenerator | None = None
+_default_backend: GeneratorBackend | None = None
 _default_judge: BaseJudge | None = None
 _default_embedding_model: BaseEmbeddingModel | None = None
 
@@ -90,6 +91,11 @@ def get_settings() -> GiskardChecksSettings:
     return GiskardChecksSettings()
 
 
+def _resolve_backend() -> GeneratorBackend:
+    """Explicit ``set_default_generator(backend=)`` wins over the environment."""
+    return _default_backend or get_settings().generator_backend
+
+
 def _build_generator(model: str, backend: GeneratorBackend) -> BaseGenerator:
     if backend not in get_args(GeneratorBackend):
         raise ValueError(
@@ -140,14 +146,17 @@ def set_default_generator(
         from giskard.checks import set_default_generator
         set_default_generator(Generator(model="openai/gpt-4o-mini"))
     """
-    global _default_generator
+    global _default_generator, _default_backend
     if isinstance(generator, str):
         resolved = get_settings().generator_backend if backend is MISSING else backend
         _default_generator = _build_generator(generator, resolved)
+        # String judges (BaseJudge.parse) follow the explicit choice too.
+        _default_backend = None if backend is MISSING else backend
     elif backend is not MISSING:
         raise ValueError("backend only applies when generator is a model string")
     else:
         _default_generator = generator
+        _default_backend = None
 
 
 def get_default_generator() -> BaseGenerator:
@@ -162,7 +171,7 @@ def get_default_generator() -> BaseGenerator:
     if _default_generator is not None:
         return _default_generator
     settings = get_settings()
-    return _build_generator(settings.default_model, settings.generator_backend)
+    return _build_generator(settings.default_model, _resolve_backend())
 
 
 def set_default_judge(
