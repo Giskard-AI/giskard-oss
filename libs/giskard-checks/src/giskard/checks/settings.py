@@ -1,5 +1,6 @@
 """Runtime and environment configuration for giskard-checks."""
 
+from importlib.util import find_spec
 from typing import Any, Literal, cast, get_args
 
 from giskard.agents import (
@@ -93,8 +94,17 @@ def get_settings() -> GiskardChecksSettings:
 
 
 def _resolve_backend() -> GeneratorBackend:
-    """Explicit ``set_default_generator(backend=)`` wins over the environment."""
-    return _default_backend or get_settings().generator_backend
+    """Backend for strings: explicit choice, then the default instance's family, then env."""
+    if _default_backend:
+        return _default_backend
+    if _default_generator is not None:
+        if find_spec("any_llm") is not None:
+            from giskard.agents import LLMGenerator
+
+            if isinstance(_default_generator, LLMGenerator):
+                return "any-llm"
+        return "legacy"
+    return get_settings().generator_backend
 
 
 def _build_generator(model: str, backend: GeneratorBackend) -> BaseGenerator:

@@ -148,3 +148,26 @@ def test_string_judge_honours_explicit_backend():
     judge = BaseJudge.parse("openai/gpt-4o")
     assert isinstance(judge, LLMChatJudge)
     assert isinstance(judge.generator, LLMGenerator)
+
+
+@requires_any_llm
+def test_string_judge_follows_default_generator_instance():
+    from giskard.agents import LLMGenerator
+    from giskard.checks import BaseJudge, LLMChatJudge
+
+    set_default_generator(cast(Any, LLMGenerator(model="openai/gpt-4o-mini")))
+    judge = BaseJudge.parse("openai/gpt-4o")
+    assert isinstance(judge, LLMChatJudge)
+    assert isinstance(judge.generator, LLMGenerator)
+
+
+@requires_any_llm
+def test_any_llm_generator_dump_loads_as_judge():
+    from giskard.agents import LLMGenerator
+    from giskard.checks import BaseJudge, LLMChatJudge
+
+    dumped = LLMGenerator(model="openai/gpt-4o-mini").model_dump(mode="json")
+    loaded = BaseJudge.parse(dumped)
+    assert isinstance(loaded, LLMChatJudge)
+    assert isinstance(loaded.generator, LLMGenerator)
+    assert loaded.generator.model == "openai/gpt-4o-mini"
