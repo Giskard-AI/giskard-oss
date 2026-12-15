@@ -300,7 +300,9 @@ class Trace[InputType, OutputType](BaseModel, frozen=True):
 
         The raw JSON dump of the whole trace: annotations and every interaction's
         ``session`` field stay visible, in chronological order. A subclass
-        defining its own ``_repr_prompt_`` replaces this and gets the full trace.
+        defining its own ``_repr_prompt_`` replaces this, and gets the trace the
+        check sees (a session view when sessions are used). Use ``self.full``
+        there to render every session.
         """
         return json.dumps(self.full.model_dump(mode="json"), indent=4)
 
