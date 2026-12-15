@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, Sequence
 
 from giskard.core import BaseRateLimiter, Discriminated, discriminated_base
 from giskard.llm.types import ChatMessage, ChatMessageParam, CompletionResponse
+from giskard.llm.usage import record_usage
 from pydantic import ConfigDict, Field, TypeAdapter
 
 from ._types import GenerationParams
@@ -113,9 +114,13 @@ class BaseGenerator(Discriminated, ABC):
             The model's response.
         """
         chain = self._build_chain(self._complete)
-        return await chain(
+        response = await chain(
             _CHAT_MESSAGES_TYPE_ADAPTER.validate_python(messages), params, metadata
         )
+        # Report the completed call to an enclosing usage scope (e.g. Suite.run).
+        # Completions that carry no usage contribute nothing.
+        record_usage(response.usage)
+        return response
 
     def _build_chain(self, core: NextFn) -> NextFn:
         """Compose built-in retry/rate-limiter and custom middlewares around *core*."""

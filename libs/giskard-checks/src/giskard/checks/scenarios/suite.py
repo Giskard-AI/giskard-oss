@@ -5,6 +5,7 @@ from contextlib import contextmanager, nullcontext
 from typing import Any, Generic, Self, TypeVar
 
 from giskard.core import telemetry_capture, telemetry_run_context, telemetry_tag
+from giskard.llm.usage import collect_usage
 from pydantic import BaseModel, Field
 from pydantic.experimental.missing_sentinel import MISSING
 from rich.console import RenderableType
@@ -264,19 +265,23 @@ class Suite(BaseModel, Generic[InputType, OutputType]):
             )
 
             start_time = time.perf_counter()
-            with self._progress_bar(enabled=verbose) as tracker:
-                if parallel:
-                    results = await self._run_parallel(
-                        target, return_exception, max_concurrency, tracker
-                    )
-                else:
-                    results = await self._run_serial(target, return_exception, tracker)
+            with collect_usage() as usage:
+                with self._progress_bar(enabled=verbose) as tracker:
+                    if parallel:
+                        results = await self._run_parallel(
+                            target, return_exception, max_concurrency, tracker
+                        )
+                    else:
+                        results = await self._run_serial(
+                            target, return_exception, tracker
+                        )
             end_time = time.perf_counter()
 
             suite_result = SuiteResult(
                 results=results,
                 duration_ms=int((end_time - start_time) * 1000),
                 suite=self,
+                usage=usage.snapshot(),
             )
 
             telemetry_capture(

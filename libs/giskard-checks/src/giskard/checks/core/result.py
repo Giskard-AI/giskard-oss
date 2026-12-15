@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 if TYPE_CHECKING:
     from giskard.checks.scenarios.suite import Suite
 
+from giskard.llm.types import Usage
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 from rich.console import Console, ConsoleOptions, RenderResult
 from rich.markdown import Markdown
@@ -616,6 +617,9 @@ class SuiteResult(BaseResult, frozen=True):
     pass_rate : float | None
         Fraction of non-skipped scenarios that passed; None when there are no
         non-skipped scenarios.
+    usage : Usage
+        Token usage reported by the LLM calls made during the run. All zeros
+        when no call reported usage.
     """
 
     results: list[ScenarioResult[Any]] = Field(
@@ -628,6 +632,10 @@ class SuiteResult(BaseResult, frozen=True):
     recommendation: str | None = Field(
         default=None,
         description="Optional Markdown-friendly recommendation for this suite result",
+    )
+    usage: Usage = Field(
+        default_factory=Usage,
+        description="Token usage reported by the LLM calls made during the run",
     )
 
     @computed_field
@@ -813,7 +821,16 @@ def _suite_report_renderables(
     )
     summary = ", ".join(count_parts)
     pass_rate = f"{result.pass_rate:.1%}" if result.pass_rate is not None else "—"
-    yield f"Summary: {summary} | Pass Rate: [default bold]{pass_rate}[/default bold] | Total Duration: {result.duration_ms}ms"
+    usage = result.usage
+    tokens = (
+        f" | tokens: in={usage.input_tokens} out={usage.output_tokens} total={usage.total_tokens}"
+        if usage.total_tokens > 0
+        else ""
+    )
+    yield (
+        f"Summary: {summary} | Pass Rate: [default bold]{pass_rate}[/default bold]"
+        f" | Total Duration: {result.duration_ms}ms{tokens}"
+    )
 
 
 def _parse_tag(tag: str) -> tuple[str, str]:
