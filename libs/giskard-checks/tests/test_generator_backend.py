@@ -171,3 +171,16 @@ def test_any_llm_generator_dump_loads_as_judge():
     assert isinstance(loaded, LLMChatJudge)
     assert isinstance(loaded.generator, LLMGenerator)
     assert loaded.generator.model == "openai/gpt-4o-mini"
+
+
+@requires_any_llm
+def test_string_judge_follows_legacy_default_instance_over_env(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from giskard.checks import BaseJudge, LLMChatJudge
+
+    monkeypatch.setenv("GISKARD_CHECKS_GENERATOR_BACKEND", "any-llm")
+    set_default_generator(Generator(model="openai/gpt-4o-mini"))
+    judge = BaseJudge.parse("openai/gpt-4o")
+    assert isinstance(judge, LLMChatJudge)
+    assert type(judge.generator) is Generator
