@@ -6,7 +6,7 @@ Everything is asserted through ``resolve(trace, key)`` only.
 from typing import Any
 
 import pytest
-from giskard.checks.core._live_view import wrap
+from giskard.checks.core._plain_view import to_plain
 from giskard.checks.core.extraction import (
     NoMatch,
     _is_list_expression,  # pyright: ignore[reportPrivateUsage]
@@ -399,7 +399,7 @@ def test_attribute_error_property_is_skipped_on_enumeration():
 
 
 def trace_keys(trace: Trace[str, Any]) -> list[Any]:
-    return list(wrap(trace))
+    return list(to_plain(trace))
 
 
 class TestExtraFieldsShadowingPydanticApi:
