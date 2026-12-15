@@ -1,6 +1,6 @@
 from typing import Any, ClassVar, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 from pydantic.experimental.missing_sentinel import MISSING
 
 from ._run_sync import run_sync as _run_sync
@@ -147,6 +147,8 @@ class Scenario[InputType, OutputType, TraceType: Trace](BaseModel):  # pyright: 
         description="Flat 'Key:Value' labels for grouping and Hub upload alignment.",
     )
 
+    _session: str | None = PrivateAttr(default=None)
+
     def __init__(
         self,
         name: str | None = None,
@@ -157,6 +159,17 @@ class Scenario[InputType, OutputType, TraceType: Trace](BaseModel):  # pyright: 
         if name is not None:
             kwargs["name"] = name
         super().__init__(**kwargs)
+
+    def _with_session(
+        self, interaction: InteractionSpec[InputType, OutputType, TraceType]
+    ) -> InteractionSpec[InputType, OutputType, TraceType]:
+        if (
+            self._session is not None
+            and isinstance(interaction, Interact)
+            and interaction.session is None
+        ):
+            return interaction.model_copy(update={"session": self._session})
+        return interaction
 
     def _append_step(self) -> Step[InputType, OutputType, TraceType]:
         """Append a new step."""
@@ -187,6 +200,7 @@ class Scenario[InputType, OutputType, TraceType: Trace](BaseModel):  # pyright: 
         ),
         outputs: Target[InputType, OutputType, TraceType] | MISSING = MISSING,
         metadata: dict[str, object] | None = None,
+        session: str | None = None,
     ) -> Self:
         """Add an interaction to the scenario.
 
@@ -205,6 +219,8 @@ class Scenario[InputType, OutputType, TraceType: Trace](BaseModel):  # pyright: 
             or ``run()``-level target. Defaults to ``MISSING``.
         metadata : dict[str, object] | None
             Optional metadata to attach to the interaction.
+        session : str | None
+            Session to run in; defaults to the one set with :meth:`session`.
 
         Returns
         -------
@@ -215,8 +231,19 @@ class Scenario[InputType, OutputType, TraceType: Trace](BaseModel):  # pyright: 
             inputs=inputs,
             outputs=outputs,
             metadata=metadata or {},
+            session=session,
         )
         return self.add_interaction(interaction)
+
+    def session(self, name: str) -> Self:
+        """Run every later interact without its own session in session ``name``.
+
+        Adds no step. Stays in effect until changed.
+        """
+        if not name:
+            raise ValueError("Session name must not be empty")
+        self._session = name
+        return self
 
     def check(self, check: Check[InputType, OutputType, TraceType]) -> Self:
         """Add a check to the scenario."""
@@ -236,7 +263,7 @@ class Scenario[InputType, OutputType, TraceType: Trace](BaseModel):  # pyright: 
     ) -> Self:
         """Add a custom InteractionSpec to the scenario."""
         step = self._ensure_step_for_interactions()
-        step.interacts.append(interaction)
+        step.interacts.append(self._with_session(interaction))
         return self
 
     def add_interactions(
@@ -244,7 +271,7 @@ class Scenario[InputType, OutputType, TraceType: Trace](BaseModel):  # pyright: 
     ) -> Self:
         """Add multiple InteractionSpec objects to the scenario."""
         step = self._ensure_step_for_interactions()
-        step.interacts.extend(interactions)
+        step.interacts.extend(self._with_session(i) for i in interactions)
         return self
 
     def append(

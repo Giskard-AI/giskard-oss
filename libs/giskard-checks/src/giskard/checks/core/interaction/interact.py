@@ -84,6 +84,18 @@ class Interact[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
         ``run()`` target at execution time. Can also be a static value or callable.
         Callables receive the current ``InputType`` and optionally the current ``Trace``.
         Can return an ``Interaction`` object directly to override default metadata.
+    session : str | None
+        Session the interaction runs in. ``None`` continues the session of the
+        last interaction (``"default"`` for an empty trace). The target, input
+        generators and checks only see the interactions of that session; the
+        runner stamps it on the resulting ``Interaction`` even when the target
+        returns its own.
+
+        Targets must be stateless: any state a target needs (a thread id, ...)
+        travels in the ``metadata`` of the interaction it returns, and is read
+        back from the previous interaction of its own session (``trace.last``).
+        A new session has no previous interaction, so nothing carries over. A
+        target keeping hidden state outside the metadata breaks this contract.
     metadata : dict[str, Any]
         Default metadata to attach to interactions. Can be overridden if `outputs`
         returns an `Interaction` object directly.
@@ -138,6 +150,11 @@ class Interact[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
     )
     metadata: dict[str, Any] = Field(
         default_factory=dict, description="The metadata of the interaction."
+    )
+    session: str | None = Field(
+        default=None,
+        min_length=1,
+        description="Session to run in; None continues the current session.",
     )
 
     @property
@@ -209,8 +226,10 @@ class Interact[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
         self, trace: TraceType
     ) -> AsyncGenerator[Interaction[InputType, OutputType], TraceType]:
         input_type = _infer_input_type(self.outputs)
+        full = trace.full
+        session = self.session or full.active_session
         generator = await self._input_value_generator_provider(
-            trace=trace, input_type=input_type
+            trace=full._scoped_to(session), input_type=input_type
         )
 
         try:
@@ -222,15 +241,20 @@ class Interact[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
                     )
                 # Execute user-provided logic to transform inputs into either raw outputs
                 # or a fully constructed Interaction instance.
-                outputs = await self._output_injectable(inputs=inputs, trace=trace)
+                outputs = await self._output_injectable(
+                    inputs=inputs, trace=trace.full._scoped_to(session)
+                )
                 # Yield the interaction back to the caller and wait for an updated trace
                 # that captures the evaluation of this iteration.
                 trace = yield self._get_interaction(
                     inputs,
                     cast(OutputType | Interaction[InputType, OutputType], outputs),
+                    session,
                 )
                 # Feed the updated trace to the input generator to produce the next inputs.
-                inputs = await generator.asend(trace)
+                inputs = await generator.asend(
+                    cast(TraceType, trace.full._scoped_to(session))
+                )
         except StopAsyncIteration:
             return
         finally:
@@ -240,9 +264,10 @@ class Interact[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
         self,
         inputs: InputType,
         outputs: OutputType | Interaction[InputType, OutputType],
+        session: str,
     ) -> Interaction[InputType, OutputType]:
-        return (
-            outputs
-            if isinstance(outputs, Interaction)
-            else Interaction(inputs=inputs, outputs=outputs, metadata=self.metadata)
+        if isinstance(outputs, Interaction):
+            return outputs.model_copy(update={"session": session})
+        return Interaction(
+            inputs=inputs, outputs=outputs, metadata=self.metadata, session=session
         )
