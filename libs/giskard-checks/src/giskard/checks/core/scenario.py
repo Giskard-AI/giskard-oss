@@ -83,7 +83,7 @@ class Scenario[InputType, OutputType, TraceType: Trace](BaseModel):  # pyright: 
     trace_type : type[TraceType] | None
         Optional custom trace type to use. If not provided, the trace type will be
         inferred from the components. Useful when using custom trace subclasses
-        with additional computed fields or methods.
+        with additional `@selectable` properties or methods.
     annotations : dict[str, Any]
         Key-value pairs merged into the trace at run start.
         Can be accessed as `trace.annotations` during scenario execution.
