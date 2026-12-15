@@ -141,6 +141,16 @@ def test_top_level_generator_kind_wraps_llm_judge():
     assert judge.generator.model == "openai/gpt-4o-mini"
 
 
+def test_new_path_generator_is_wrapped_in_llm_judge():
+    pytest.importorskip("any_llm")
+    from giskard.agents import LLMGenerator
+
+    generator = LLMGenerator(model="openai/gpt-4o-mini")
+    judge = BaseJudge.parse(generator)
+    assert isinstance(judge, LLMChatJudge)
+    assert judge.generator is generator
+
+
 def test_unknown_kind_is_rejected():
     with pytest.raises(ValueError, match="Kind 'nope'"):
         BaseJudge.parse({"kind": "nope"})
