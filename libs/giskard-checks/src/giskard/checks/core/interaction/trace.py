@@ -31,6 +31,9 @@ class selectable(property):  # noqa: N801 - used like ``@property``
 
 _ANY = TypeAdapter(Any)
 
+# The only place that knows the flag: pass as ``model_dump(context=SELECT_CONTEXT)``.
+SELECT_CONTEXT: dict[str, Any] = {"select": True}
+
 
 @cache
 def _selectable_names(cls: type) -> tuple[str, ...]:

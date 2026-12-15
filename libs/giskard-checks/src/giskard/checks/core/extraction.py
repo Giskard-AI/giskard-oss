@@ -18,7 +18,7 @@ from jsonpath_ng.exceptions import JsonPathLexerError, JsonPathParserError
 from pydantic import AfterValidator, BaseModel, Field
 from pydantic.experimental.missing_sentinel import MISSING
 
-from .interaction import Trace
+from .interaction.trace import SELECT_CONTEXT, Trace
 
 
 class _JSONPathStrMarker:
@@ -94,7 +94,7 @@ def _is_list_expression(expression: JSONPath) -> bool:
 def resolve[TraceType: Trace](trace: TraceType, key: str) -> Any:  # pyright: ignore[reportMissingTypeArgument]
     expression: JSONPath = _parse(key)
     matches: list[DatumInContext] = expression.find(
-        {"trace": trace.model_dump(context={"select": True})}
+        {"trace": trace.model_dump(context=SELECT_CONTEXT)}
     )
 
     if len(matches) > 1 or _is_list_expression(expression):
