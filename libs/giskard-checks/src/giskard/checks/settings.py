@@ -131,7 +131,10 @@ def set_default_generator(
     backend : {"legacy", "any-llm"}, optional
         Backend used to build a generator from a model string. Defaults to
         :envvar:`GISKARD_CHECKS_GENERATOR_BACKEND`, then ``"legacy"``. Ignored (and
-        rejected) when a generator instance is passed.
+        rejected) when a generator instance is passed. Model strings are not
+        portable across backends: legacy ``azure_ai/<deployment>`` becomes
+        ``azureopenai/<deployment>`` on ``"any-llm"`` (plain ``azure/`` needs
+        ``any-llm-sdk[azure]``), and ``google/`` becomes ``gemini/``.
 
     Examples
     --------
