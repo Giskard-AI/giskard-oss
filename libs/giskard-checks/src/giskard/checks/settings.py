@@ -107,7 +107,7 @@ def _warn_legacy_default() -> None:
         "`GISKARD_CHECKS_GENERATOR_BACKEND=any-llm` (install with "
         "`pip install giskard-agents[any-llm]`); the default will switch in a "
         "future release.",
-        DeprecationWarning,
+        FutureWarning,
         stacklevel=3,
     )
 

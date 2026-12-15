@@ -18,7 +18,7 @@ def test_construction_warns_once_naming_replacement():
         warnings.simplefilter("always")
         GiskardLLMGenerator(model="openai/gpt-4.1-nano")
         GiskardLLMGenerator(model="openai/gpt-4.1-nano")
-    dep = [w for w in caught if issubclass(w.category, DeprecationWarning)]
+    dep = [w for w in caught if issubclass(w.category, FutureWarning)]
     assert len(dep) == 1
     assert "any_llm" in str(dep[0].message)
     assert "giskard-agents[any-llm]" in str(dep[0].message)
@@ -31,9 +31,35 @@ def test_import_and_legacy_names_are_silent():
         "g.Generator, g.LegacyGenerator, g.LegacyBaseGenerator, c.BaseGenerator, c.Chat"
     )
     proc = subprocess.run(
-        [sys.executable, "-W", "always::DeprecationWarning", "-c", code],
+        [sys.executable, "-W", "always", "-c", code],
         capture_output=True,
         text=True,
         check=True,
     )
-    assert "DeprecationWarning" not in proc.stderr
+    assert "Warning" not in proc.stderr
+
+
+def _stderr_default_filters(code: str) -> str:
+    # No -W flag, no pytest filters: what an end user's script sees.
+    return subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    ).stderr
+
+
+def test_warning_visible_under_default_filters():
+    stderr = _stderr_default_filters(
+        "from giskard.agents.generators import GiskardLLMGenerator\n"
+        "GiskardLLMGenerator(model='openai/gpt-4.1-nano')"
+    )
+    assert "GiskardLLMGenerator" in stderr and "deprecated" in stderr
+
+
+def test_each_legacy_generator_warns_separately():
+    pytest.importorskip("litellm")
+    from giskard.agents.generators import LiteLLMGenerator
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        GiskardLLMGenerator(model="openai/gpt-4.1-nano")
+        LiteLLMGenerator(model="openai/gpt-4.1-nano")
+    assert len([w for w in caught if issubclass(w.category, FutureWarning)]) == 2

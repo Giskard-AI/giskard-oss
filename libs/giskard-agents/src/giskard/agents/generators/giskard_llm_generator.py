@@ -34,7 +34,9 @@ class GiskardLLMGenerator(BaseGenerator):
     @override
     def model_post_init(self, context: Any, /) -> None:
         super().model_post_init(context)
-        warn_once("generator", "The legacy giskard-llm generator (GiskardLLMGenerator)")
+        warn_once(
+            "giskard-llm", "The legacy giskard-llm generator (GiskardLLMGenerator)"
+        )
 
     @override
     def _create_retry_middleware(self) -> GiskardLLMRetryMiddleware | None:

@@ -69,7 +69,7 @@ class LiteLLMGenerator(BaseGenerator):
         """Fail fast if litellm is not installed."""
         super().model_post_init(__context)
         _import_litellm()
-        warn_once("generator", "The legacy LiteLLMGenerator")
+        warn_once("litellm", "The legacy LiteLLMGenerator")
 
     @override
     def _create_retry_middleware(self) -> LiteLLMRetryMiddleware | None:

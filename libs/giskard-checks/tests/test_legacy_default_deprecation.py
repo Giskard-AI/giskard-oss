@@ -1,5 +1,7 @@
 """First use of the legacy default generator warns once; explicit opt-ins do not."""
 
+import subprocess
+import sys
 import warnings
 
 import pytest
@@ -14,7 +16,7 @@ def _reset(monkeypatch):
 
 
 def _dep(caught):
-    return [w for w in caught if issubclass(w.category, DeprecationWarning)]
+    return [w for w in caught if issubclass(w.category, FutureWarning)]
 
 
 def test_legacy_default_warns_once():
@@ -35,3 +37,18 @@ def test_explicit_legacy_backend_does_not_warn_about_default():
         settings.set_default_generator("openai/gpt-4o-mini", backend="legacy")
         settings.get_default_generator()
     assert not [w for w in _dep(caught) if "default generator" in str(w.message)]
+
+
+def test_warning_visible_under_default_filters():
+    stderr = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from giskard.checks import get_default_generator; get_default_generator()",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={k: v for k, v in __import__("os").environ.items() if "BACKEND" not in k},
+    ).stderr
+    assert "default generator backend" in stderr

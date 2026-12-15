@@ -95,9 +95,8 @@ def __getattr__(name: str) -> Any:
             "of giskard-agents, giskard-checks and giskard-scan. Use the any-llm "
             "generator of giskard-agents instead (`any_llm` generator kind, install "
             "with `pip install giskard-agents[any-llm]`). Until then it only receives "
-            "critical and security fixes; see "
-            "https://github.com/Giskard-AI/giskard-oss/blob/main/docs/support-policy.md",
-            DeprecationWarning,
+            "critical and security fixes.",
+            FutureWarning,
             stacklevel=2,
         )
     value = getattr(import_module(_LAZY[name], __name__), name)
