@@ -1,3 +1,5 @@
+import inspect
+from functools import cache
 from typing import Any, Self, cast
 
 from pydantic import (
@@ -22,11 +24,22 @@ class selectable(property):  # noqa: N801 - used like ``@property``
 
     Use it for a derived value that ``*_key`` paths must reach (``trace.<name>``)
     but that must not appear in ``model_dump()``, exports or judge prompts.
-    ``model_dump(context={"select": True})`` includes it.
+    ``model_dump(context={"select": True})`` includes every one; a collection of
+    names (``{"select": {"last"}}``) includes only those.
     """
 
 
 _ANY = TypeAdapter(Any)
+
+
+@cache
+def _selectable_names(cls: type) -> tuple[str, ...]:
+    # getattr_static: reading the attribute on the class must not trigger descriptors.
+    return tuple(
+        n
+        for n in dir(cls)
+        if isinstance(inspect.getattr_static(cls, n, None), selectable)
+    )
 
 
 class Trace[InputType, OutputType](BaseModel, frozen=True):
@@ -84,19 +97,30 @@ class Trace[InputType, OutputType](BaseModel, frozen=True):
         self, handler: SerializerFunctionWrapHandler, info: SerializationInfo
     ) -> dict[str, Any]:
         data: dict[str, Any] = handler(self)
-        if info.context and info.context.get("select"):
-            for name in dir(type(self)):
-                if not isinstance(getattr(type(self), name, None), selectable):
-                    continue
-                value = _ANY.dump_python(
-                    getattr(self, name),
-                    mode="json" if info.mode_is_json() else "python",
-                    by_alias=info.by_alias,
-                    exclude_none=info.exclude_none,
-                    context=info.context,
-                )
-                if value is not None or not info.exclude_none:
-                    data[name] = value
+        select = (info.context or {}).get("select")
+        if not select:
+            return data
+        for name in _selectable_names(type(self)):
+            if select is not True and name not in select:
+                continue
+            # shortcut: only top-level names are checked, nested include/exclude specs are ignored.
+            if info.exclude and name in info.exclude:
+                continue
+            if info.include and name not in info.include:
+                continue
+            value = _ANY.dump_python(
+                getattr(self, name),
+                mode="json" if info.mode_is_json() else "python",
+                by_alias=info.by_alias,
+                exclude_none=info.exclude_none,
+                exclude_unset=info.exclude_unset,
+                exclude_defaults=info.exclude_defaults,
+                round_trip=info.round_trip,
+                serialize_as_any=info.serialize_as_any,
+                context=info.context,
+            )
+            if value is not None or not info.exclude_none:
+                data[name] = value
         return data
 
     @selectable

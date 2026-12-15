@@ -63,3 +63,17 @@ def test_overriding_selectable_with_plain_property_hides_it():
 
     dumped = Hidden(interactions=[]).model_dump(context={"select": True})
     assert "conversation_id" not in dumped
+
+
+def test_select_accepts_names():
+    dumped = _trace().model_dump(context={"select": {"conversation_id"}})
+    assert dumped["conversation_id"] == "c-42"
+    assert "last" not in dumped
+
+
+def test_select_honors_include_exclude():
+    trace = _trace()
+    assert "last" not in trace.model_dump(context={"select": True}, exclude={"last"})
+    assert list(trace.model_dump(context={"select": True}, include={"last"})) == [
+        "last"
+    ]
