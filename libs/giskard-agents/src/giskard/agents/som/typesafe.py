@@ -2,13 +2,16 @@
 
 import os
 from collections.abc import Sequence
-from typing import Literal, override
+from typing import TYPE_CHECKING, Literal, override
 
 import httpx
-from giskard.llm.types import ChatMessage, Usage
+from giskard.llm.types import Usage
 from pydantic import BaseModel, Field, field_validator
 
 from .base import BaseSOM, SOMResponse
+
+if TYPE_CHECKING:
+    from ..compat import ChatMessage
 
 
 class _NoulAnswer(BaseModel):
@@ -64,7 +67,7 @@ class TypeSafeSOM(BaseSOM):
     @override
     async def predict(
         self,
-        messages: Sequence[ChatMessage],
+        messages: Sequence["ChatMessage"],
         question: str,
         *,
         timeout: float | int | None = None,

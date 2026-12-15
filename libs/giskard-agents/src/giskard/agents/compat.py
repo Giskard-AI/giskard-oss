@@ -5,8 +5,15 @@ resolved on first attribute access so that importing this module never imports
 any-llm.
 """
 
+import sys
+from functools import cache
 from importlib.util import find_spec
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any
+
+from giskard.llm.types import ChatMessage as LegacyChatMessage
+from pydantic import GetCoreSchemaHandler, TypeAdapter
+from pydantic import ValidationError as PydanticValidationError
+from pydantic_core import core_schema
 
 from .chat import LegacyChat
 from .generators import LegacyBaseGenerator
@@ -16,19 +23,95 @@ if TYPE_CHECKING:
     # template()/ChatWorkflow, which checks and scan consumers call on these types.
     Chat = LegacyChat
     BaseGenerator = LegacyBaseGenerator
+    ChatMessage = LegacyChatMessage
 
-__all__ = ["Chat", "BaseGenerator"]
+__all__ = [
+    "Chat",
+    "BaseGenerator",
+    "ChatMessage",
+    "ChatField",
+    "BaseGeneratorField",
+    "ChatMessageField",
+]
+
+_NEW_PATH_MODULE = f"{__package__}._v2"
+
+
+@cache
+def _legacy_adapter(name: str) -> TypeAdapter[Any]:
+    return TypeAdapter(_legacy(name))
+
+
+@cache
+def _full_adapter(name: str) -> TypeAdapter[Any]:
+    return TypeAdapter(globals().get(name) or __getattr__(name))
+
+
+def _legacy(name: str) -> Any:
+    return {
+        "Chat": LegacyChat,
+        "BaseGenerator": LegacyBaseGenerator,
+        "ChatMessage": LegacyChatMessage,
+    }[name]
+
+
+class _LazyUnion:
+    """Pydantic field type for ``legacy | any-llm`` that defers importing any-llm.
+
+    A new-path instance cannot exist before ``giskard.agents._v2`` is imported,
+    and a payload only needs it when the legacy types reject it. So legacy
+    validates first and the full union (which imports any-llm) is the fallback.
+    """
+
+    def __init__(self, name: str) -> None:
+        self._name = name
+
+    def __get_pydantic_core_schema__(
+        self, source: Any, handler: GetCoreSchemaHandler
+    ) -> core_schema.CoreSchema:
+        name = self._name
+
+        def validate(value: Any) -> Any:
+            if _NEW_PATH_MODULE not in sys.modules:
+                try:
+                    return _legacy_adapter(name).validate_python(value)
+                except PydanticValidationError:
+                    if find_spec("any_llm") is None:
+                        raise
+            return _full_adapter(name).validate_python(value)
+
+        return core_schema.no_info_plain_validator_function(validate)
+
+
+if TYPE_CHECKING:
+    ChatField = Chat
+    BaseGeneratorField = BaseGenerator
+    ChatMessageField = ChatMessage
+else:
+    # Importing this module must not import any-llm, so fields cannot name the
+    # unions; they use these lazily validated stand-ins instead.
+    ChatField = Annotated[Any, _LazyUnion("Chat")]
+    BaseGeneratorField = Annotated[Any, _LazyUnion("BaseGenerator")]
+    ChatMessageField = Annotated[Any, _LazyUnion("ChatMessage")]
 
 
 def __getattr__(name: str) -> Any:
-    if name not in __all__:
+    if name not in ("Chat", "BaseGenerator", "ChatMessage"):
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    legacy = LegacyChat if name == "Chat" else LegacyBaseGenerator
+    legacy = _legacy(name)
     value: Any = legacy
     if find_spec("any_llm") is not None:
         from ._v2 import Chat as NewChat
-        from ._v2 import LLMGenerator
+        from ._v2.chat import Message
+        from ._v2.generator import BaseLLMGenerator
 
-        value = legacy | (NewChat if name == "Chat" else LLMGenerator)
+        value = (
+            legacy
+            | {
+                "Chat": NewChat,
+                "BaseGenerator": BaseLLMGenerator,
+                "ChatMessage": Message.__value__,
+            }[name]
+        )
     globals()[name] = value
     return value
