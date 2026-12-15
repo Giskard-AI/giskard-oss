@@ -1,6 +1,6 @@
 """Runtime and environment configuration for giskard-checks."""
 
-from typing import Any, Literal, cast
+from typing import Any, Literal, cast, get_args
 
 from giskard.agents import (
     BaseEmbeddingModel,
@@ -14,13 +14,14 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .core.judge import BaseJudge, JudgeInput, LLMChatJudge
 
+GeneratorBackend = Literal["legacy", "any-llm"]
+
 _default_generator: BaseGenerator | None = None
 _default_judge: BaseJudge | None = None
 _default_embedding_model: BaseEmbeddingModel | None = None
 
 DEFAULT_MODEL = "openai/gpt-4o-mini"
 DEFAULT_EMBEDDING_MODEL = "text-embedding-3-small"
-GeneratorBackend = Literal["legacy", "any-llm"]
 MAX_REPORTED_FAILURES_ENV_VAR = "GISKARD_CHECKS_MAX_REPORTED_FAILURES"
 
 
@@ -90,6 +91,10 @@ def get_settings() -> GiskardChecksSettings:
 
 
 def _build_generator(model: str, backend: GeneratorBackend) -> BaseGenerator:
+    if backend not in get_args(GeneratorBackend):
+        raise ValueError(
+            f"Invalid backend {backend!r}: expected one of {get_args(GeneratorBackend)}"
+        )
     if backend == "any-llm":
         try:
             from giskard.agents import LLMGenerator
