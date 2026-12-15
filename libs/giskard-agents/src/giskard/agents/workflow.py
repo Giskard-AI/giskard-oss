@@ -303,10 +303,11 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
     def _chat_type(self) -> Any:
         """The Chat class of the generator's path; used for construction only."""
         if find_spec("any_llm") is not None:
-            from ._v2 import Chat as NewChat
-            from ._v2.generator import BaseLLMGenerator
+            from ._llm_base import BaseLLMGenerator
 
             if isinstance(self.generator, BaseLLMGenerator):
+                from ._v2 import Chat as NewChat
+
                 return NewChat
         return LegacyChat
 
