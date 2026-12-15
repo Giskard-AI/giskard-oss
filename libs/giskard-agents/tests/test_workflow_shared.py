@@ -1,7 +1,7 @@
 """One ChatWorkflow loop serves both the legacy and the any-llm path (ENG-2341)."""
 
 import json
-from typing import Any
+from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -119,7 +119,7 @@ def _new(
             return queue.pop(0)
 
     monkeypatch.setattr(AnyLLM, "create", staticmethod(lambda *a, **k: Fake()))
-    return LLMGenerator(model="fake/m", **generator_kwargs).template_workflow()
+    return LLMGenerator(model="openai/m", **generator_kwargs).template_workflow()
 
 
 @pytest.fixture(params=["legacy", pytest.param("new", marks=pytest.mark.any_llm)])
@@ -186,7 +186,7 @@ async def test_non_object_tool_arguments_become_tool_error(start):
 async def test_generator_template_returns_shared_workflow():
     from giskard.agents import LLMGenerator
 
-    wf = LLMGenerator(model="fake/m").template("ask.j2")
+    wf = LLMGenerator(model="openai/m").template("ask.j2")
 
     assert isinstance(wf, ChatWorkflow)
 
@@ -314,7 +314,7 @@ async def test_response_format_is_sent_as_json_schema_dict(monkeypatch):
 
     monkeypatch.setattr(AnyLLM, "create", staticmethod(lambda *a, **k: Fake()))
     gen = LLMGenerator(
-        model="fake/m", params=GenerationParams(response_format=Generic[int])
+        model="openai/m", params=GenerationParams(response_format=Generic[int])
     )
 
     chat = await gen.chat("go").run()
@@ -322,5 +322,91 @@ async def test_response_format_is_sent_as_json_schema_dict(monkeypatch):
     fmt = sent["response_format"]
     assert fmt["type"] == "json_schema"
     assert fmt["json_schema"]["name"] == "Generic_int_"
-    assert fmt["json_schema"]["schema"] == Generic[int].model_json_schema()
+    assert fmt["json_schema"]["schema"] == {
+        **Generic[int].model_json_schema(),
+        "additionalProperties": False,
+    }
     assert chat.output.value == 1  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize("raw", ["", "{}"])
+async def test_empty_tool_arguments_run_parameterless_tool(start, raw):
+    @tool
+    def ping() -> str:
+        """Ping."""
+        return "pong"
+
+    chat = (
+        await start([(None, [("ping", raw)]), ("ok", [])])
+        .chat("go")
+        .with_tools(ping)
+        .run()
+    )
+
+    assert content_text(chat.messages[2].content) == "pong"
+
+
+async def test_pathologically_nested_tool_arguments_become_tool_error(start):
+    deep = "[" * 100_000
+    chat = (
+        await start([(None, [("double", deep)]), ("ok", [])])
+        .chat("go")
+        .with_tools(double)
+        .run()
+    )
+
+    assert chat.messages[2].role == "tool"
+    assert not chat.failed
+
+
+@pytest.mark.parametrize("new", [False, pytest.param(True, marks=pytest.mark.any_llm)])
+def test_workflow_json_round_trip_keeps_template_reference(new):
+    from giskard.agents.generators import GiskardLLMGenerator
+    from giskard.agents.workflow import TemplateReference
+
+    if new:
+        from giskard.agents import LLMGenerator
+
+        gen = LLMGenerator(model="openai/m")
+    else:
+        gen = GiskardLLMGenerator(model="openai/m")
+    wf = ChatWorkflow(generator=cast(Any, gen)).template("foo.j2").chat("hi")
+
+    loaded = ChatWorkflow.model_validate_json(wf.model_dump_json())
+
+    assert isinstance(loaded.messages[0], TemplateReference)
+    assert loaded.messages[0].template_name == "foo.j2"
+    assert getattr(loaded.messages[1], "role") == "user"
+
+
+@pytest.mark.any_llm
+async def test_custom_base_llm_generator_uses_new_chat():
+    from any_llm.types.completion import ChatCompletion
+    from giskard.agents._v2 import Chat as NewChat
+    from giskard.agents._v2.generator import BaseLLMGenerator
+
+    @BaseLLMGenerator.register("custom_test_gen")
+    class Custom(BaseLLMGenerator):
+        async def complete(
+            self, messages, params=None, metadata=None
+        ) -> ChatCompletion:
+            return ChatCompletion.model_validate(
+                {
+                    "id": "x",
+                    "created": 0,
+                    "model": "m",
+                    "object": "chat.completion",
+                    "choices": [
+                        {
+                            "index": 0,
+                            "finish_reason": "stop",
+                            "message": {"role": "assistant", "content": "hi"},
+                        }
+                    ],
+                }
+            )
+
+    chat = await ChatWorkflow(generator=Custom()).chat("go").run()  # pyright: ignore[reportArgumentType]
+
+    assert isinstance(chat, NewChat)
+    assert chat.last.content == "hi"
