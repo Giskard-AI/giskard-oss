@@ -3,6 +3,7 @@
 import pytest
 from giskard.checks.core.extraction import (
     JSONPathStr,
+    NoMatch,
     _validate_jsonpath_syntax,
     resolve,
 )
@@ -78,6 +79,32 @@ class TestValidateJsonpathSyntax:
     def test_valid_descendants_operator(self):
         """JSONPath descendants operator (..) should be valid."""
         assert _validate_jsonpath_syntax("trace..outputs") == "trace..outputs"
+
+
+class TestResolveIndex:
+    @pytest.mark.parametrize(
+        ("index", "expected"),
+        [("-2", None), ("-1", "hello"), ("1", None), ("-2,0", "hello")],
+    )
+    def test_index_only_matches_in_bounds(self, index: str, expected: str | None):
+        trace = Trace[str, str](
+            interactions=[Interaction(inputs="hi", outputs="hello")]
+        )
+        key = f"trace.interactions[{index}].outputs"
+
+        assert resolve(trace, key) == (
+            NoMatch(key=key) if expected is None else expected
+        )
+
+    def test_negative_index_keeps_matches_from_other_branches(self):
+        trace = Trace[str, list[str]](
+            interactions=[
+                Interaction(inputs="q1", outputs=["a"]),
+                Interaction(inputs="q2", outputs=["b", "c"]),
+            ]
+        )
+
+        assert resolve(trace, "trace.interactions[*].outputs[-2]") == ["b"]
 
 
 class TestResolveDotWildcard:
