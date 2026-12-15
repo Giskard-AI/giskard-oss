@@ -1,5 +1,6 @@
 import importlib.util
 import sys
+from typing import Any, cast
 
 import pytest
 from giskard.agents import Generator
@@ -22,7 +23,7 @@ def test_backend_with_instance_rejected():
 
 
 def test_option_overrides_env(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("GISKARD_GENERATOR_BACKEND", "any-llm")
+    monkeypatch.setenv("GISKARD_CHECKS_GENERATOR_BACKEND", "any-llm")
     set_default_generator("openai/gpt-4o-mini", backend="legacy")
     assert type(get_default_generator()) is Generator
 
@@ -49,7 +50,7 @@ def test_backend_option_selects_any_llm():
 def test_env_var_selects_any_llm(monkeypatch: pytest.MonkeyPatch):
     from giskard.agents import LLMGenerator
 
-    monkeypatch.setenv("GISKARD_GENERATOR_BACKEND", "any-llm")
+    monkeypatch.setenv("GISKARD_CHECKS_GENERATOR_BACKEND", "any-llm")
     assert isinstance(get_default_generator(), LLMGenerator)
     set_default_generator("openai/gpt-4o-mini")
     assert isinstance(get_default_generator(), LLMGenerator)
@@ -110,7 +111,31 @@ def test_string_judge_uses_selected_backend(monkeypatch: pytest.MonkeyPatch):
     from giskard.agents import LLMGenerator
     from giskard.checks import BaseJudge, LLMChatJudge
 
-    monkeypatch.setenv("GISKARD_GENERATOR_BACKEND", "any-llm")
+    monkeypatch.setenv("GISKARD_CHECKS_GENERATOR_BACKEND", "any-llm")
+    judge = BaseJudge.parse("openai/gpt-4o")
+    assert isinstance(judge, LLMChatJudge)
+    assert isinstance(judge.generator, LLMGenerator)
+
+
+@pytest.mark.parametrize("bad", ["foo", "any_llm", "", None])
+def test_invalid_backend_option_rejected(bad: object):
+    with pytest.raises(ValueError, match="backend"):
+        set_default_generator("openai/gpt-4o-mini", backend=cast(Any, bad))
+
+
+@pytest.mark.parametrize("bad", ["foo", "any_llm", ""])
+def test_invalid_env_backend_rejected(monkeypatch: pytest.MonkeyPatch, bad: str):
+    monkeypatch.setenv("GISKARD_CHECKS_GENERATOR_BACKEND", bad)
+    with pytest.raises(ValueError, match="(?i)generator_backend"):
+        get_default_generator()
+
+
+@requires_any_llm
+def test_string_judge_honours_explicit_backend():
+    from giskard.agents import LLMGenerator
+    from giskard.checks import BaseJudge, LLMChatJudge
+
+    set_default_generator("openai/gpt-4o-mini", backend="any-llm")
     judge = BaseJudge.parse("openai/gpt-4o")
     assert isinstance(judge, LLMChatJudge)
     assert isinstance(judge.generator, LLMGenerator)

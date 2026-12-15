@@ -10,7 +10,7 @@ from giskard.checks import settings
 def _reset(monkeypatch):
     monkeypatch.setattr(settings, "_warned_legacy_default", False)
     monkeypatch.setattr(settings, "_default_generator", None)
-    monkeypatch.delenv(settings.GENERATOR_BACKEND_ENV_VAR, raising=False)
+    monkeypatch.delenv("GISKARD_CHECKS_GENERATOR_BACKEND", raising=False)
 
 
 def _dep(caught):
