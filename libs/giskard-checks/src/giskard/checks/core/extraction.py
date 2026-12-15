@@ -1,3 +1,5 @@
+import re
+from functools import lru_cache
 from typing import Annotated, Any, override
 
 from jsonpath_ng import (
@@ -14,10 +16,10 @@ from jsonpath_ng import (
     parse,
 )
 from jsonpath_ng.exceptions import JsonPathLexerError, JsonPathParserError
-from pydantic import AfterValidator, BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field, TypeAdapter
 from pydantic.experimental.missing_sentinel import MISSING
 
-from .interaction import Trace
+from .interaction import Trace, selectable
 
 
 class _JSONPathStrMarker:
@@ -25,6 +27,13 @@ class _JSONPathStrMarker:
 
 
 _REQUIRED_JSONPATH_PREFIX = "trace."
+_ROOT_NAME = re.compile(r"trace\.([A-Za-z]\w*)")
+_ANY = TypeAdapter(Any)
+
+
+@lru_cache(maxsize=1024)
+def _parse(key: str) -> JSONPath:
+    return parse(key)
 
 
 def _validate_jsonpath_syntax(v: str) -> str:
@@ -33,7 +42,7 @@ def _validate_jsonpath_syntax(v: str) -> str:
             f"Invalid JSONPath expression {v!r}: path must start with 'trace.'"
         )
     try:
-        parse(v)
+        _parse(v)
         return v
     except (JsonPathLexerError, JsonPathParserError) as e:
         raise ValueError(f"Invalid JSONPath expression {v!r}: {e}") from e
@@ -85,9 +94,34 @@ def _is_list_expression(expression: JSONPath) -> bool:
     return False
 
 
+def _selector_data(trace: Trace) -> dict[str, Any]:  # pyright: ignore[reportMissingTypeArgument]
+    # Every trace (nested ones too) keeps `last`, as when it was a computed field.
+    data = trace.model_dump()
+    data["last"] = data["interactions"][-1] if data["interactions"] else None
+    return data
+
+
+def _plain(value: Any) -> Any:
+    if isinstance(value, Trace):
+        return _selector_data(value)
+    if isinstance(value, dict):
+        return {k: _plain(v) for k, v in value.items()}  # pyright: ignore[reportUnknownVariableType]
+    return _ANY.dump_python(value)
+
+
 def resolve[TraceType: Trace](trace: TraceType, key: str) -> Any:  # pyright: ignore[reportMissingTypeArgument]
-    expression: JSONPath = parse(key)
-    matches: list[DatumInContext] = expression.find({"trace": trace.model_dump()})
+    expression: JSONPath = _parse(key)
+    data = _selector_data(trace)
+    # A selectable is not in dumps. Add it only when the path starts with its
+    # name: only that one runs, and `trace..x` does not search inside it.
+    name = top[1] if (top := _ROOT_NAME.match(key)) else None
+    if (
+        name
+        and name not in data
+        and isinstance(getattr(type(trace), name, None), selectable)
+    ):
+        data[name] = _plain(getattr(trace, name))
+    matches: list[DatumInContext] = expression.find({"trace": data})
 
     if len(matches) > 1 or _is_list_expression(expression):
         return [m.value for m in matches]
@@ -97,7 +131,7 @@ def resolve[TraceType: Trace](trace: TraceType, key: str) -> Any:  # pyright: ig
 
 def provided_or_resolve[TraceType: Trace](  # pyright: ignore[reportMissingTypeArgument]
     trace: TraceType,
-    key: str | MISSING = MISSING,
+    key: str | MISSING = MISSING,  # pyright: ignore[reportInvalidTypeForm]
     value: Any = MISSING,
 ) -> Any:
     if key is MISSING or value is not MISSING:

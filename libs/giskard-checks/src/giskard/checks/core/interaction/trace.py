@@ -1,6 +1,6 @@
 from typing import Any, Self, cast
 
-from pydantic import BaseModel, Field, computed_field
+from pydantic import BaseModel, Field
 from rich.console import Console, ConsoleOptions, RenderResult
 from rich.rule import Rule
 
@@ -8,6 +8,14 @@ from ..exceptions import InteractionGenerationError
 from ..protocols import InteractionGenerator
 from ..types import Target
 from .interaction import Interaction
+
+
+class selectable(property):  # noqa: N801 - used like ``@property``
+    """A property that selectors can read, but that dumps leave out.
+
+    Use it for a derived value that ``*_key`` paths must reach (``trace.<name>``)
+    but that must not appear in ``model_dump()``, exports or judge prompts.
+    """
 
 
 class Trace[InputType, OutputType](BaseModel, frozen=True):
@@ -27,7 +35,7 @@ class Trace[InputType, OutputType](BaseModel, frozen=True):
         Ordered list of all interactions that have occurred. The most recent
         interaction is at `interactions[-1]`.
     last : Interaction[InputType, OutputType] | None
-        Computed field that returns the last interaction in the trace, or None if empty.
+        Selectable property (not in dumps) that returns the last interaction, or None if empty.
         Equivalent to `interactions[-1]` if interactions exist, None otherwise.
         Available in Python code, Jinja2 prompt templates, and JSONPath expressions.
 
@@ -60,12 +68,11 @@ class Trace[InputType, OutputType](BaseModel, frozen=True):
         description="Shared Scenario/Trace-level annotations.",
     )
 
-    @computed_field
-    @property
+    @selectable
     def last(self) -> Interaction[InputType, OutputType] | None:
         """The last interaction in the trace, or None if the trace is empty.
 
-        This computed field is equivalent to `interactions[-1]` when interactions exist.
+        This selectable property is equivalent to `interactions[-1]` when interactions exist.
         It's convenient for use in Python code, Jinja2 prompt templates, and JSONPath
         expressions (e.g., `trace.last.outputs`).
 
