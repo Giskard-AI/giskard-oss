@@ -11,8 +11,9 @@ from importlib.util import find_spec
 from typing import TYPE_CHECKING, Annotated, Any
 
 from giskard.llm.types import ChatMessage as LegacyChatMessage
-from pydantic import GetCoreSchemaHandler, TypeAdapter
+from pydantic import GetCoreSchemaHandler, GetJsonSchemaHandler, TypeAdapter
 from pydantic import ValidationError as PydanticValidationError
+from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import core_schema
 
 from .chat import LegacyChat
@@ -93,6 +94,12 @@ class _LazyUnion:
             return _full_adapter(name).validate_python(value)
 
         return core_schema.no_info_plain_validator_function(validate)
+
+    def __get_pydantic_json_schema__(
+        self, _core: core_schema.CoreSchema, handler: GetJsonSchemaHandler
+    ) -> JsonSchemaValue:
+        # Schema generation is not import time, so loading any-llm here is fine.
+        return handler(_full_adapter(self._name).core_schema)
 
 
 if TYPE_CHECKING:
