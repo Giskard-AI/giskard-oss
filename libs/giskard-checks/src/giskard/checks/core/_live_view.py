@@ -1,6 +1,6 @@
 """Lazy read-only view of a ``Trace`` that ``jsonpath-ng`` can walk.
 
-See ``docs/adr/0001-live-view-for-trace-selectors.md``. The view implements only
+The view implements only
 what ``jsonpath-ng`` calls on a dict (``.get``, ``[]``, ``.keys()``, ``len``) and
 wraps children on access, so no whole-trace ``model_dump()`` is needed.
 
