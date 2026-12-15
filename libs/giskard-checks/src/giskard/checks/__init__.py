@@ -56,6 +56,7 @@ from .core import (
     UnavailableHubCheck,
     resolve,
 )
+from .core.interaction import selectable
 from .core.mixin import WithEmbeddingMixin, WithGeneratorMixin, WithJudgeMixin
 from .generators.base import BaseLLMGenerator, LLMGenerator
 from .generators.dataset import DatasetInputGenerator
@@ -119,6 +120,7 @@ __all__ = [
     "TestCaseResult",
     "TestCaseStatus",
     "Trace",
+    "selectable",
     "resolve",
     "Interact",
     "Interaction",

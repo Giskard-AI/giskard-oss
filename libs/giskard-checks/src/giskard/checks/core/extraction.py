@@ -1,3 +1,4 @@
+from functools import lru_cache
 from typing import Annotated, Any, override
 
 from jsonpath_ng import (
@@ -17,7 +18,7 @@ from jsonpath_ng.exceptions import JsonPathLexerError, JsonPathParserError
 from pydantic import AfterValidator, BaseModel, Field
 from pydantic.experimental.missing_sentinel import MISSING
 
-from .interaction import Trace
+from .interaction.trace import SELECT_CONTEXT, Trace
 
 
 class _JSONPathStrMarker:
@@ -27,13 +28,18 @@ class _JSONPathStrMarker:
 _REQUIRED_JSONPATH_PREFIX = "trace."
 
 
+@lru_cache(maxsize=1024)
+def _parse(key: str) -> JSONPath:
+    return parse(key)
+
+
 def _validate_jsonpath_syntax(v: str) -> str:
     if not v.startswith(_REQUIRED_JSONPATH_PREFIX):
         raise ValueError(
             f"Invalid JSONPath expression {v!r}: path must start with 'trace.'"
         )
     try:
-        parse(v)
+        _parse(v)
         return v
     except (JsonPathLexerError, JsonPathParserError) as e:
         raise ValueError(f"Invalid JSONPath expression {v!r}: {e}") from e
@@ -86,12 +92,14 @@ def _is_list_expression(expression: JSONPath) -> bool:
 
 
 def resolve[TraceType: Trace](trace: TraceType, key: str) -> Any:  # pyright: ignore[reportMissingTypeArgument]
-    expression: JSONPath = parse(key)
-    data = trace.model_dump()
-    # `sessions` is a property, not a field: inject it, only when the path names
+    expression: JSONPath = _parse(key)
+    data = trace.model_dump(context=SELECT_CONTEXT)
+    # `sessions` is a property, not a field: inject it, only when the path starts with
     # it, so descendant queries (`trace..x`) do not match every session twice.
-    if "sessions" in key:
-        data["sessions"] = {n: v.model_dump() for n, v in trace.sessions.items()}
+    if key.startswith("trace.sessions"):
+        data["sessions"] = {
+            n: v.model_dump(context=SELECT_CONTEXT) for n, v in trace.sessions.items()
+        }
     matches: list[DatumInContext] = expression.find({"trace": data})
 
     if len(matches) > 1 or _is_list_expression(expression):
@@ -102,7 +110,7 @@ def resolve[TraceType: Trace](trace: TraceType, key: str) -> Any:  # pyright: ig
 
 def provided_or_resolve[TraceType: Trace](  # pyright: ignore[reportMissingTypeArgument]
     trace: TraceType,
-    key: str | MISSING = MISSING,
+    key: str | MISSING = MISSING,  # pyright: ignore[reportInvalidTypeForm]
     value: Any = MISSING,
 ) -> Any:
     if key is MISSING or value is not MISSING:

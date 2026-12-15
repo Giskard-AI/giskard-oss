@@ -47,6 +47,7 @@ on:
         default: true
 
 permissions: {}
+cache-mode: none
 
 concurrency:
   group: release-${{ github.event.inputs.package }}-${{ github.ref }}

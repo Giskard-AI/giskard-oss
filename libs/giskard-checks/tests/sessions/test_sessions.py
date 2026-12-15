@@ -84,6 +84,9 @@ def test_view_selection_jsonpath_and_full():
     assert resolve(t, "trace.sessions.v.interactions[-1].outputs") == "C"
     assert resolve(v, "trace.sessions.x.last.outputs") == "B"
     assert resolve(v, "trace.last.outputs") == "C"
+    # `..` must not also walk session copies (a key that only contains "sessions").
+    t2 = t.model_copy(update={"annotations": {"user_sessions": 1}})
+    assert resolve(t2, "trace..user_sessions") == [1]
     assert "sessions" not in t.model_dump()
     assert len(v.model_dump()["interactions"]) == 2
 

@@ -1,7 +1,17 @@
+import inspect
 import json
+from functools import cache
 from typing import Any, Self, cast
 
-from pydantic import BaseModel, Field, PrivateAttr, computed_field
+from pydantic import (
+    BaseModel,
+    Field,
+    PrivateAttr,
+    SerializationInfo,
+    SerializerFunctionWrapHandler,
+    TypeAdapter,
+    model_serializer,
+)
 from rich.console import Console, ConsoleOptions, RenderResult
 from rich.rule import Rule
 
@@ -9,6 +19,32 @@ from ..exceptions import InteractionGenerationError
 from ..protocols import InteractionGenerator
 from ..types import Target
 from .interaction import Interaction
+
+
+class selectable(property):  # noqa: N801 - used like ``@property``
+    """A property that selectors can read, but that dumps leave out by default.
+
+    Use it for a derived value that ``*_key`` paths must reach (``trace.<name>``)
+    but that must not appear in ``model_dump()``, exports or judge prompts.
+    ``model_dump(context={"select": True})`` includes every one; a collection of
+    names (``{"select": {"last"}}``) includes only those.
+    """
+
+
+_ANY = TypeAdapter(Any)
+
+# The only place that knows the flag: pass as ``model_dump(context=SELECT_CONTEXT)``.
+SELECT_CONTEXT: dict[str, Any] = {"select": True}
+
+
+@cache
+def _selectable_names(cls: type) -> tuple[str, ...]:
+    # getattr_static: reading the attribute on the class must not trigger descriptors.
+    return tuple(
+        n
+        for n in dir(cls)
+        if isinstance(inspect.getattr_static(cls, n, None), selectable)
+    )
 
 
 class Trace[InputType, OutputType](BaseModel, frozen=True):
@@ -28,7 +64,7 @@ class Trace[InputType, OutputType](BaseModel, frozen=True):
         Ordered list of all interactions that have occurred. The most recent
         interaction is at `interactions[-1]`.
     last : Interaction[InputType, OutputType] | None
-        Computed field that returns the last interaction in the trace, or None if empty.
+        Selectable property (not in dumps) that returns the last interaction, or None if empty.
         Equivalent to `interactions[-1]` if interactions exist, None otherwise.
         Available in Python code, Jinja2 prompt templates, and JSONPath expressions.
 
@@ -111,12 +147,42 @@ class Trace[InputType, OutputType](BaseModel, frozen=True):
             return cast(Self, full)
         return self.session(name)
 
-    @computed_field
-    @property
+    @model_serializer(mode="wrap")
+    def _dump(
+        self, handler: SerializerFunctionWrapHandler, info: SerializationInfo
+    ) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        select = (info.context or {}).get("select")
+        if not select:
+            return data
+        for name in _selectable_names(type(self)):
+            if select is not True and name not in select:
+                continue
+            # shortcut: only top-level names are checked, nested include/exclude specs are ignored.
+            if info.exclude and name in info.exclude:
+                continue
+            if info.include and name not in info.include:
+                continue
+            value = _ANY.dump_python(
+                getattr(self, name),
+                mode="json" if info.mode_is_json() else "python",
+                by_alias=info.by_alias,
+                exclude_none=info.exclude_none,
+                exclude_unset=info.exclude_unset,
+                exclude_defaults=info.exclude_defaults,
+                round_trip=info.round_trip,
+                serialize_as_any=info.serialize_as_any,
+                context=info.context,
+            )
+            if value is not None or not info.exclude_none:
+                data[name] = value
+        return data
+
+    @selectable
     def last(self) -> Interaction[InputType, OutputType] | None:
         """The last interaction in the trace, or None if the trace is empty.
 
-        This computed field is equivalent to `interactions[-1]` when interactions exist.
+        This selectable property is equivalent to `interactions[-1]` when interactions exist.
         It's convenient for use in Python code, Jinja2 prompt templates, and JSONPath
         expressions (e.g., `trace.last.outputs`).
 
