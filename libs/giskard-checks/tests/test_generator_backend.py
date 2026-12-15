@@ -56,6 +56,15 @@ def test_env_var_selects_any_llm(monkeypatch: pytest.MonkeyPatch):
     assert isinstance(get_default_generator(), LLMGenerator)
 
 
+def test_settings_generator_reused_until_config_changes(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    first = get_default_generator()
+    assert get_default_generator() is first
+    monkeypatch.setenv("GISKARD_CHECKS_DEFAULT_MODEL", "openai/gpt-4o")
+    assert get_default_generator() is not first
+
+
 def _patch_backends(monkeypatch: pytest.MonkeyPatch, text: str) -> None:
     """Make both generator classes answer ``text`` without any network call."""
     from any_llm.types.completion import ChatCompletion, ChatCompletionMessage, Choice
@@ -139,3 +148,39 @@ def test_string_judge_honours_explicit_backend():
     judge = BaseJudge.parse("openai/gpt-4o")
     assert isinstance(judge, LLMChatJudge)
     assert isinstance(judge.generator, LLMGenerator)
+
+
+@requires_any_llm
+def test_string_judge_follows_default_generator_instance():
+    from giskard.agents import LLMGenerator
+    from giskard.checks import BaseJudge, LLMChatJudge
+
+    set_default_generator(cast(Any, LLMGenerator(model="openai/gpt-4o-mini")))
+    judge = BaseJudge.parse("openai/gpt-4o")
+    assert isinstance(judge, LLMChatJudge)
+    assert isinstance(judge.generator, LLMGenerator)
+
+
+@requires_any_llm
+def test_any_llm_generator_dump_loads_as_judge():
+    from giskard.agents import LLMGenerator
+    from giskard.checks import BaseJudge, LLMChatJudge
+
+    dumped = LLMGenerator(model="openai/gpt-4o-mini").model_dump(mode="json")
+    loaded = BaseJudge.parse(dumped)
+    assert isinstance(loaded, LLMChatJudge)
+    assert isinstance(loaded.generator, LLMGenerator)
+    assert loaded.generator.model == "openai/gpt-4o-mini"
+
+
+@requires_any_llm
+def test_string_judge_follows_legacy_default_instance_over_env(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from giskard.checks import BaseJudge, LLMChatJudge
+
+    monkeypatch.setenv("GISKARD_CHECKS_GENERATOR_BACKEND", "any-llm")
+    set_default_generator(Generator(model="openai/gpt-4o-mini"))
+    judge = BaseJudge.parse("openai/gpt-4o")
+    assert isinstance(judge, LLMChatJudge)
+    assert type(judge.generator) is Generator

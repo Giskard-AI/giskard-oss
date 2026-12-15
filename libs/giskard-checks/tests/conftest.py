@@ -39,11 +39,13 @@ def reset_runtime_defaults():
     original_generator = settings_module._default_generator
     original_backend = settings_module._default_backend
     original_judge = settings_module._default_judge
+    original_cache = settings_module._settings_generator
     original_embedding = settings_module._default_embedding_model
     yield
     settings_module._default_generator = original_generator
     settings_module._default_backend = original_backend
     settings_module._default_judge = original_judge
+    settings_module._settings_generator = original_cache
     settings_module._default_embedding_model = original_embedding
 
 

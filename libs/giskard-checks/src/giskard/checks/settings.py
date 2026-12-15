@@ -1,6 +1,7 @@
 """Runtime and environment configuration for giskard-checks."""
 
 import warnings
+from importlib.util import find_spec
 from typing import Any, Literal, cast, get_args
 
 from giskard.agents import (
@@ -19,6 +20,7 @@ GeneratorBackend = Literal["legacy", "any-llm"]
 
 _default_generator: BaseGenerator | None = None
 _default_backend: GeneratorBackend | None = None
+_settings_generator: tuple[tuple[str, GeneratorBackend], BaseGenerator] | None = None
 _default_judge: BaseJudge | None = None
 _default_embedding_model: BaseEmbeddingModel | None = None
 
@@ -113,8 +115,17 @@ def _warn_legacy_default() -> None:
 
 
 def _resolve_backend() -> GeneratorBackend:
-    """Explicit ``set_default_generator(backend=)`` wins over the environment."""
-    return _default_backend or get_settings().generator_backend
+    """Backend for strings: explicit choice, then the default instance's family, then env."""
+    if _default_backend:
+        return _default_backend
+    if _default_generator is not None:
+        if find_spec("any_llm") is not None:
+            from giskard.agents import LLMGenerator
+
+            if isinstance(_default_generator, LLMGenerator):
+                return "any-llm"
+        return "legacy"
+    return get_settings().generator_backend
 
 
 def _build_generator(model: str, backend: GeneratorBackend) -> BaseGenerator:
@@ -148,14 +159,14 @@ def set_default_generator(
     generator : BaseGenerator or str
         The generator to use for content generation. A model
         identifier string (e.g. ``"openai/gpt-4o-mini"``) is wrapped in a
-        :class:`~giskard.agents.Generator`.
+        :class:`~giskard.agents.Generator` (``backend="legacy"``) or an
+        :class:`~giskard.agents.LLMGenerator` (``backend="any-llm"``).
     backend : {"legacy", "any-llm"}, optional
         Backend used to build a generator from a model string. Defaults to
         :envvar:`GISKARD_CHECKS_GENERATOR_BACKEND`, then ``"legacy"``. Ignored (and
-        rejected) when a generator instance is passed. Model strings are not
-        portable across backends: legacy ``azure_ai/<deployment>`` becomes
-        ``azureopenai/<deployment>`` on ``"any-llm"`` (plain ``azure/`` needs
-        ``any-llm-sdk[azure]``), and ``google/`` becomes ``gemini/``.
+        rejected) when a generator instance is passed. With ``"any-llm"``, model
+        strings use any-llm provider names (e.g. ``azureopenai/``, ``gemini/``);
+        plain ``azure/`` needs ``any-llm-sdk[azure]``.
 
     Examples
     --------
@@ -192,13 +203,16 @@ def get_default_generator() -> BaseGenerator:
         The runtime override if set, otherwise a generator built from
         :envvar:`GISKARD_CHECKS_DEFAULT_MODEL`, or a default GPT-4o-mini generator.
     """
+    global _settings_generator
     if _default_generator is not None:
         return _default_generator
-    settings = get_settings()
-    backend = _resolve_backend()
-    if backend == "legacy":
+    key = (get_settings().default_model, _resolve_backend())
+    if key[1] == "legacy":
         _warn_legacy_default()
-    return _build_generator(settings.default_model, backend)
+    # Reuse across calls: each any-llm generator opens its own client.
+    if _settings_generator is None or _settings_generator[0] != key:
+        _settings_generator = (key, _build_generator(*key))
+    return _settings_generator[1]
 
 
 def set_default_judge(

@@ -1,6 +1,7 @@
 """Discriminated judge backends for LLM and System One Model evaluation."""
 
 import json
+from importlib.util import find_spec
 from typing import Annotated, Any, ClassVar, override
 
 from giskard.agents import (
@@ -136,6 +137,15 @@ def _coerce_judge(value: Any) -> Any:
     return BaseJudge.parse(value)
 
 
+def _generator_kinds() -> frozenset[str]:
+    kinds = LegacyBaseGenerator.kinds()
+    if find_spec("any_llm") is not None:
+        from giskard.agents import LLMGenerator
+
+        kinds |= LLMGenerator.kinds()
+    return kinds
+
+
 def _generator_for_model(model: str) -> BaseGenerator:
     # Lazy import: settings imports this module.
     from ..settings import _build_generator, _resolve_backend
@@ -258,8 +268,9 @@ class BaseJudge(Discriminated):
             return cls.model_validate(payload)
         if isinstance(kind, str) and kind in BaseSOM.kinds():
             return cls._som_judge_from_provider_dict(payload)
-        if isinstance(kind, str) and kind in LegacyBaseGenerator.kinds():
-            return LLMChatJudge(generator=LegacyBaseGenerator.model_validate(payload))
+        if isinstance(kind, str) and kind in _generator_kinds():
+            # The generator field validates legacy and any-llm kinds alike.
+            return LLMChatJudge.model_validate({"generator": payload})
         if "kind" in payload:
             raise ValueError(f"Kind {kind!r} is not registered for class {cls}")
 
