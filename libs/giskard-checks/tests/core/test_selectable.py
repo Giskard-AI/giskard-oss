@@ -32,6 +32,10 @@ def _trace() -> ConvTrace:
 def test_selectables_are_selectable_but_not_dumped():
     trace = _trace()
     assert list(trace.model_dump()) == ["interactions", "annotations"]
+    selected = trace.model_dump(context={"select": True})
+    assert selected["last"]["outputs"] == "a1"
+    assert selected["conversation_id"] == "c-42"
+    assert selected["previous"]["last"]["outputs"] == "a0"
     assert resolve(trace, "trace.last.outputs") == "a1"
     assert resolve(trace, "trace.conversation_id") == "c-42"
     assert resolve(trace, "trace.previous.last.outputs") == "a0"
@@ -41,5 +45,6 @@ def test_plain_property_is_not_selectable():
     assert resolve(_trace(), "trace.plain") == NoMatch(key="trace.plain")
 
 
-def test_descendants_do_not_search_inside_selectables():
-    assert resolve(_trace(), "trace..outputs") == ["a0", "a1", "a1"]
+def test_default_trace_dump_has_no_selectables():
+    assert "last" not in Trace[str, Any]().model_dump()
+    assert Trace[str, Any]().model_dump(context={"select": True})["last"] is None

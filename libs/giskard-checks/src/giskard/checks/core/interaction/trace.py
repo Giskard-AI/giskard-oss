@@ -1,6 +1,13 @@
 from typing import Any, Self, cast
 
-from pydantic import BaseModel, Field
+from pydantic import (
+    BaseModel,
+    Field,
+    SerializationInfo,
+    SerializerFunctionWrapHandler,
+    TypeAdapter,
+    model_serializer,
+)
 from rich.console import Console, ConsoleOptions, RenderResult
 from rich.rule import Rule
 
@@ -11,11 +18,15 @@ from .interaction import Interaction
 
 
 class selectable(property):  # noqa: N801 - used like ``@property``
-    """A property that selectors can read, but that dumps leave out.
+    """A property that selectors can read, but that dumps leave out by default.
 
     Use it for a derived value that ``*_key`` paths must reach (``trace.<name>``)
     but that must not appear in ``model_dump()``, exports or judge prompts.
+    ``model_dump(context={"select": True})`` includes it.
     """
+
+
+_ANY = TypeAdapter(Any)
 
 
 class Trace[InputType, OutputType](BaseModel, frozen=True):
@@ -67,6 +78,22 @@ class Trace[InputType, OutputType](BaseModel, frozen=True):
         default_factory=dict,
         description="Shared Scenario/Trace-level annotations.",
     )
+
+    @model_serializer(mode="wrap")
+    def _dump(
+        self, handler: SerializerFunctionWrapHandler, info: SerializationInfo
+    ) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if info.context and info.context.get("select"):
+            for cls in reversed(type(self).__mro__):
+                for name, attr in vars(cls).items():
+                    if isinstance(attr, selectable):
+                        data[name] = _ANY.dump_python(
+                            getattr(self, name),
+                            mode="json" if info.mode_is_json() else "python",
+                            context=info.context,
+                        )
+        return data
 
     @selectable
     def last(self) -> Interaction[InputType, OutputType] | None:
