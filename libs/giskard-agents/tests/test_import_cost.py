@@ -68,3 +68,17 @@ def test_unknown_name_raises_attribute_error():
 
     with pytest.raises(AttributeError):
         ga.NoSuchName
+
+
+@pytest.mark.skipif(find_spec("any_llm") is None, reason="any-llm extra not installed")
+def test_legacy_run_does_not_load_any_llm_sdk():
+    result = _run(
+        "import sys\n"
+        "from giskard.agents import ChatWorkflow\n"
+        "from giskard.agents.generators import Generator\n"
+        "wf = ChatWorkflow(generator=Generator(model='openai/gpt-4o')).chat('hi')\n"
+        "wf._chat_type()\n"
+        "print([m for m in ('any_llm', 'openai', 'anthropic', 'giskard.agents._v2') if m in sys.modules])"
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "[]"
