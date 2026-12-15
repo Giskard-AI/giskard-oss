@@ -1,6 +1,5 @@
 import asyncio
 import weakref
-from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Literal, Self, cast, override
 
@@ -12,11 +11,12 @@ from any_llm.exceptions import (
     UpstreamProviderError,
 )
 from any_llm.types.completion import ChatCompletion
-from giskard.core import BaseRateLimiter, Discriminated, discriminated_base
+from giskard.core import BaseRateLimiter
 from giskard.llm.types._serialization import close_object_schemas
 from giskard.llm.utils import sanitize_schema_name
 from pydantic import ConfigDict, Field, PrivateAttr, field_validator
 
+from .._llm_base import BaseLLMGenerator
 from ..generators._types import GenerationParams
 from ..generators.middleware import (
     CompletionMiddleware,
@@ -46,23 +46,6 @@ class AnyLLMRetryMiddleware(RetryMiddleware):
 
 if TYPE_CHECKING:
     from ..workflow import ChatWorkflow
-
-
-@discriminated_base
-class BaseLLMGenerator(Discriminated, ABC):
-    """Abstract base of any-llm-path generators, separate from the legacy ``BaseGenerator``.
-
-    Kinds share the one global registry, so a legacy kind never resolves here and
-    loading never migrates a legacy config to the new path.
-    """
-
-    @abstractmethod
-    async def complete(
-        self,
-        messages: Sequence[Message],
-        params: GenerationParams | None = None,
-        metadata: dict[str, Any] | None = None,
-    ) -> ChatCompletion: ...
 
 
 @BaseLLMGenerator.register("any_llm")
