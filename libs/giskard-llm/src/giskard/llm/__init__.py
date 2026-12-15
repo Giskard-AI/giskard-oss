@@ -81,16 +81,21 @@ _LAZY = {
     "ToolDefParam": ".types",
     "Usage": ".types",
 }
-_SUBMODULES = {"errors", "providers", "retry", "routing", "types"}
 _warned = False
 
 
 def __getattr__(name: str) -> Any:
     global _warned
-    if name in _SUBMODULES:  # keep `giskard.llm.routing` working, without warning
-        return import_module(f".{name}", __name__)
     if name not in _LAZY:
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+        # Submodules (`giskard.llm.routing`, ...) keep working, without warning.
+        try:
+            return import_module(f".{name}", __name__)
+        except ModuleNotFoundError as e:
+            if e.name != f"{__name__}.{name}":  # a real missing dependency inside it
+                raise
+            raise AttributeError(
+                f"module {__name__!r} has no attribute {name!r}"
+            ) from None
     if not _warned:
         _warned = True
         warnings.warn(

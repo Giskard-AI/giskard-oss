@@ -45,6 +45,19 @@ def test_explicit_legacy_backend_does_not_warn_about_default():
     assert not [w for w in _dep(caught) if "default generator" in str(w.message)]
 
 
+def test_set_default_generator_with_model_string_warns_about_legacy_default(
+    monkeypatch,
+):
+    # The documented setup: no backend, no env var -> silently legacy forever.
+    monkeypatch.setattr(settings, "_default_backend", None)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        settings.set_default_generator("openai/gpt-4o-mini")
+        settings.get_default_generator()
+    assert len(_dep(caught)) == 1
+    assert "default generator" in str(_dep(caught)[0].message)
+
+
 def test_warning_visible_under_default_filters():
     stderr = subprocess.run(
         [

@@ -49,3 +49,17 @@ def test_submodule_attributes_still_resolve_silently():
         "giskard.llm.errors.LLMError, giskard.llm.routing.acompletion, "
         "giskard.llm.retry.should_retry"
     )
+
+
+def test_every_submodule_resolves_after_bare_import_and_unknown_names_raise():
+    # The old eager __init__ made utils/translators/providers attributes too.
+    assert "Warning" not in _run(
+        "import giskard.llm\n"
+        "giskard.llm.utils, giskard.llm.translators, giskard.llm.providers\n"
+        "try:\n"
+        "    giskard.llm.nope\n"
+        "except AttributeError:\n"
+        "    pass\n"
+        "else:\n"
+        "    raise SystemExit('expected AttributeError')"
+    )

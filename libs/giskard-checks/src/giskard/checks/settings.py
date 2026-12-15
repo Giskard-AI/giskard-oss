@@ -116,6 +116,15 @@ def _warn_legacy_default() -> None:
     )
 
 
+def _maybe_warn_legacy_default(backend: GeneratorBackend) -> None:
+    # Warn only for the built-in default, not an explicit env/backend choice.
+    if (
+        backend == "legacy"
+        and "generator_backend" not in get_settings().model_fields_set
+    ):
+        _warn_legacy_default()
+
+
 def _resolve_backend() -> GeneratorBackend:
     """Backend for strings: explicit choice, then the default instance's family, then env."""
     if _default_backend:
@@ -188,6 +197,8 @@ def set_default_generator(
     global _default_generator, _default_backend
     if isinstance(generator, str):
         resolved = get_settings().generator_backend if backend is MISSING else backend
+        if backend is MISSING:
+            _maybe_warn_legacy_default(resolved)
         _default_generator = _build_generator(generator, resolved)
         # String judges (BaseJudge.parse) follow the explicit choice too.
         _default_backend = None if backend is MISSING else backend
@@ -211,12 +222,7 @@ def get_default_generator() -> BaseGenerator:
     if _default_generator is not None:
         return _default_generator
     key = (get_settings().default_model, _resolve_backend())
-    # Warn only for the built-in default, not an explicit env/backend choice.
-    if (
-        key[1] == "legacy"
-        and "generator_backend" not in get_settings().model_fields_set
-    ):
-        _warn_legacy_default()
+    _maybe_warn_legacy_default(key[1])
     # Reuse across calls: each any-llm generator opens its own client.
     if _settings_generator is None or _settings_generator[0] != key:
         _settings_generator = (key, _build_generator(*key))
