@@ -6,7 +6,6 @@ from typing import Annotated, Any, ClassVar, override
 from giskard.agents import (
     BaseSOM,
     ChatWorkflow,
-    Generator,
     LegacyBaseGenerator,
     MessageTemplate,
     TemplateReference,
@@ -137,6 +136,13 @@ def _coerce_judge(value: Any) -> Any:
     return BaseJudge.parse(value)
 
 
+def _generator_for_model(model: str) -> BaseGenerator:
+    # Lazy import: settings imports this module.
+    from ..settings import _build_generator, get_settings
+
+    return _build_generator(model, get_settings().generator_backend)
+
+
 @discriminated_base
 class BaseJudge(Discriminated):
     """Backend that turns a check prompt and inputs into an ``LLMCheckResult``.
@@ -229,7 +235,7 @@ class BaseJudge(Discriminated):
         som = resolve_som(stripped)
         if som is not None:
             return SOMJudge(model=som)
-        return LLMChatJudge(generator=Generator(model=stripped))
+        return LLMChatJudge(generator=_generator_for_model(stripped))
 
     @classmethod
     def _from_prefixed_model(cls, kind: str, model_id: str) -> "BaseJudge":
@@ -242,7 +248,7 @@ class BaseJudge(Discriminated):
             )
         if som is not None:
             return SOMJudge(model=som)
-        return LLMChatJudge(generator=Generator(model=model_id))
+        return LLMChatJudge(generator=_generator_for_model(model_id))
 
     @classmethod
     def _from_dict(cls, data: dict[str, Any]) -> "BaseJudge":
