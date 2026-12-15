@@ -1,3 +1,4 @@
+from functools import lru_cache
 from typing import Annotated, Any, override
 
 from jsonpath_ng import (
@@ -17,7 +18,7 @@ from jsonpath_ng.exceptions import JsonPathLexerError, JsonPathParserError
 from pydantic import AfterValidator, BaseModel, Field
 from pydantic.experimental.missing_sentinel import MISSING
 
-from .interaction import Trace
+from .interaction.trace import SELECT_CONTEXT, Trace
 
 
 class _JSONPathStrMarker:
@@ -27,13 +28,18 @@ class _JSONPathStrMarker:
 _REQUIRED_JSONPATH_PREFIX = "trace."
 
 
+@lru_cache(maxsize=1024)
+def _parse(key: str) -> JSONPath:
+    return parse(key)
+
+
 def _validate_jsonpath_syntax(v: str) -> str:
     if not v.startswith(_REQUIRED_JSONPATH_PREFIX):
         raise ValueError(
             f"Invalid JSONPath expression {v!r}: path must start with 'trace.'"
         )
     try:
-        parse(v)
+        _parse(v)
         return v
     except (JsonPathLexerError, JsonPathParserError) as e:
         raise ValueError(f"Invalid JSONPath expression {v!r}: {e}") from e
@@ -86,8 +92,10 @@ def _is_list_expression(expression: JSONPath) -> bool:
 
 
 def resolve[TraceType: Trace](trace: TraceType, key: str) -> Any:  # pyright: ignore[reportMissingTypeArgument]
-    expression: JSONPath = parse(key)
-    matches: list[DatumInContext] = expression.find({"trace": trace.model_dump()})
+    expression: JSONPath = _parse(key)
+    matches: list[DatumInContext] = expression.find(
+        {"trace": trace.model_dump(context=SELECT_CONTEXT)}
+    )
 
     if len(matches) > 1 or _is_list_expression(expression):
         return [m.value for m in matches]
