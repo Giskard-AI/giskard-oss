@@ -128,7 +128,7 @@ class Scenario[InputType, OutputType, TraceType: Trace](BaseModel):  # pyright: 
         default_factory=dict,
         description="Scenario-level annotations that will be injected in the trace.",
     )
-    target: Target[InputType, OutputType, TraceType] | MISSING = Field(  # pyright: ignore[reportInvalidTypeForm]
+    target: Target[InputType, OutputType, TraceType] | MISSING = Field(
         default=MISSING,
         description="Scenario-level target SUT that will be used to replace MISSING outputs.",
     )
@@ -198,7 +198,7 @@ class Scenario[InputType, OutputType, TraceType: Trace](BaseModel):  # pyright: 
             | GeneratorType[[], InputType, None]
             | GeneratorType[[TraceType], InputType, TraceType]
         ),
-        outputs: Target[InputType, OutputType, TraceType] | MISSING = MISSING,  # pyright: ignore[reportInvalidTypeForm]
+        outputs: Target[InputType, OutputType, TraceType] | MISSING = MISSING,
         metadata: dict[str, object] | None = None,
         session: str | None = None,
     ) -> Self:
@@ -355,7 +355,7 @@ class Scenario[InputType, OutputType, TraceType: Trace](BaseModel):  # pyright: 
 
     def run_sync(
         self,
-        target: Target[InputType, OutputType, TraceType] | MISSING = MISSING,  # pyright: ignore[reportInvalidTypeForm]
+        target: Target[InputType, OutputType, TraceType] | MISSING = MISSING,
         return_exception: bool = False,
         multiple_runs: int | None = None,
     ) -> ScenarioResult[TraceType]:
@@ -375,7 +375,7 @@ class Scenario[InputType, OutputType, TraceType: Trace](BaseModel):  # pyright: 
 
     async def run(
         self,
-        target: Target[InputType, OutputType, TraceType] | MISSING = MISSING,  # pyright: ignore[reportInvalidTypeForm]
+        target: Target[InputType, OutputType, TraceType] | MISSING = MISSING,
         return_exception: bool = False,
         multiple_runs: int | None = None,
     ) -> ScenarioResult[TraceType]:
