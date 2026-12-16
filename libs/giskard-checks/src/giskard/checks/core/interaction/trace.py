@@ -13,6 +13,7 @@ from pydantic import (
     model_serializer,
 )
 from rich.console import Console, ConsoleOptions, RenderResult
+from rich.padding import Padding
 from rich.rule import Rule
 from rich.text import Text
 
@@ -322,8 +323,8 @@ class Trace[InputType, OutputType](BaseModel, frozen=True):
             if grouped and interaction.session != current:
                 current = interaction.session
                 yield Rule(f"Session {current}", style="bold cyan")
-            yield Rule(Text(f"Interaction {idx + 1}"), style="dim")
-            yield from interaction.__rich_console__(console, options)
+            yield Text(f"Interaction {idx + 1}", style="dim")
+            yield Padding(interaction, (0, 0, 0, 2))
 
     @classmethod
     def for_target[In, Out, Tr: Trace](  # pyright: ignore[reportMissingTypeArgument]

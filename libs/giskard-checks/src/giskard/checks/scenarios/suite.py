@@ -81,7 +81,9 @@ class _SuiteDisplay:
             f"{c['pass']} passed · {c['fail']} failed · {c['error']} errored",
             style="dim",
         )
-        bar = StackedBar(c["pass"], c["fail"], c["error"], c["skip"]).text(24)
+        bar = StackedBar(
+            c["pass"], c["fail"], c["error"], c["skip"], total=self.total
+        ).text(24)
         grid.add_row(Spinner("dots", text=Text(f" {done}/{self.total}")), bar, counts)
         yield Padding(grid, (1, 1, 0, 1))
         yield Padding(

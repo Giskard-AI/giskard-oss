@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from rich.console import Console, ConsoleOptions, Group, RenderableType, RenderResult
 from rich.padding import Padding
-from rich.rule import Rule
 from rich.table import Table
 from rich.text import Text
 
@@ -47,6 +46,8 @@ class StackedBar:
         Scenario counts (green, red, yellow, dim).
     width : int | None
         Bar width in cells. Defaults to the available width, capped at 40.
+    total : int | None
+        Expected count; the unfinished share is drawn as a dim ``─`` track.
     """
 
     def __init__(
@@ -56,9 +57,11 @@ class StackedBar:
         errored: int = 0,
         skipped: int = 0,
         width: int | None = None,
+        total: int | None = None,
     ) -> None:
         self.counts = (passed, failed, errored, skipped)
         self.width = width
+        self.total = total
 
     def widths(self, width: int) -> list[int]:
         """Run widths per status; they sum to ``width`` unless every count is 0."""
@@ -83,10 +86,15 @@ class StackedBar:
     def text(self, width: int) -> Text:
         """The bar as a single-line :class:`Text` of the given width."""
         styles = [s for _, s in _BAR_STYLES] + ["bright_black"]
+        done = sum(self.counts)
+        filled = width
+        if self.total and done < self.total:
+            filled = max(1 if done else 0, round(width * done / self.total))
         bar = Text(no_wrap=True)
-        for w, style in zip(self.widths(width), styles, strict=True):
+        for w, style in zip(self.widths(filled), styles, strict=True):
             if w:
                 bar.append("━" * w, style=style)
+        bar.append("─" * (width - filled), style="dim")
         return bar
 
     def __rich_console__(
@@ -195,21 +203,19 @@ def scenario_entry(
     if not problem and not with_trace:
         return None
     glyph, style = _GLYPHS[status]
-    parts: list[RenderableType] = [
-        Text(f"{glyph} {result.scenario_name}", style=f"{style} bold")
-    ]
+    title = Text(f"{glyph} {result.scenario_name}", style=f"{style} bold")
+    tags = [t for t in result.tags if t.startswith("Category:")]
+    if problem and tags:
+        title.append("  " + " ".join(tags), style="dim")
+    parts: list[RenderableType] = [title]
     body: list[RenderableType] = []
     if problem:
         for step in result.steps:
             body.extend(_step_lines(step))
     if with_trace:
         body.append(_trace_renderable(result.final_trace))
-    if problem:
-        tags = [t for t in result.tags if t.startswith("Category:")]
-        if tags:
-            body.append(Text(" ".join(tags), style="dim"))
     parts.append(Padding(Group(*body), (0, 0, 0, 2)))
-    return Group(*parts, Text(""))
+    return Padding(Group(*parts, Text("")), (0, 0, 0, 1))
 
 
 def suite_summary(result: "SuiteResult") -> RenderableType:
@@ -249,7 +255,7 @@ def suite_header(name: str | None, count: int) -> RenderableType:
         (name or "Suite", "bold"),
         (f"  {count} scenario{'' if count == 1 else 's'}", "dim"),
     )
-    return Rule(title, characters="─", style="dim")
+    return title
 
 
 def suite_report(
@@ -296,10 +302,8 @@ def suite_end_section(
                 entries.append(entry)
                 shown += status != "pass"
         if entries:
-            yield Rule(
-                Text(title, style=f"bold {_GLYPHS[status][1]}"),
-                characters="─",
-                style="dim",
+            yield Text.assemble(
+                (title, f"bold {_GLYPHS[status][1]}"), (f"  {len(entries)}", "dim")
             )
             yield from entries
     if hidden:
