@@ -814,7 +814,7 @@ class GroupStats(BaseModel, frozen=True):
     @computed_field
     @property
     def non_skipped(self) -> int:
-        """Scenarios counted toward pass rate (total minus skipped)."""
+        """Scenarios that were not skipped (passed + failed + errored)."""
         return self.total - self.skipped
 
     @computed_field
