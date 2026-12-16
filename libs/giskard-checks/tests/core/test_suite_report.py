@@ -150,7 +150,7 @@ def out_count(text: str, needle: str) -> int:
 def _runs(bar: StackedBar, width: int) -> dict[str, int]:
     console = Console(width=width, force_terminal=True, color_system="standard")
     runs: dict[str, int] = {}
-    for seg in console.render(bar):
+    for seg in console.render(bar.text(width)):
         if seg.style is not None and (seg.style.color or seg.style.dim):
             name = seg.style.color.name if seg.style.color else "dim"
             runs[name] = runs.get(name, 0) + len(seg.text)

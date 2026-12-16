@@ -58,8 +58,6 @@ class StackedBar:
     ----------
     passed, failed, errored, skipped : int
         Scenario counts (green, red, yellow, dim).
-    width : int | None
-        Bar width in cells. Defaults to the available width, capped at 40.
     total : int | None
         Expected count; the unfinished share is drawn as a dim ``─`` track.
     """
@@ -70,11 +68,9 @@ class StackedBar:
         failed: int = 0,
         errored: int = 0,
         skipped: int = 0,
-        width: int | None = None,
         total: int | None = None,
     ) -> None:
         self.counts = (passed, failed, errored, skipped)
-        self.width = width
         self.total = total
 
     def widths(self, width: int) -> list[int]:
@@ -110,11 +106,6 @@ class StackedBar:
                 bar.append("━" * w, style=style)
         bar.append("─" * (width - filled), style="dim")
         return bar
-
-    def __rich_console__(
-        self, console: Console, options: ConsoleOptions
-    ) -> RenderResult:
-        yield self.text(self.width or min(options.max_width, 40))
 
 
 def _first_line(message: str | None) -> str:

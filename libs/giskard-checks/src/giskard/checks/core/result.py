@@ -33,10 +33,6 @@ from .protocols import RichConsoleProtocol, RichProtocol
 from .report import BAR_WIDTH, ShowTraces, StackedBar, status_counts, suite_report
 
 STATUS_MAPPING = {
-    "total": {
-        "color": "default",
-        "title": "TOTAL",
-    },
     "pass": {
         "color": "green",
         "title": "✅ PASSED",
