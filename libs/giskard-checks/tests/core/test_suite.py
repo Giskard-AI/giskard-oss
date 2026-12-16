@@ -698,10 +698,20 @@ def test_group_stats_total_includes_errored():
     assert stats.total == 4
 
 
-def test_group_stats_pass_rate_zero_when_all_errored():
+def test_group_stats_pass_rate_none_when_all_errored():
     stats = GroupStats(name="X", passed=0, failed=0, errored=3)
     assert stats.total == 3
-    assert stats.pass_rate == pytest.approx(0.0)
+    assert stats.pass_rate is None
+
+
+def test_group_stats_pass_rate_excludes_errored_from_denominator():
+    stats = GroupStats(name="X", passed=1, failed=1, errored=5)
+    assert stats.pass_rate == pytest.approx(0.5)
+
+
+def test_group_stats_pass_rate_full_when_passed_and_only_errored():
+    stats = GroupStats(name="X", passed=2, failed=0, errored=3)
+    assert stats.pass_rate == 1.0
 
 
 def test_group_stats_total_includes_skipped():
@@ -712,6 +722,37 @@ def test_group_stats_total_includes_skipped():
 def test_group_stats_pass_rate_excludes_skipped_from_denominator():
     stats = GroupStats(name="X", passed=2, failed=1, errored=0, skipped=5)
     assert stats.pass_rate == pytest.approx(2 / 3)
+
+
+def _scenario_with(check_result):
+    from giskard.checks.core.interaction.trace import Trace
+    from giskard.checks.core.result import ScenarioResult, TestCaseResult
+
+    return ScenarioResult(
+        scenario_name="s",
+        steps=[TestCaseResult(results=[check_result], duration_ms=0)],
+        duration_ms=0,
+        final_trace=Trace(interactions=[]),
+    )
+
+
+def test_suite_pass_rate_excludes_errored_and_skipped():
+    from giskard.checks.core.result import CheckResult, SuiteResult
+    from giskard.checks.scenarios.suite import Suite
+
+    def make(*rs):
+        return SuiteResult(
+            results=[_scenario_with(r) for r in rs],
+            duration_ms=0,
+            suite=Suite(name="test"),
+        )
+
+    ok, ko = CheckResult.success(), CheckResult.failure(message="x")
+    err, skip = CheckResult.error(message="x"), CheckResult.skip(message="x")
+
+    assert make(ok, ko, err, skip).pass_rate == pytest.approx(0.5)
+    assert make(ok, err).pass_rate == 1.0
+    assert make(err, skip).pass_rate is None
 
 
 def test_suite_pass_rate_none_when_empty():

@@ -614,8 +614,8 @@ class SuiteResult(BaseResult, frozen=True):
     skipped_count : int
         Number of scenarios that were skipped.
     pass_rate : float | None
-        Fraction of non-skipped scenarios that passed; None when there are no
-        non-skipped scenarios.
+        ``passed / (passed + failed)``, matching the Giskard Hub. Errored and
+        skipped scenarios are excluded; None when nothing passed or failed.
     """
 
     results: list[ScenarioResult[Any]] = Field(
@@ -657,11 +657,12 @@ class SuiteResult(BaseResult, frozen=True):
     @computed_field
     @property
     def pass_rate(self) -> float | None:
-        """The pass rate of the suite (passed scenarios / (total scenarios - skipped scenarios)).
+        """The pass rate of the suite: passed / (passed + failed).
 
-        None when no scenario was evaluated (empty suite or all scenarios skipped).
+        Errored and skipped scenarios are excluded, as in the Giskard Hub. None
+        when no scenario passed or failed.
         """
-        denominator = len(self.results) - self.skipped_count
+        denominator = self.passed_count + self.failed_count
         if denominator == 0:
             return None
         return self.passed_count / denominator
@@ -856,10 +857,11 @@ class GroupStats(BaseModel, frozen=True):
     @computed_field
     @property
     def pass_rate(self) -> float | None:
-        """Fraction passed out of non-skipped scenarios; None when non_skipped == 0."""
-        if self.non_skipped == 0:
+        """``passed / (passed + failed)``; None when nothing passed or failed."""
+        decided = self.passed + self.failed
+        if decided == 0:
             return None
-        return self.passed / self.non_skipped
+        return self.passed / decided
 
 
 class GroupedSuiteResult(BaseResult, frozen=True):
