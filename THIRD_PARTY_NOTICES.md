@@ -707,7 +707,7 @@ Find a list of packages below
 ### tokenizers
 
 - HomePage:
-- Author: Nicolas Patry
+- Author:
 - License: Apache Software License
 - Compatible: True
 
