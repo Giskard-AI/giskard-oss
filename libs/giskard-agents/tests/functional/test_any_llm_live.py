@@ -35,7 +35,8 @@ def _azure_kwargs() -> dict[str, Any]:
         pytest.skip("AZURE_API_KEY / AZURE_API_BASE not set")
     # any-llm's azureopenai provider reads AZURE_OPENAI_API_KEY.
     os.environ.setdefault("AZURE_OPENAI_API_KEY", key)
-    return {"api_base": base.rstrip("/") + "/openai/v1/"}
+    os.environ.setdefault("AZURE_OPENAI_ENDPOINT", base.rstrip("/") + "/openai/v1/")
+    return {}
 
 
 def _anthropic_kwargs() -> dict[str, Any]:
@@ -80,13 +81,12 @@ async def test_complete(make_generator):
 
 
 async def test_chat_keeps_history(make_generator):
-    from giskard.agents._v2.generator import ChatRun
-
     generator = make_generator()
     first = await generator.chat("My codeword is PINEAPPLE. Just say noted.").run()
-    second = (
-        await ChatRun(generator, first.messages).chat("My codeword? One word.").run()
+    workflow = generator.template_workflow().model_copy(
+        update={"messages": list(first.messages)}
     )
+    second = await workflow.chat("My codeword? One word.").run()
 
     assert [m.role for m in second.messages] == [
         "user",

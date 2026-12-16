@@ -21,7 +21,7 @@ def _content(content: Any) -> str | list[ContentPart]:
     return [ContentPart(type=p.type, text=p.text) for p in content]
 
 
-def _message(m: legacy.ChatMessage) -> Message:
+def legacy_message(m: legacy.ChatMessage) -> Message:
     if isinstance(m, legacy.AssistantMessage):
         content, refusal = m.content, m.refusal
         if content is not None and not isinstance(content, str):
@@ -73,7 +73,7 @@ def from_legacy(chat: LegacyChat[Any]) -> Chat[Any]:
     mapping, so it is dropped. Legacy messages carry no usage, so none is mapped.
     """
     return Chat[Any](
-        messages=[_message(m) for m in chat.messages],
+        messages=[legacy_message(m) for m in chat.messages],
         output_model=chat.output_model,
         context=chat.context,
         error=chat.error,

@@ -4,7 +4,11 @@ from pathlib import Path
 PACKAGE_SRC = Path(__file__).resolve().parents[1] / "src"
 UPSTREAM_ROOTS = ("giskard.agents",)
 # Documented public module for path-agnostic unions (not re-exported at the root).
-ALLOWED_SUBMODULES = ("giskard.agents.compat",)
+ALLOWED_SUBMODULES = (
+    "giskard.agents.compat",
+    # shortcut: private helper to mute the default-backend warning, move to a public API when agents exposes one.
+    "giskard.agents.generators._deprecation",
+)
 
 
 def _iter_python_files(root: Path):

@@ -1,12 +1,12 @@
 """Discriminated judge backends for LLM and System One Model evaluation."""
 
 import json
+from importlib.util import find_spec
 from typing import Annotated, Any, ClassVar, override
 
 from giskard.agents import (
     BaseSOM,
     ChatWorkflow,
-    Generator,
     LegacyBaseGenerator,
     MessageTemplate,
     TemplateReference,
@@ -114,7 +114,7 @@ async def _som_question_from_prompt(
 
 def _som_messages_from_trace(trace: Any) -> list[ChatMessage]:
     """Fence ``trace`` as the shared SOM conversation state (batch input)."""
-    if isinstance(trace, Trace) and not trace.interactions:
+    if isinstance(trace, Trace) and not trace.full.interactions:
         return []
 
     text = (
@@ -135,6 +135,22 @@ def _coerce_judge(value: Any) -> Any:
     if value is None:
         return None
     return BaseJudge.parse(value)
+
+
+def _generator_kinds() -> frozenset[str]:
+    kinds = LegacyBaseGenerator.kinds()
+    if find_spec("any_llm") is not None:
+        from giskard.agents import LLMGenerator
+
+        kinds |= LLMGenerator.kinds()
+    return kinds
+
+
+def _generator_for_model(model: str) -> BaseGenerator:
+    # Lazy import: settings imports this module.
+    from ..settings import _build_generator, _resolve_backend
+
+    return _build_generator(model, _resolve_backend())
 
 
 @discriminated_base
@@ -229,7 +245,7 @@ class BaseJudge(Discriminated):
         som = resolve_som(stripped)
         if som is not None:
             return SOMJudge(model=som)
-        return LLMChatJudge(generator=Generator(model=stripped))
+        return LLMChatJudge(generator=_generator_for_model(stripped))
 
     @classmethod
     def _from_prefixed_model(cls, kind: str, model_id: str) -> "BaseJudge":
@@ -242,7 +258,7 @@ class BaseJudge(Discriminated):
             )
         if som is not None:
             return SOMJudge(model=som)
-        return LLMChatJudge(generator=Generator(model=model_id))
+        return LLMChatJudge(generator=_generator_for_model(model_id))
 
     @classmethod
     def _from_dict(cls, data: dict[str, Any]) -> "BaseJudge":
@@ -252,8 +268,9 @@ class BaseJudge(Discriminated):
             return cls.model_validate(payload)
         if isinstance(kind, str) and kind in BaseSOM.kinds():
             return cls._som_judge_from_provider_dict(payload)
-        if isinstance(kind, str) and kind in LegacyBaseGenerator.kinds():
-            return LLMChatJudge(generator=LegacyBaseGenerator.model_validate(payload))
+        if isinstance(kind, str) and kind in _generator_kinds():
+            # The generator field validates legacy and any-llm kinds alike.
+            return LLMChatJudge.model_validate({"generator": payload})
         if "kind" in payload:
             raise ValueError(f"Kind {kind!r} is not registered for class {cls}")
 

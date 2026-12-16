@@ -1,17 +1,28 @@
 """Runtime and environment configuration for giskard-checks."""
 
+import os
+import warnings
+from importlib.util import find_spec
+from typing import Any, Literal, cast, get_args
+
 from giskard.agents import (
     BaseEmbeddingModel,
     EmbeddingModel,
     Generator,
 )
 from giskard.agents.compat import BaseGenerator
+from giskard.agents.generators._deprecation import silenced
 from pydantic import Field, field_validator
+from pydantic.experimental.missing_sentinel import MISSING
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .core.judge import BaseJudge, JudgeInput, LLMChatJudge
 
+GeneratorBackend = Literal["legacy", "any-llm"]
+
 _default_generator: BaseGenerator | None = None
+_default_backend: GeneratorBackend | None = None
+_settings_generator: tuple[tuple[str, GeneratorBackend], BaseGenerator] | None = None
 _default_judge: BaseJudge | None = None
 _default_embedding_model: BaseEmbeddingModel | None = None
 
@@ -50,6 +61,13 @@ class GiskardChecksSettings(BaseSettings):
         default=DEFAULT_EMBEDDING_MODEL,
         description="Default embedding model identifier for checks without an explicit model.",
     )
+    generator_backend: GeneratorBackend = Field(
+        default="legacy",
+        description=(
+            "Backend for generators built from model strings: 'legacy' (default) "
+            "or 'any-llm' (requires the any-llm extra)."
+        ),
+    )
     disable_rich_pretty: bool = Field(
         default=False,
         description="Disable rich.pretty installation for REPL output.",
@@ -78,7 +96,73 @@ def get_settings() -> GiskardChecksSettings:
     return GiskardChecksSettings()
 
 
-def set_default_generator(generator: BaseGenerator | str) -> None:
+_warned_legacy_default = False
+
+
+def _warn_legacy_default() -> None:
+    global _warned_legacy_default
+    if _warned_legacy_default:
+        return
+    _warned_legacy_default = True
+    warnings.warn(
+        "The default generator backend is the legacy giskard-llm path, which is "
+        "deprecated and will be removed in the next major release. Opt in to "
+        "any-llm with `set_default_generator(model, backend='any-llm')` or "
+        "`GISKARD_CHECKS_GENERATOR_BACKEND=any-llm` (install with "
+        "`pip install giskard-agents[any-llm]`); the default will switch in a "
+        "future release.",
+        FutureWarning,
+        skip_file_prefixes=(os.path.dirname(__file__),),
+    )
+
+
+def _maybe_warn_legacy_default(backend: GeneratorBackend) -> None:
+    # Warn only for the built-in default, not an explicit env/backend choice.
+    if (
+        backend == "legacy"
+        and "generator_backend" not in get_settings().model_fields_set
+    ):
+        _warn_legacy_default()
+
+
+def _resolve_backend() -> GeneratorBackend:
+    """Backend for strings: explicit choice, then the default instance's family, then env."""
+    if _default_backend:
+        return _default_backend
+    if _default_generator is not None:
+        if find_spec("any_llm") is not None:
+            from giskard.agents import LLMGenerator
+
+            if isinstance(_default_generator, LLMGenerator):
+                return "any-llm"
+        return "legacy"
+    return get_settings().generator_backend
+
+
+def _build_generator(model: str, backend: GeneratorBackend) -> BaseGenerator:
+    if backend not in get_args(GeneratorBackend):
+        raise ValueError(
+            f"Invalid backend {backend!r}: expected one of {get_args(GeneratorBackend)}"
+        )
+    if backend == "any-llm":
+        try:
+            from giskard.agents import LLMGenerator
+        except ImportError as e:  # pragma: no cover - depends on extra
+            raise ImportError(
+                "backend='any-llm' requires the any-llm extra: "
+                "pip install 'giskard-agents[any-llm]'"
+            ) from e
+        # shortcut: compat.BaseGenerator is statically legacy-only, so cast.
+        return cast(Any, LLMGenerator(model=model))
+    # The default-backend warning already covers this build.
+    with silenced():
+        return Generator(model=model)
+
+
+def set_default_generator(
+    generator: BaseGenerator | str,
+    backend: GeneratorBackend | MISSING = MISSING,
+) -> None:
     """Set the default model for content generation.
 
     Judges also use this generator until a separate default judge is configured.
@@ -88,7 +172,14 @@ def set_default_generator(generator: BaseGenerator | str) -> None:
     generator : BaseGenerator or str
         The generator to use for content generation. A model
         identifier string (e.g. ``"openai/gpt-4o-mini"``) is wrapped in a
-        :class:`~giskard.agents.Generator`.
+        :class:`~giskard.agents.Generator` (``backend="legacy"``) or an
+        :class:`~giskard.agents.LLMGenerator` (``backend="any-llm"``).
+    backend : {"legacy", "any-llm"}, optional
+        Backend used to build a generator from a model string. Defaults to
+        :envvar:`GISKARD_CHECKS_GENERATOR_BACKEND`, then ``"legacy"``. Ignored (and
+        rejected) when a generator instance is passed. With ``"any-llm"``, model
+        strings use any-llm provider names (e.g. ``azureopenai/``, ``gemini/``);
+        plain ``azure/`` needs ``any-llm-sdk[azure]``.
 
     Examples
     --------
@@ -103,11 +194,19 @@ def set_default_generator(generator: BaseGenerator | str) -> None:
         from giskard.checks import set_default_generator
         set_default_generator(Generator(model="openai/gpt-4o-mini"))
     """
-    global _default_generator
+    global _default_generator, _default_backend
     if isinstance(generator, str):
-        _default_generator = Generator(model=generator)
+        resolved = get_settings().generator_backend if backend is MISSING else backend
+        if backend is MISSING:
+            _maybe_warn_legacy_default(resolved)
+        _default_generator = _build_generator(generator, resolved)
+        # String judges (BaseJudge.parse) follow the explicit choice too.
+        _default_backend = None if backend is MISSING else backend
+    elif backend is not MISSING:
+        raise ValueError("backend only applies when generator is a model string")
     else:
         _default_generator = generator
+        _default_backend = None
 
 
 def get_default_generator() -> BaseGenerator:
@@ -119,9 +218,15 @@ def get_default_generator() -> BaseGenerator:
         The runtime override if set, otherwise a generator built from
         :envvar:`GISKARD_CHECKS_DEFAULT_MODEL`, or a default GPT-4o-mini generator.
     """
+    global _settings_generator
     if _default_generator is not None:
         return _default_generator
-    return Generator(model=get_settings().default_model)
+    key = (get_settings().default_model, _resolve_backend())
+    _maybe_warn_legacy_default(key[1])
+    # Reuse across calls: each any-llm generator opens its own client.
+    if _settings_generator is None or _settings_generator[0] != key:
+        _settings_generator = (key, _build_generator(*key))
+    return _settings_generator[1]
 
 
 def set_default_judge(
