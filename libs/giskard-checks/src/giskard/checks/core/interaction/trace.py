@@ -321,7 +321,11 @@ class Trace[InputType, OutputType](BaseModel, frozen=True):
             if grouped and interaction.session != current:
                 current = interaction.session
                 yield Rule(f"Session {current}", style="bold cyan")
-            yield Rule(f"Interaction {idx + 1}", style="bold")
+            yield Rule(
+                f"turn {idx + 1}/{len(self.full.interactions)}",
+                style="dim",
+                align="left",
+            )
             yield from interaction.__rich_console__(console, options)
 
     @classmethod
