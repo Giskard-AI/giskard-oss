@@ -260,6 +260,15 @@ def suite_report(
     yield suite_header(name, len(result.results))
     for scenario in result.results:
         yield scenario_line(scenario)
+    yield from suite_end_section(result, show_traces, max_entries)
+
+
+def suite_end_section(
+    result: "SuiteResult",
+    show_traces: ShowTraces = "failed",
+    max_entries: int | None = None,
+) -> RenderResult:
+    """Everything after the scenario lines: FAILURES / ERRORS (/ PASSED), summary."""
     yield Text("")
 
     shown = 0

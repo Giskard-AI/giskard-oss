@@ -25,7 +25,6 @@ from rich.markup import escape
 from rich.panel import Panel
 from rich.rule import Rule
 from rich.table import Table
-from rich.text import Text
 
 from ..settings import get_settings
 from .interaction import Trace
@@ -78,16 +77,6 @@ def format_status_count_parts(counts: Mapping[str, int]) -> list[str]:
         for key, label in STATUS_SUMMARY_ORDER
         if counts.get(key)
     ]
-
-
-def format_status_count_text(
-    counts: Mapping[str, int], *, prefix: str = ""
-) -> Text | None:
-    """Colored counts line, or ``None`` when every count is zero."""
-    parts = format_status_count_parts(counts)
-    if not parts:
-        return None
-    return Text.from_markup(prefix + ", ".join(parts))
 
 
 def _pluralize(count: int, word: str, plural: str | None = None) -> str:

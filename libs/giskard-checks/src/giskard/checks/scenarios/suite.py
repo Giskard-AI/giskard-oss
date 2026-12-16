@@ -1,102 +1,95 @@
 import asyncio
 import time
-from collections.abc import Iterable, Iterator
-from contextlib import contextmanager, nullcontext
+from contextlib import nullcontext
 from typing import Any, Generic, Self, TypeVar
 
 from giskard.core import telemetry_capture, telemetry_run_context, telemetry_tag
 from pydantic import BaseModel, Field
 from pydantic.experimental.missing_sentinel import MISSING
-from rich.console import RenderableType
-from rich.markup import escape
-from rich.progress import (
-    BarColumn,
-    MofNCompleteColumn,
-    Progress,
-    ProgressColumn,
-    SpinnerColumn,
-    Task,
-    TaskID,
-    TextColumn,
-    TimeElapsedColumn,
-)
+from rich.console import Console, ConsoleOptions, RenderResult
+from rich.live import Live
+from rich.spinner import Spinner
 from rich.text import Text
 
 from .._telemetry_props import suite_shape_properties
 from ..core._run_sync import run_sync as _run_sync
 from ..core.interaction import Trace
-from ..core.result import (
-    STATUS_SUMMARY_ORDER,
-    ScenarioResult,
-    ScenarioStatus,
-    SuiteResult,
-    format_status_count_text,
+from ..core.report import (
+    ShowTraces,
+    StackedBar,
+    scenario_line,
+    suite_end_section,
+    suite_header,
 )
+from ..core.result import ScenarioResult, SuiteResult
 from ..core.scenario import Scenario
 from ..core.types import Target
+from ..settings import get_settings
 
 InputType = TypeVar("InputType", infer_variance=True)
 OutputType = TypeVar("OutputType", infer_variance=True)
 
 
-class _OverallOnly(ProgressColumn):
-    """Render the wrapped column only for the overall task, not per-scenario rows."""
+class _SuiteDisplay:
+    """Streams a verbose suite run: header, one line per finished scenario, report.
 
-    def __init__(self, column: ProgressColumn) -> None:
-        super().__init__()
-        self._column: ProgressColumn = column
-
-    def render(self, task: "Task") -> RenderableType:
-        if not task.fields.get("overall"):
-            return Text("")
-        return self._column.render(task)
-
-
-class _SuiteProgress(Progress):
-    """Progress display that appends a live status-count summary below the rows.
-
-    As scenarios finish, ``record`` tallies their outcomes and the overridden
-    ``get_renderables`` draws a colored ``errored, failed, skipped, passed`` line
-    under the task rows, mirroring the final suite summary.
+    On a terminal, a transient live footer (spinner, stacked bar, counts and the
+    running scenarios) sits below the streamed lines and disappears at the end.
+    Elsewhere only the lines and the final report are printed.
     """
 
-    def __init__(self, *columns: ProgressColumn, disable: bool = False) -> None:
-        # Set before super().__init__(): it renders get_renderables(), which reads _counts.
-        self._counts: dict[str, int] = {key: 0 for key, _ in STATUS_SUMMARY_ORDER}
-        self._overall_id: TaskID | None = None
-        super().__init__(*columns, disable=disable)
+    def __init__(self, console: Console, name: str, total: int) -> None:
+        self.console = console
+        self.name = name
+        self.total = total
+        self.running: list[str] = []
+        self.counts = {"pass": 0, "fail": 0, "error": 0, "skip": 0}
+        self._live: Live | None = None
 
-    def start_overall(self, total: int) -> None:
-        self._overall_id = self.add_task("Running scenarios", total=total, overall=True)
+    def __enter__(self) -> "_SuiteDisplay":
+        self.console.print(suite_header(self.name, self.total))
+        if self.console.is_terminal:
+            self._live = Live(
+                self, console=self.console, transient=True, refresh_per_second=10
+            )
+            self._live.start()
+        return self
 
-    def describe(self, text: str) -> None:
-        if self._overall_id is not None:
-            self.update(self._overall_id, description=text)
+    def __exit__(self, *exc: object) -> None:
+        if self._live is not None:
+            self._live.stop()
 
-    def record(self, status: ScenarioStatus) -> None:
-        """Tally one finished scenario and advance the overall bar."""
-        self._counts[status.value] += 1
-        if self._overall_id is not None:
-            self.advance(self._overall_id)
+    def started(self, name: str) -> None:
+        self.running.append(name)
 
-    @contextmanager
-    def scenario_row(self, name: str) -> Iterator[None]:
-        """Show a row for one scenario while it runs, then remove it."""
-        task_id = self.add_task(f"  ↳ {escape(name)}", total=None)
-        try:
-            yield
-        finally:
-            self.remove_task(task_id)
+    def finished(self, name: str, result: ScenarioResult[Any]) -> None:
+        self.running.remove(name)
+        self.counts[result.status.value] += 1
+        self.console.print(scenario_line(result))
 
-    def _summary_renderable(self) -> Text | None:
-        """Colored counts line, or ``None`` until at least one scenario has finished."""
-        return format_status_count_text(self._counts, prefix="  ")
+    def __rich_console__(
+        self, console: Console, options: ConsoleOptions
+    ) -> RenderResult:
+        done = sum(self.counts.values())
+        c = self.counts
+        yield Spinner("dots", text=Text(f" {done}/{self.total}"))
+        yield StackedBar(c["pass"], c["fail"], c["error"], c["skip"])
+        yield Text(
+            f"{c['pass']} passed, {c['fail']} failed, {c['error']} errored",
+            style="dim",
+        )
+        yield Text(self._running_label(options.max_width), style="dim", no_wrap=True)
 
-    def get_renderables(self) -> Iterable[RenderableType]:
-        yield self.make_tasks_table(self.tasks)
-        summary = self._summary_renderable()
-        if summary is not None:
-            yield summary
+    def _running_label(self, width: int) -> str:
+        label = "Running: "
+        for i, name in enumerate(self.running):
+            rest = len(self.running) - i
+            suffix = f" +{rest}" if rest > 1 else ""
+            piece = ("" if i == 0 else ", ") + name
+            if len(label) + len(piece) + len(suffix) > width and i:
+                return f"{label} +{rest}"
+            label += piece
+        return label if self.running else ""
 
 
 class Suite(BaseModel, Generic[InputType, OutputType]):
@@ -171,6 +164,8 @@ class Suite(BaseModel, Generic[InputType, OutputType]):
         parallel: bool = False,
         max_concurrency: int | None = None,
         verbose: bool = True,
+        show_traces: ShowTraces = "failed",
+        console: Console | None = None,
     ) -> SuiteResult:
         """Blocking version of :meth:`run`, with the same arguments and result.
 
@@ -185,7 +180,14 @@ class Suite(BaseModel, Generic[InputType, OutputType]):
             case, use ``await suite.run(...)`` instead.
         """
         return _run_sync(
-            self.run, target, return_exception, parallel, max_concurrency, verbose
+            self.run,
+            target,
+            return_exception,
+            parallel,
+            max_concurrency,
+            verbose,
+            show_traces,
+            console,
         )
 
     async def run(
@@ -195,6 +197,8 @@ class Suite(BaseModel, Generic[InputType, OutputType]):
         parallel: bool = False,
         max_concurrency: int | None = None,
         verbose: bool = True,
+        show_traces: ShowTraces = "failed",
+        console: Console | None = None,
     ) -> SuiteResult:
         """Run all scenarios in the suite.
 
@@ -219,8 +223,16 @@ class Suite(BaseModel, Generic[InputType, OutputType]):
             ``parallel=False``, a valid value has no effect on scheduling, but
             invalid values are still rejected.
         verbose : bool
-            If True (default), display a progress bar showing which scenario is
-            currently running. Set to False for non-interactive environments.
+            If True (default), print the suite header, one line per scenario as
+            it finishes (completion order), then the failures section and the
+            summary. On a terminal a transient live footer shows progress and
+            the running scenarios. If False, nothing is printed and
+            ``show_traces`` is ignored.
+        show_traces : {"none", "failed", "all"}
+            Which scenarios get their trace in the end section: none, failed
+            and errored ones (default), or all. Only used when ``verbose``.
+        console : Console | None
+            Rich console to print to. Defaults to a new ``Console()``.
 
         Returns
         -------
@@ -264,13 +276,18 @@ class Suite(BaseModel, Generic[InputType, OutputType]):
             )
 
             start_time = time.perf_counter()
-            with self._progress_bar(enabled=verbose) as tracker:
+            display = (
+                _SuiteDisplay(console or Console(), self.name, len(self.scenarios))
+                if verbose
+                else None
+            )
+            with display or nullcontext():
                 if parallel:
                     results = await self._run_parallel(
-                        target, return_exception, max_concurrency, tracker
+                        target, return_exception, max_concurrency, display
                     )
                 else:
-                    results = await self._run_serial(target, return_exception, tracker)
+                    results = await self._run_serial(target, return_exception, display)
             end_time = time.perf_counter()
 
             suite_result = SuiteResult(
@@ -278,6 +295,11 @@ class Suite(BaseModel, Generic[InputType, OutputType]):
                 duration_ms=int((end_time - start_time) * 1000),
                 suite=self,
             )
+            if display is not None:
+                for renderable in suite_end_section(
+                    suite_result, show_traces, get_settings().max_reported_failures
+                ):
+                    display.console.print(renderable)
 
             telemetry_capture(
                 "checks_suite_run_finished",
@@ -293,34 +315,30 @@ class Suite(BaseModel, Generic[InputType, OutputType]):
 
         return suite_result
 
-    @contextmanager
-    def _progress_bar(self, enabled: bool) -> Iterator[_SuiteProgress]:
-        """Yield a progress tracker; a disabled no-op display when ``enabled`` is False."""
-        with _SuiteProgress(
-            _OverallOnly(SpinnerColumn()),
-            TextColumn("[progress.description]{task.description}"),
-            _OverallOnly(BarColumn()),
-            _OverallOnly(MofNCompleteColumn()),
-            _OverallOnly(TimeElapsedColumn()),
-            disable=not enabled,
-        ) as progress:
-            progress.start_overall(len(self.scenarios))
-            yield progress
+    @staticmethod
+    async def _run_one(
+        scenario: Scenario[InputType, OutputType, Trace[Any, Any]],
+        target: Any,
+        return_exception: bool,
+        display: "_SuiteDisplay | None",
+    ) -> ScenarioResult[Trace[Any, Any]]:
+        if display is not None:
+            display.started(scenario.name)
+        result = await scenario.run(target=target, return_exception=return_exception)
+        if display is not None:
+            display.finished(scenario.name, result)
+        return result
 
     async def _run_serial(
         self,
         target: Any,
         return_exception: bool,
-        progress: _SuiteProgress,
+        display: _SuiteDisplay | None,
     ) -> list[ScenarioResult[Trace[Any, Any]]]:
         results: list[ScenarioResult[Trace[Any, Any]]] = []
         for scenario in self.scenarios:
-            progress.describe(f"Running: {escape(scenario.name)}")
-            result = await scenario.run(
-                target=target, return_exception=return_exception
-            )
+            result = await self._run_one(scenario, target, return_exception, display)
             results.append(result)
-            progress.record(result.status)
         return results
 
     async def _run_parallel(
@@ -328,7 +346,7 @@ class Suite(BaseModel, Generic[InputType, OutputType]):
         target: Any,
         return_exception: bool,
         max_concurrency: int | None,
-        progress: _SuiteProgress,
+        display: _SuiteDisplay | None,
     ) -> list[ScenarioResult[Trace[Any, Any]]]:
         semaphore = (
             asyncio.Semaphore(max_concurrency) if max_concurrency else nullcontext()
@@ -338,12 +356,7 @@ class Suite(BaseModel, Generic[InputType, OutputType]):
             scenario: Scenario[InputType, OutputType, Trace[Any, Any]],
         ) -> ScenarioResult[Trace[Any, Any]]:
             async with semaphore:
-                with progress.scenario_row(scenario.name):
-                    result = await scenario.run(
-                        target=target, return_exception=return_exception
-                    )
-                progress.record(result.status)
-            return result
+                return await self._run_one(scenario, target, return_exception, display)
 
         try:
             async with asyncio.TaskGroup() as task_group:
