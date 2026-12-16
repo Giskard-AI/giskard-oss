@@ -130,7 +130,8 @@ suite.append(scenario2)
 
 # Run the suite in a script without a running event loop
 results = suite.run_sync()
-# `pass_rate` is None when nothing was evaluated (no scenario passed or failed; errored and skipped are excluded)
+# `pass_rate` = passed / (passed + failed): errored and skipped are excluded (as in the Giskard Hub).
+# It is None when no scenario passed or failed. Check `errored_count` too when gating CI.
 if results.pass_rate is None:
     print("Aggregated pass rate: n/a")
 else:
@@ -142,6 +143,8 @@ In a notebook cell or inside an async function, await the suite instead:
 ```python
 results = await suite.run()
 ```
+
+`suite.run()` prints one line per scenario, then a `FAILURES` / `ERRORS` section and a summary. Use `show_traces` (`"none"`, `"failed"` or `"all"`, default `"failed"`) to choose which scenarios show their full trace. `verbose=False` prints nothing and ignores `show_traces`. Re-print a stored result with `results.print_report(show_traces="all")`.
 
 Why this library?
 -----------------
