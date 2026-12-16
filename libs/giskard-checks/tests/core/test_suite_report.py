@@ -190,3 +190,22 @@ def test_markup_like_text_is_literal():
 def test_show_traces_defaults_to_failed():
     r = _suite_result()
     assert _report(r) == _report(r, show_traces="failed")
+
+
+def test_message_starting_with_newline_shows_first_nonblank_line():
+    r = SuiteResult(results=[_scenario("s", [_bad("\nExpected X")])], duration_ms=1)
+    line = next(ln for ln in _report(r).splitlines() if ln.lstrip().startswith("✗"))
+    assert "Expected X" in line
+
+
+def test_print_report_group_by_matches_grouped_rich_output():
+    r = SuiteResult(
+        results=[_scenario("a", [_bad()], tags=["Category:x"])],
+        duration_ms=1,
+        recommendation="Fix it.",
+    )
+    via_print = _report(r, group_by="Category")
+    console = Console(record=True, width=100, force_terminal=False)
+    console.print(r.group_by("Category"))
+    assert via_print == console.export_text()
+    assert via_print.index("Category") < via_print.index("Fix it.")

@@ -94,7 +94,7 @@ class StackedBar:
 
 
 def _first_line(message: str | None) -> str:
-    return message.splitlines()[0] if message and message.strip() else ""
+    return message.strip().splitlines()[0] if message and message.strip() else ""
 
 
 def _check_name(check: Any) -> str:

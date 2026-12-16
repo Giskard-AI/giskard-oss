@@ -731,38 +731,46 @@ class SuiteResult(BaseResult, frozen=True):
         console : Console | None
             Rich console to use. Defaults to a new Console().
         group_by : str | None
-            Tag key to group by (e.g. ``"Category"``). When set, appends a
-            per-group pass-rate table after the standard report.
+            Tag key to group by (e.g. ``"Category"``). When set, adds a
+            per-group pass-rate table after the standard report, before the
+            recommendation.
         show_traces : {"none", "failed", "all"}
             Which scenarios get their trace in the end section: none, failed
             and errored ones (default), or all. Check messages are always shown.
         """
         console = console or Console()
-        console.print(_ReportView(self, show_traces))
-        if group_by is not None:
-            console.print(self.group_by(group_by).table())
+        table = self.group_by(group_by).table() if group_by is not None else None
+        console.print(_ReportView(self, show_traces, table))
 
     def __rich_console__(
         self, console: Console, options: ConsoleOptions
     ) -> RenderResult:
-        yield from _suite_report_renderables(self, "failed")
-        yield from _recommendation_renderables(self.recommendation)
+        yield from _ReportView(self, "failed").__rich_console__(console, options)
 
 
 class _ReportView:
-    """Renderable pairing a suite result with a ``show_traces`` choice."""
+    """Single suite report: report, optional grouped table, then recommendation."""
 
     result: SuiteResult
     show_traces: ShowTraces
+    table: Table | None
 
-    def __init__(self, result: SuiteResult, show_traces: ShowTraces) -> None:
+    def __init__(
+        self,
+        result: SuiteResult,
+        show_traces: ShowTraces,
+        table: Table | None = None,
+    ) -> None:
         self.result = result
         self.show_traces = show_traces
+        self.table = table
 
     def __rich_console__(
         self, console: Console, options: ConsoleOptions
     ) -> RenderResult:
         yield from _suite_report_renderables(self.result, self.show_traces)
+        if self.table is not None:
+            yield self.table
         yield from _recommendation_renderables(self.result.recommendation)
 
 
@@ -831,9 +839,9 @@ class GroupedSuiteResult(BaseResult, frozen=True):
     def __rich_console__(
         self, console: Console, options: ConsoleOptions
     ) -> RenderResult:
-        yield from _suite_report_renderables(self.suite_result, "failed")
-        yield self.table()
-        yield from _recommendation_renderables(self.suite_result.recommendation)
+        yield from _ReportView(
+            self.suite_result, "failed", self.table()
+        ).__rich_console__(console, options)
 
     def table(self) -> Table:
         """Per-group pass-rate table."""
