@@ -191,7 +191,6 @@ local/
 .superpowers/
 
 # Agent scratch space and local planning/research notes (machine-local)
-.out-of-scope/
 .scratch/
 .worktrees/
 docs/plans/
