@@ -130,7 +130,7 @@ suite.append(scenario2)
 
 # Run the suite in a script without a running event loop
 results = suite.run_sync()
-# `pass_rate` is None when nothing was evaluated (empty or fully skipped suite)
+# `pass_rate` is None when nothing was evaluated (no scenario passed or failed; errored and skipped are excluded)
 if results.pass_rate is None:
     print("Aggregated pass rate: n/a")
 else:

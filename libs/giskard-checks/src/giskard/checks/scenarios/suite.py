@@ -128,7 +128,7 @@ class Suite(BaseModel, Generic[InputType, OutputType]):
     suite.append(scenario1).append(scenario2)
 
     result = await suite.run()
-    # pass_rate is None when nothing was evaluated (empty or fully skipped suite)
+    # pass_rate is None when nothing was evaluated (no scenario passed or failed)
     if result.pass_rate is None:
         print("No scenarios evaluated")
     else:
