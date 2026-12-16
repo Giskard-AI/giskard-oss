@@ -232,9 +232,8 @@ def test_suite_result_rich_console_respects_max_reported_failures_env(
     console.print(result)
 
     output = console.export_text()
-    assert "s1" in output
-    assert "s2" in output
-    assert "s3" not in output
+    # one line per scenario, plus an end-section entry for the first two only
+    assert [output.count(f"✗ s{i}") for i in (1, 2, 3)] == [2, 2, 1]
     assert "... and 1 more" in output
 
 
@@ -270,9 +269,7 @@ def test_suite_result_rich_console_can_hide_all_failure_details(
     console.print(result)
 
     output = console.export_text()
-    assert "s1" not in output
-    assert "s2" not in output
-    assert "s3" not in output
+    assert [output.count(f"✗ s{i}") for i in (1, 2, 3)] == [1, 1, 1]
     assert "... and 3 more" in output
 
 
@@ -801,7 +798,7 @@ def test_suite_result_rich_console_renders_em_dash_when_pass_rate_none():
     console.print(result)
 
     output = console.export_text()
-    assert "Pass Rate:" in output
+    assert "Pass rate: —" in output
     assert "—" in output
 
 

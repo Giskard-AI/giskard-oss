@@ -30,6 +30,7 @@ from rich.text import Text
 from ..settings import get_settings
 from .interaction import Trace
 from .protocols import RichConsoleProtocol, RichProtocol
+from .report import ShowTraces, suite_report
 
 STATUS_MAPPING = {
     "total": {
@@ -729,7 +730,10 @@ class SuiteResult(BaseResult, frozen=True):
         return GroupedSuiteResult(suite_result=self, key=key, groups=groups)
 
     def print_report(
-        self, console: Console | None = None, group_by: str | None = None
+        self,
+        console: Console | None = None,
+        group_by: str | None = None,
+        show_traces: ShowTraces = "failed",
     ) -> None:
         """Print the suite report, optionally with a grouped pass-rate table.
 
@@ -740,81 +744,45 @@ class SuiteResult(BaseResult, frozen=True):
         group_by : str | None
             Tag key to group by (e.g. ``"Category"``). When set, appends a
             per-group pass-rate table after the standard report.
+        show_traces : {"none", "failed", "all"}
+            Which scenarios get their trace in the end section: none, failed
+            and errored ones (default), or all. Check messages are always shown.
         """
         console = console or Console()
-        console.print(self.group_by(group_by) if group_by is not None else self)
+        console.print(_ReportView(self, show_traces))
+        if group_by is not None:
+            console.print(self.group_by(group_by).table())
 
     def __rich_console__(
         self, console: Console, options: ConsoleOptions
     ) -> RenderResult:
-        yield from _suite_report_renderables(self, console, options)
+        yield from _suite_report_renderables(self, "failed")
         yield from _recommendation_renderables(self.recommendation)
 
 
+class _ReportView:
+    """Renderable pairing a suite result with a ``show_traces`` choice."""
+
+    result: SuiteResult
+    show_traces: ShowTraces
+
+    def __init__(self, result: SuiteResult, show_traces: ShowTraces) -> None:
+        self.result = result
+        self.show_traces = show_traces
+
+    def __rich_console__(
+        self, console: Console, options: ConsoleOptions
+    ) -> RenderResult:
+        yield from _suite_report_renderables(self.result, self.show_traces)
+        yield from _recommendation_renderables(self.result.recommendation)
+
+
 def _suite_report_renderables(
-    result: SuiteResult,
-    console: Console,
-    options: ConsoleOptions,
+    result: SuiteResult, show_traces: ShowTraces
 ) -> RenderResult:
-    yield Rule("Suite Results", style="bold blue")
-
-    # Dots view
-    yield "".join(
-        f"[{STATUS_MAPPING[r.status]['color']}]{STATUS_MAPPING[r.status]['symbol']}[/{STATUS_MAPPING[r.status]['color']}]"
-        for r in result.results
+    yield from suite_report(
+        result, show_traces, max_entries=get_settings().max_reported_failures
     )
-    yield ""
-
-    failures_and_errors = result.failures_and_errors
-
-    if failures_and_errors:
-        max_reported_failures = get_settings().max_reported_failures
-        reported_failures = failures_and_errors[:max_reported_failures]
-        n_hidden = len(failures_and_errors) - len(reported_failures)
-
-        # Details
-        yield Rule("FAILURES", characters="=", style="grey")
-        for f in reported_failures:
-            yield Panel(
-                f,
-                title=escape(f.scenario_name),
-                border_style=f"{STATUS_MAPPING[f.status]['color']} bold",
-            )
-        if n_hidden > 0:
-            yield f"  ... and {n_hidden} more"
-
-        # Summary
-        yield Rule("SUMMARY", characters="=", style="grey")
-        for f in reported_failures:
-            status = STATUS_MAPPING[f.status]
-            yield f"[{status['color']} bold]{escape(f.scenario_name)}[/{status['color']} bold]\t[{status['color']}]{f.status.value.upper()}[/{status['color']}]"
-            for tc in f.failures_and_errors:
-                for c in tc.failures_and_errors:
-                    yield from (
-                        f"\t{line}" for line in c.__rich_console__(console, options)
-                    )
-        if n_hidden > 0:
-            yield f"  ... and {n_hidden} more"
-
-    yield Rule(style="bold blue")
-
-    # Summary metrics
-    count_parts = [
-        f"[{STATUS_MAPPING['total']['color']} bold]{len(result.results)} total[/{STATUS_MAPPING['total']['color']} bold]"
-    ]
-    count_parts.extend(
-        format_status_count_parts(
-            {
-                "error": result.errored_count,
-                "fail": result.failed_count,
-                "skip": result.skipped_count,
-                "pass": result.passed_count,
-            }
-        )
-    )
-    summary = ", ".join(count_parts)
-    pass_rate = f"{result.pass_rate:.1%}" if result.pass_rate is not None else "—"
-    yield f"Summary: {summary} | Pass Rate: [default bold]{pass_rate}[/default bold] | Total Duration: {result.duration_ms}ms"
 
 
 def _parse_tag(tag: str) -> tuple[str, str]:
@@ -874,8 +842,12 @@ class GroupedSuiteResult(BaseResult, frozen=True):
     def __rich_console__(
         self, console: Console, options: ConsoleOptions
     ) -> RenderResult:
-        yield from _suite_report_renderables(self.suite_result, console, options)
+        yield from _suite_report_renderables(self.suite_result, "failed")
+        yield self.table()
+        yield from _recommendation_renderables(self.suite_result.recommendation)
 
+    def table(self) -> Table:
+        """Per-group pass-rate table."""
         key = escape(self.key)
         table = Table(title=f"Results by {key}")
         table.add_column(key, style="bold")
@@ -889,14 +861,13 @@ class GroupedSuiteResult(BaseResult, frozen=True):
             else:
                 display_name = escape(group_value)
             rate = (
-                f"{stats.passed} / {stats.non_skipped}"
+                f"{stats.passed} / {stats.passed + stats.failed}"
                 if stats.pass_rate is not None
                 else "—"
             )
             table.add_row(display_name, rate)
 
-        yield table
-        yield from _recommendation_renderables(self.suite_result.recommendation)
+        return table
 
 
 def _recommendation_renderables(recommendation: str | None) -> RenderResult:
