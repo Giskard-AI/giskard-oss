@@ -142,8 +142,8 @@ def test_rich_groups_sessions_with_global_numbers():
     c = Console(record=True, width=60)
     c.print(_trace())
     out = c.export_text()
-    assert out.index("Session v") < out.index("turn 1/3") < out.index("Session x")
-    assert "turn 3/3" in out
+    assert out.index("Session v") < out.index("Interaction 1") < out.index("Session x")
+    assert "Interaction 3" in out
 
 
 def test_som_messages_use_full_trace_even_for_an_empty_session_view():

@@ -98,43 +98,44 @@ def test_header_and_scenario_lines_in_input_order():
 
 def test_end_sections_failures_and_errors():
     out = _report(_suite_result())
-    assert "FAILURES" in out and "ERRORS" in out
+    assert "Failures" in out and "Errors" in out
     assert "second line" in out  # full message in the end section
     assert "ValueError" in out and "input generation" in out and "kaput" in out
     assert 'File "b.py"' in out and 'File "a.py"' not in out  # last frame only
     assert "Category:safety" in out and "other:x" not in out
-    assert "turn 1/1" in out  # trace of failed scenarios
+    assert "Interaction 1" in out  # trace of failed scenarios
 
 
 def test_show_traces_values():
     r = _suite_result()
-    assert out_count(_report(r), "turn 1/1") == 2  # failed + errored only
-    assert out_count(_report(r, show_traces="all"), "turn 1/1") == 3
+    assert out_count(_report(r), "Interaction 1") == 2  # failed + errored only
+    assert out_count(_report(r, show_traces="all"), "Interaction 1") == 3
     none = _report(r, show_traces="none")
-    assert "turn 1/1" not in none and "second line" in none
+    assert "Interaction 1" not in none and "second line" in none
 
 
 def test_all_adds_passed_entry_but_failed_default_does_not():
     r = _suite_result()
-    assert "PASSED" not in _report(r)
-    assert "PASSED" in _report(r, show_traces="all")
+    assert "Passed" not in _report(r)
+    assert "Passed" in _report(r, show_traces="all")
 
 
 def test_no_end_section_when_everything_passes():
     out = _report(SuiteResult(results=[_scenario("a", [_ok()])], duration_ms=1))
-    assert "FAILURES" not in out and "ERRORS" not in out and "turn 1/1" not in out
+    assert "Failures" not in out and "Errors" not in out and "Interaction 1" not in out
 
 
 def test_summary():
     out = _report(_suite_result())
     assert "1 passed" in out and "1 failed" in out and "1 errored" in out
-    assert "Pass rate: 50.0%" in out and "1 errored" in out
+    assert "pass rate" in out and "50.0%" in out
+    assert out.count("errored") == 1
     assert "2.5s" in out
 
 
 def test_summary_pass_rate_dash_when_undecided():
     out = _report(SuiteResult(results=[], duration_ms=0))
-    assert "Pass rate: —" in out and "0 errored" in out
+    assert "pass rate" in out and "—" in out
 
 
 def out_count(text: str, needle: str) -> int:

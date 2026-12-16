@@ -14,6 +14,7 @@ from pydantic import (
 )
 from rich.console import Console, ConsoleOptions, RenderResult
 from rich.rule import Rule
+from rich.text import Text
 
 from ..exceptions import InteractionGenerationError
 from ..protocols import InteractionGenerator
@@ -321,11 +322,7 @@ class Trace[InputType, OutputType](BaseModel, frozen=True):
             if grouped and interaction.session != current:
                 current = interaction.session
                 yield Rule(f"Session {current}", style="bold cyan")
-            yield Rule(
-                f"turn {idx + 1}/{len(self.full.interactions)}",
-                style="dim",
-                align="left",
-            )
+            yield Rule(Text(f"Interaction {idx + 1}"), style="dim")
             yield from interaction.__rich_console__(console, options)
 
     @classmethod

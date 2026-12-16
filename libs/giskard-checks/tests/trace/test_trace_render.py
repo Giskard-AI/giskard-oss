@@ -20,10 +20,10 @@ def test_turns_are_numbered_with_in_out_lines():
         )
     )
     lines = out.splitlines()
-    assert "turn 1/2" in lines[0]
+    assert "Interaction 1" in lines[0]
     assert any(line.startswith("in") and "hi" in line for line in lines)
     assert any(line.startswith("out") and "hello" in line for line in lines)
-    assert out.index("turn 2/2") > out.index("hello")
+    assert out.index("Interaction 2") > out.index("hello")
     assert "Inputs:" not in out and "'hi'" not in out
 
 

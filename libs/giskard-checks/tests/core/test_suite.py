@@ -599,7 +599,7 @@ async def test_suite_run_streams_the_same_report_as_print_report(
     expected = _console()
     result.print_report(expected, show_traces=show_traces)
     assert _out(console) == _out(expected)
-    assert ("PASSED" in _out(console)) == (show_traces == "all")
+    assert ("Passed" in _out(console)) == (show_traces == "all")
 
 
 @pytest.mark.asyncio
@@ -773,7 +773,7 @@ def test_suite_result_rich_console_renders_em_dash_when_pass_rate_none():
     console.print(result)
 
     output = console.export_text()
-    assert "Pass rate: —" in output
+    assert "pass rate" in output and "—" in output
     assert "—" in output
 
 

@@ -75,7 +75,7 @@ in-place upgrade of the v2 API.
   `'none' | 'failed' | 'all'`, default `'failed'`. The single progress bar is
   replaced by one line per scenario as it finishes, plus a live footer in a
   terminal.
-- **Traces render as numbered turns** with labelled `in` / `out` lines. Strings
+- **Traces render as numbered interactions** with labelled `in` / `out` lines. Strings
   are plain wrapped text with real newlines, and values are never truncated.
   A custom `Trace` subclass keeps its own rendering.
 - `giskard-core` (1.0.4) imports `posthog` only when telemetry is enabled.

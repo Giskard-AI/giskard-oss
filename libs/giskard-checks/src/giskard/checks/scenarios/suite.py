@@ -8,7 +8,9 @@ from pydantic import BaseModel, Field
 from pydantic.experimental.missing_sentinel import MISSING
 from rich.console import Console, ConsoleOptions, RenderResult
 from rich.live import Live
+from rich.padding import Padding
 from rich.spinner import Spinner
+from rich.table import Table
 from rich.text import Text
 
 from .._telemetry_props import suite_shape_properties
@@ -72,13 +74,20 @@ class _SuiteDisplay:
     ) -> RenderResult:
         done = sum(self.counts.values())
         c = self.counts
-        yield Spinner("dots", text=Text(f" {done}/{self.total}"))
-        yield StackedBar(c["pass"], c["fail"], c["error"], c["skip"])
-        yield Text(
-            f"{c['pass']} passed, {c['fail']} failed, {c['error']} errored",
+        grid = Table.grid(padding=(0, 2))
+        for _ in range(3):
+            grid.add_column(no_wrap=True)
+        counts = Text(
+            f"{c['pass']} passed · {c['fail']} failed · {c['error']} errored",
             style="dim",
         )
-        yield Text(self._running_label(options.max_width), style="dim", no_wrap=True)
+        bar = StackedBar(c["pass"], c["fail"], c["error"], c["skip"]).text(24)
+        grid.add_row(Spinner("dots", text=Text(f" {done}/{self.total}")), bar, counts)
+        yield Padding(grid, (1, 1, 0, 1))
+        yield Padding(
+            Text(self._running_label(options.max_width - 2), style="dim", no_wrap=True),
+            (0, 1),
+        )
 
     def _running_label(self, width: int) -> str:
         label = "Running: "

@@ -10,11 +10,8 @@ from collections.abc import Iterator, Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
 from rich.console import Console, ConsoleOptions, Group, RenderableType, RenderResult
-from rich.markup import escape
 from rich.padding import Padding
 from rich.rule import Rule
-from rich.segment import Segment
-from rich.style import Style
 from rich.table import Table
 from rich.text import Text
 
@@ -32,6 +29,7 @@ _GLYPHS = {
     "error": ("!", "yellow"),
     "skip": ("○", "dim"),
 }
+_SUMMARY_BAR_WIDTH = 24
 _BAR_STYLES = (("passed", "green"), ("failed", "red"), ("errored", "yellow"))
 
 
@@ -82,15 +80,19 @@ class StackedBar:
                 widths[i] = 1
         return widths
 
+    def text(self, width: int) -> Text:
+        """The bar as a single-line :class:`Text` of the given width."""
+        styles = [s for _, s in _BAR_STYLES] + ["bright_black"]
+        bar = Text(no_wrap=True)
+        for w, style in zip(self.widths(width), styles, strict=True):
+            if w:
+                bar.append("━" * w, style=style)
+        return bar
+
     def __rich_console__(
         self, console: Console, options: ConsoleOptions
     ) -> RenderResult:
-        width = self.width or min(options.max_width, 40)
-        styles = [s for _, s in _BAR_STYLES] + ["bright_black"]
-        for w, style in zip(self.widths(width), styles, strict=True):
-            if w:
-                yield Segment("━" * w, Style.parse(style))
-        yield Segment.line()
+        yield self.text(self.width or min(options.max_width, 40))
 
 
 def _first_line(message: str | None) -> str:
@@ -211,7 +213,7 @@ def scenario_entry(
 
 
 def suite_summary(result: "SuiteResult") -> RenderableType:
-    """Stacked bar, counts, pass rate (with errored count) and total duration."""
+    """Pass-rate row (bar, percentage, status counts) and total duration."""
     counts = Text()
     for label, n, style in (
         ("passed", result.passed_count, "green"),
@@ -220,31 +222,34 @@ def suite_summary(result: "SuiteResult") -> RenderableType:
         ("skipped", result.skipped_count, "dim"),
     ):
         if n:
-            counts.append(", " if counts else "").append(f"{n} {label}", style=style)
+            counts.append(" · " if counts else "", style="dim")
+            counts.append(f"{n} {label}", style=style)
     if not counts:
-        counts.append("0 scenarios", style="dim")
+        counts.append("no scenarios", style="dim")
     rate = "—" if result.pass_rate is None else f"{result.pass_rate:.1%}"
-    rate_line = Text.assemble(
-        f"Pass rate: {rate}  ",
-        (f"{result.errored_count} errored", "yellow"),
+    bar = StackedBar(
+        result.passed_count,
+        result.failed_count,
+        result.errored_count,
+        result.skipped_count,
+    ).text(_SUMMARY_BAR_WIDTH)
+    grid = Table.grid(padding=(0, 2))
+    for justify in ("left", "left", "right", "left"):
+        grid.add_column(justify=justify, no_wrap=True)  # type: ignore[arg-type]
+    grid.add_row(Text("pass rate", style="dim"), bar, Text(rate), counts)
+    grid.add_row(
+        Text("duration", style="dim"), Text(format_duration(result.duration_ms)), "", ""
     )
-    return Group(
-        StackedBar(
-            result.passed_count,
-            result.failed_count,
-            result.errored_count,
-            result.skipped_count,
-        ),
-        counts,
-        rate_line,
-        Text(f"Total duration: {format_duration(result.duration_ms)}", style="dim"),
-    )
+    return Padding(grid, (1, 1, 0, 1))
 
 
 def suite_header(name: str | None, count: int) -> RenderableType:
     """Header line: suite name and scenario count."""
-    label = escape(name) if name else "Suite"
-    return Rule(f"{label} · {count} scenario{'' if count == 1 else 's'}", align="left")
+    title = Text.assemble(
+        (name or "Suite", "bold"),
+        (f"  {count} scenario{'' if count == 1 else 's'}", "dim"),
+    )
+    return Rule(title, characters="─", style="dim")
 
 
 def suite_report(
@@ -252,7 +257,7 @@ def suite_report(
     show_traces: ShowTraces = "failed",
     max_entries: int | None = None,
 ) -> RenderResult:
-    """Header, scenario lines, FAILURES / ERRORS (/ PASSED) sections, summary.
+    """Header, scenario lines, Failures / Errors (/ Passed) sections, summary.
 
     ``max_entries`` caps failed + errored entries in the end section.
     """
@@ -268,15 +273,15 @@ def suite_end_section(
     show_traces: ShowTraces = "failed",
     max_entries: int | None = None,
 ) -> RenderResult:
-    """Everything after the scenario lines: FAILURES / ERRORS (/ PASSED), summary."""
+    """Everything after the scenario lines: Failures / Errors (/ Passed), summary."""
     yield Text("")
 
     shown = 0
     hidden = 0
     sections: Sequence[tuple[str, str]] = (
-        ("FAILURES", "fail"),
-        ("ERRORS", "error"),
-        ("PASSED", "pass"),
+        ("Failures", "fail"),
+        ("Errors", "error"),
+        ("Passed", "pass"),
     )
     for title, status in sections:
         entries: list[RenderableType] = []
@@ -291,7 +296,11 @@ def suite_end_section(
                 entries.append(entry)
                 shown += status != "pass"
         if entries:
-            yield Rule(title, characters="=", style=_GLYPHS[status][1])
+            yield Rule(
+                Text(title, style=f"bold {_GLYPHS[status][1]}"),
+                characters="─",
+                style="dim",
+            )
             yield from entries
     if hidden:
         yield Text(f"  ... and {hidden} more")
