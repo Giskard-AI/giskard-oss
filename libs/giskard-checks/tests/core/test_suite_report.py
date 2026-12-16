@@ -120,6 +120,11 @@ def test_all_adds_passed_entry_but_failed_default_does_not():
     assert "Passed" in _report(r, show_traces="all")
 
 
+def test_passed_section_comes_before_failures_and_errors():
+    out = _report(_suite_result(), show_traces="all")
+    assert out.index("Passed") < out.index("Failures") < out.index("Errors")
+
+
 def test_no_end_section_when_everything_passes():
     out = _report(SuiteResult(results=[_scenario("a", [_ok()])], duration_ms=1))
     assert "Failures" not in out and "Errors" not in out and "Interaction 1" not in out

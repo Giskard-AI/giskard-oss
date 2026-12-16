@@ -279,15 +279,15 @@ def suite_end_section(
     show_traces: ShowTraces = "failed",
     max_entries: int | None = None,
 ) -> RenderResult:
-    """Everything after the scenario lines: Failures / Errors (/ Passed), summary."""
+    """Everything after the scenario lines: (Passed /) Failures / Errors, summary."""
     yield Text("")
 
     shown = 0
     hidden = 0
     sections: Sequence[tuple[str, str]] = (
+        ("Passed", "pass"),  # first: failures end up nearest the bottom of the terminal
         ("Failures", "fail"),
         ("Errors", "error"),
-        ("Passed", "pass"),
     )
     for title, status in sections:
         entries: list[RenderableType] = []
