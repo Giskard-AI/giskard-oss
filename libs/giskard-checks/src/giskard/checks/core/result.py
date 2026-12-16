@@ -25,11 +25,14 @@ from rich.markup import escape
 from rich.panel import Panel
 from rich.rule import Rule
 from rich.table import Table
+from rich.text import Text
 
 from ..settings import get_settings
 from .interaction import Trace
 from .protocols import RichConsoleProtocol, RichProtocol
-from .report import ShowTraces, suite_report
+from .report import ShowTraces, StackedBar, status_counts, suite_report
+
+_GROUP_BAR_WIDTH = 24
 
 STATUS_MAPPING = {
     "total": {
@@ -768,17 +771,18 @@ class _ReportView:
     def __rich_console__(
         self, console: Console, options: ConsoleOptions
     ) -> RenderResult:
-        yield from _suite_report_renderables(self.result, self.show_traces)
-        if self.table is not None:
-            yield self.table
+        yield from _suite_report_renderables(self.result, self.show_traces, self.table)
         yield from _recommendation_renderables(self.result.recommendation)
 
 
 def _suite_report_renderables(
-    result: SuiteResult, show_traces: ShowTraces
+    result: SuiteResult, show_traces: ShowTraces, table: Table | None = None
 ) -> RenderResult:
     yield from suite_report(
-        result, show_traces, max_entries=get_settings().max_reported_failures
+        result,
+        show_traces,
+        max_entries=get_settings().max_reported_failures,
+        before_summary=table,
     )
 
 
@@ -845,10 +849,11 @@ class GroupedSuiteResult(BaseResult, frozen=True):
 
     def table(self) -> Table:
         """Per-group pass-rate table."""
-        key = escape(self.key)
-        table = Table(title=f"Results by {key}")
-        table.add_column(key, style="bold")
-        table.add_column("Pass Rate", justify="right")
+        table = Table.grid(padding=(0, 2))
+        table.title = Text(f"BY {self.key.upper()}", style="dim")
+        table.title_justify = "left"
+        for justify in ("left", "left", "right", "left"):
+            table.add_column(justify=justify, no_wrap=True)  # type: ignore[arg-type]
 
         for group_value, stats in self.groups.items():
             if group_value is None:
@@ -856,13 +861,17 @@ class GroupedSuiteResult(BaseResult, frozen=True):
             elif group_value == "":
                 display_name = "true"
             else:
-                display_name = escape(group_value)
-            rate = (
-                f"{stats.passed} / {stats.passed + stats.failed}"
-                if stats.pass_rate is not None
-                else "—"
+                display_name = group_value
+            bar = StackedBar(
+                stats.passed, stats.failed, stats.errored, stats.skipped
+            ).text(_GROUP_BAR_WIDTH)
+            rate = "—" if stats.pass_rate is None else f"{stats.pass_rate:.1%}"
+            table.add_row(
+                Text(display_name, style="dim"),
+                bar,
+                Text(rate),
+                status_counts(stats.passed, stats.failed, stats.errored, stats.skipped),
             )
-            table.add_row(display_name, rate)
 
         return table
 

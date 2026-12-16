@@ -32,6 +32,20 @@ _SUMMARY_BAR_WIDTH = 24
 _BAR_STYLES = (("passed", "green"), ("failed", "red"), ("errored", "yellow"))
 
 
+class Gutter:
+    """Left/right gutter: 1 cell on wide (>= 80 cols) terminals, 0 on compact ones."""
+
+    def __init__(self, inner: RenderableType, top: int = 0) -> None:
+        self.inner = inner
+        self.top = top
+
+    def __rich_console__(
+        self, console: Console, options: ConsoleOptions
+    ) -> RenderResult:
+        pad = 1 if options.max_width >= 80 else 0
+        yield Padding(self.inner, (self.top, pad, 0, pad))
+
+
 def format_duration(ms: int) -> str:
     """Format milliseconds as ``123ms`` or ``1.5s``."""
     return f"{ms}ms" if ms < 1000 else f"{ms / 1000:.1f}s"
@@ -85,7 +99,7 @@ class StackedBar:
 
     def text(self, width: int) -> Text:
         """The bar as a single-line :class:`Text` of the given width."""
-        styles = [s for _, s in _BAR_STYLES] + ["bright_black"]
+        styles = [s for _, s in _BAR_STYLES] + ["dim"]
         done = sum(self.counts)
         filled = width
         if self.total and done < self.total:
@@ -150,11 +164,11 @@ def scenario_line(result: "ScenarioResult[Any]") -> RenderableType:
     grid.add_column(ratio=1)
     grid.add_column(justify="right", no_wrap=True)
     grid.add_row(
-        Text(f" {glyph}", style=style),
+        Text(glyph, style=style),
         body,
         Text(format_duration(result.duration_ms), style="dim"),
     )
-    return grid
+    return Gutter(grid)
 
 
 def _last_frame(traceback: str | None) -> str | None:
@@ -215,23 +229,34 @@ def scenario_entry(
     if with_trace:
         body.append(_trace_renderable(result.final_trace))
     parts.append(Padding(Group(*body), (0, 0, 0, 2)))
-    return Padding(Group(*parts, Text("")), (0, 0, 0, 1))
+    return Gutter(Group(*parts, Text("")))
+
+
+def status_counts(passed: int, failed: int, errored: int, skipped: int) -> Text:
+    """``5 passed · 4 failed · 1 errored`` with per-status colors."""
+    counts = Text()
+    for label, n, style in (
+        ("passed", passed, "green"),
+        ("failed", failed, "red"),
+        ("errored", errored, "yellow"),
+        ("skipped", skipped, "dim"),
+    ):
+        if n:
+            counts.append(" · " if counts else "", style="dim")
+            counts.append(f"{n:,} {label}", style=style)
+    if not counts:
+        counts.append("no scenarios", style="dim")
+    return counts
 
 
 def suite_summary(result: "SuiteResult") -> RenderableType:
     """Pass-rate row (bar, percentage, status counts) and total duration."""
-    counts = Text()
-    for label, n, style in (
-        ("passed", result.passed_count, "green"),
-        ("failed", result.failed_count, "red"),
-        ("errored", result.errored_count, "yellow"),
-        ("skipped", result.skipped_count, "dim"),
-    ):
-        if n:
-            counts.append(" · " if counts else "", style="dim")
-            counts.append(f"{n} {label}", style=style)
-    if not counts:
-        counts.append("no scenarios", style="dim")
+    counts = status_counts(
+        result.passed_count,
+        result.failed_count,
+        result.errored_count,
+        result.skipped_count,
+    )
     rate = "—" if result.pass_rate is None else f"{result.pass_rate:.1%}"
     bar = StackedBar(
         result.passed_count,
@@ -246,24 +271,28 @@ def suite_summary(result: "SuiteResult") -> RenderableType:
     grid.add_row(
         Text("duration", style="dim"), Text(format_duration(result.duration_ms)), "", ""
     )
-    return Padding(grid, (1, 1, 0, 1))
+    return Gutter(grid, top=1)
 
 
 def suite_header(name: str | None, count: int) -> RenderableType:
     """Header line: suite name and scenario count."""
-    title = Text.assemble(
-        (name or "Suite", "bold"),
-        (f"  {count} scenario{'' if count == 1 else 's'}", "dim"),
+    return Gutter(
+        Text.assemble(
+            (name or "Suite", "bold"),
+            (f"  {count:,} scenario{'' if count == 1 else 's'}", "dim"),
+        )
     )
-    return title
 
 
 def suite_report(
     result: "SuiteResult",
     show_traces: ShowTraces = "failed",
     max_entries: int | None = None,
+    before_summary: RenderableType | None = None,
 ) -> RenderResult:
     """Header, scenario lines, Failures / Errors (/ Passed) sections, summary.
+
+    ``before_summary`` is rendered right above the summary (e.g. a group table).
 
     ``max_entries`` caps failed + errored entries in the end section.
     """
@@ -271,13 +300,14 @@ def suite_report(
     yield suite_header(name, len(result.results))
     for scenario in result.results:
         yield scenario_line(scenario)
-    yield from suite_end_section(result, show_traces, max_entries)
+    yield from suite_end_section(result, show_traces, max_entries, before_summary)
 
 
 def suite_end_section(
     result: "SuiteResult",
     show_traces: ShowTraces = "failed",
     max_entries: int | None = None,
+    before_summary: RenderableType | None = None,
 ) -> RenderResult:
     """Everything after the scenario lines: (Passed /) Failures / Errors, summary."""
     yield Text("")
@@ -302,10 +332,15 @@ def suite_end_section(
                 entries.append(entry)
                 shown += status != "pass"
         if entries:
-            yield Text.assemble(
-                (title, f"bold {_GLYPHS[status][1]}"), (f"  {len(entries)}", "dim")
+            yield Gutter(
+                Text.assemble(
+                    (title, f"bold {_GLYPHS[status][1]}"),
+                    (f"  {len(entries):,}", "dim"),
+                )
             )
             yield from entries
     if hidden:
-        yield Text(f"  ... and {hidden} more")
+        yield Gutter(Text(f"... and {hidden} more", style="dim"))
+    if before_summary is not None:
+        yield Gutter(before_summary, top=1)
     yield suite_summary(result)

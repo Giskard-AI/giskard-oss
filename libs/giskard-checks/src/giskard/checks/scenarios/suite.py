@@ -1,4 +1,5 @@
 import asyncio
+import os
 import time
 from contextlib import nullcontext
 from typing import Any, Generic, Self, TypeVar
@@ -8,7 +9,6 @@ from pydantic import BaseModel, Field
 from pydantic.experimental.missing_sentinel import MISSING
 from rich.console import Console, ConsoleOptions, RenderResult
 from rich.live import Live
-from rich.padding import Padding
 from rich.spinner import Spinner
 from rich.table import Table
 from rich.text import Text
@@ -17,8 +17,10 @@ from .._telemetry_props import suite_shape_properties
 from ..core._run_sync import run_sync as _run_sync
 from ..core.interaction import Trace
 from ..core.report import (
+    Gutter,
     ShowTraces,
     StackedBar,
+    format_duration,
     scenario_line,
     suite_end_section,
     suite_header,
@@ -47,10 +49,16 @@ class _SuiteDisplay:
         self.running: list[str] = []
         self.counts = {"pass": 0, "fail": 0, "error": 0, "skip": 0}
         self._live: Live | None = None
+        self._start = time.perf_counter()
 
     def __enter__(self) -> "_SuiteDisplay":
         self.console.print(suite_header(self.name, self.total))
-        if self.console.is_terminal:
+        # Interactive footer only on a real TTY: not piped, TERM=dumb or CI=1.
+        if (
+            self.console.is_terminal
+            and not self.console.is_dumb_terminal
+            and not os.environ.get("CI")
+        ):
             self._live = Live(
                 self, console=self.console, transient=True, refresh_per_second=10
             )
@@ -74,21 +82,30 @@ class _SuiteDisplay:
     ) -> RenderResult:
         done = sum(self.counts.values())
         c = self.counts
-        grid = Table.grid(padding=(0, 2))
-        for _ in range(3):
+        compact = options.max_width < 80
+        grid = Table.grid(expand=True, padding=(0, 2))
+        grid.add_column(no_wrap=True)
+        grid.add_column(no_wrap=True)
+        if not compact:
             grid.add_column(no_wrap=True)
-        counts = Text(
-            f"{c['pass']} passed · {c['fail']} failed · {c['error']} errored",
-            style="dim",
-        )
+        grid.add_column(justify="right", no_wrap=True, ratio=1)
         bar = StackedBar(
             c["pass"], c["fail"], c["error"], c["skip"], total=self.total
-        ).text(24)
-        grid.add_row(Spinner("dots", text=Text(f" {done}/{self.total}")), bar, counts)
-        yield Padding(grid, (1, 1, 0, 1))
-        yield Padding(
-            Text(self._running_label(options.max_width - 2), style="dim", no_wrap=True),
-            (0, 1),
+        ).text(12 if compact else 24)
+        counts = Text(
+            f"{c['pass']:,} passed · {c['fail']:,} failed · {c['error']:,} errored",
+            style="dim",
+        )
+        elapsed = Text(
+            format_duration(int((time.perf_counter() - self._start) * 1000)),
+            style="dim",
+        )
+        # Cyan = what is moving: the spinner.
+        spinner = Spinner("dots", text=Text(f" {done:,}/{self.total:,}"), style="cyan")
+        grid.add_row(spinner, bar, *([] if compact else [counts]), elapsed)
+        yield Gutter(grid, top=1)
+        yield Gutter(
+            Text(self._running_label(options.max_width - 2), style="dim", no_wrap=True)
         )
 
     def _running_label(self, width: int) -> str:

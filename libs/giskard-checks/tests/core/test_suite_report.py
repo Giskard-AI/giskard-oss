@@ -86,9 +86,9 @@ def test_header_and_scenario_lines_in_input_order():
     assert "my_suite" in lines[0] and "4 scenarios" in lines[0]
     scenario_lines = [ln for ln in lines if ln.lstrip()[:1] in "✓✗!○"][:4]
     assert [ln.split()[1] for ln in scenario_lines] == ["good", "bad", "boom", "skip"]
-    assert scenario_lines[0].lstrip().startswith("✓") and scenario_lines[0].endswith(
-        "1.5s"
-    )
+    assert scenario_lines[0].lstrip().startswith("✓") and scenario_lines[
+        0
+    ].rstrip().endswith("1.5s")
     # failed line: check name + first line of the message only
     assert "Eq" in scenario_lines[1] and "first line" in scenario_lines[1]
     assert "second line" not in scenario_lines[1]
@@ -151,21 +151,21 @@ def _runs(bar: StackedBar, width: int) -> dict[str, int]:
     console = Console(width=width, force_terminal=True, color_system="standard")
     runs: dict[str, int] = {}
     for seg in console.render(bar):
-        if seg.style is not None and seg.style.color is not None:
-            name = seg.style.color.name
+        if seg.style is not None and (seg.style.color or seg.style.dim):
+            name = seg.style.color.name if seg.style.color else "dim"
             runs[name] = runs.get(name, 0) + len(seg.text)
     return runs
 
 
 def test_stacked_bar_proportional_and_sums_to_width():
     runs = _runs(StackedBar(passed=5, failed=3, errored=1, skipped=1), 20)
-    assert runs == {"green": 10, "red": 6, "yellow": 2, "bright_black": 2}
+    assert runs == {"green": 10, "red": 6, "yellow": 2, "dim": 2}
 
 
 def test_stacked_bar_every_nonzero_count_visible():
     runs = _runs(StackedBar(passed=1000, failed=1, errored=1, skipped=0), 20)
     assert sum(runs.values()) == 20
-    assert runs["red"] >= 1 and runs["yellow"] >= 1 and "bright_black" not in runs
+    assert runs["red"] >= 1 and runs["yellow"] >= 1 and "dim" not in runs
 
 
 def test_grouped_table_pass_rate_matches_formula():
@@ -183,7 +183,7 @@ def test_grouped_table_pass_rate_matches_formula():
     )
     console = Console(record=True, width=100, force_terminal=False)
     result.print_report(console, group_by="Category")
-    assert "1 / 2" in console.export_text()
+    assert "50.0%" in console.export_text()
 
 
 def test_markup_like_text_is_literal():

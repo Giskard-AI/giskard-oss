@@ -342,14 +342,13 @@ def test_suite_result_rich_console_renders_markup_like_text_literally(field: str
 
 
 def test_grouped_suite_result_rich_console_renders_markup_like_key_literally():
-    # The grouping key is used as the table title and column header.
+    # The grouping key is used as the table title.
     console = Console(record=True, width=200)
 
     console.print(SuiteResult(results=[], duration_ms=0).group_by("[/INST]"))
 
     output = console.export_text()
-    assert "Results by [/INST]" in output
-    assert output.count("[/INST]") == 2
+    assert "BY [/INST]" in output
 
 
 @pytest.mark.asyncio
