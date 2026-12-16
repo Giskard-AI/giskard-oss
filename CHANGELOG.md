@@ -62,10 +62,12 @@ in-place upgrade of the v2 API.
   `passed / (passed + failed)`, matching the Giskard Hub. It was
   `passed / total`, so errored scenarios used to lower it. It is `None` when
   no scenario passed or failed. CI gates such as `pass_rate >= x` become
-  more lenient when scenarios error: check the errored count too. See
+  more lenient when scenarios error, and `pass_rate` is `None` (so
+  `pass_rate >= x` raises `TypeError`) when every scenario errors. Gate on
+  `result.errored_count == 0 and (result.pass_rate or 0) >= x`. See
   [GLOSSARY.md](GLOSSARY.md).
 - **New suite report.** `SuiteResult.print_report()` prints a header, one line
-  per scenario, a `FAILURES` / `ERRORS` section and a summary with a stacked
+  per scenario, `Passed` / `Failures` / `Errors` sections and a summary with a stacked
   status bar (passed, failed, errored, skipped) and the pass rate. Token
   usage, LLM turns, tool calls and per-check metric lines are no longer shown.
 - **`print_report(show_traces=...)`** selects which scenarios get their trace

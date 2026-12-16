@@ -57,7 +57,7 @@ class _SuiteDisplay:
         if (
             self.console.is_terminal
             and not self.console.is_dumb_terminal
-            and not os.environ.get("CI")
+            and os.environ.get("CI", "").lower() not in ("1", "true")
         ):
             self._live = Live(
                 self, console=self.console, transient=True, refresh_per_second=10

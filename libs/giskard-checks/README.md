@@ -131,7 +131,7 @@ suite.append(scenario2)
 # Run the suite in a script without a running event loop
 results = suite.run_sync()
 # `pass_rate` = passed / (passed + failed): errored and skipped are excluded (as in the Giskard Hub).
-# It is None when no scenario passed or failed. Check `errored_count` too when gating CI.
+# It is None when no scenario passed or failed. Gate CI with `results.errored_count == 0 and (results.pass_rate or 0) >= x`.
 if results.pass_rate is None:
     print("Aggregated pass rate: n/a")
 else:

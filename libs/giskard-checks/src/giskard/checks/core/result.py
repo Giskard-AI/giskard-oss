@@ -30,9 +30,7 @@ from rich.text import Text
 from ..settings import get_settings
 from .interaction import Trace
 from .protocols import RichConsoleProtocol, RichProtocol
-from .report import ShowTraces, StackedBar, status_counts, suite_report
-
-_GROUP_BAR_WIDTH = 24
+from .report import BAR_WIDTH, ShowTraces, StackedBar, status_counts, suite_report
 
 STATUS_MAPPING = {
     "total": {
@@ -864,7 +862,7 @@ class GroupedSuiteResult(BaseResult, frozen=True):
                 display_name = group_value
             bar = StackedBar(
                 stats.passed, stats.failed, stats.errored, stats.skipped
-            ).text(_GROUP_BAR_WIDTH)
+            ).text(BAR_WIDTH)
             rate = "—" if stats.pass_rate is None else f"{stats.pass_rate:.1%}"
             table.add_row(
                 Text(display_name, style="dim"),

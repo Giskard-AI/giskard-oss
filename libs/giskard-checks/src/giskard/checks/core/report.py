@@ -28,7 +28,7 @@ _GLYPHS = {
     "error": ("!", "yellow"),
     "skip": ("○", "dim"),
 }
-_SUMMARY_BAR_WIDTH = 24
+BAR_WIDTH = 24
 _BAR_STYLES = (("passed", "green"), ("failed", "red"), ("errored", "yellow"))
 
 
@@ -263,7 +263,7 @@ def suite_summary(result: "SuiteResult") -> RenderableType:
         result.failed_count,
         result.errored_count,
         result.skipped_count,
-    ).text(_SUMMARY_BAR_WIDTH)
+    ).text(BAR_WIDTH)
     grid = Table.grid(padding=(0, 2))
     for justify in ("left", "left", "right", "left"):
         grid.add_column(justify=justify, no_wrap=True)  # type: ignore[arg-type]
