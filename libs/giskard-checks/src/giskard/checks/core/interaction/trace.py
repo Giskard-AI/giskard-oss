@@ -14,7 +14,6 @@ from pydantic import (
 )
 from rich.console import Console, ConsoleOptions, RenderResult
 from rich.padding import Padding
-from rich.rule import Rule
 from rich.text import Text
 
 from ..exceptions import InteractionGenerationError
@@ -321,8 +320,11 @@ class Trace[InputType, OutputType](BaseModel, frozen=True):
         current = None
         for idx, interaction in numbered:
             if grouped and interaction.session != current:
+                # Plain label, no full-width rule or accent color (cyan = moving).
+                if current is not None:
+                    yield Text("")
                 current = interaction.session
-                yield Rule(f"Session {current}", style="bold cyan")
+                yield Text.assemble(("session ", "dim"), (str(current), "bold"))
             yield Text(f"Interaction {idx + 1}", style="dim")
             yield Padding(interaction, (0, 0, 0, 2))
 
