@@ -56,7 +56,7 @@ async def collect(gen: AsyncGenerator[str, _Trace]) -> list[str]:
 
 
 def test_ror_builds_transformed_and_or_appends():
-    t = "x" | Upper() | InputTemplate(template="<{text}>")
+    t = "x" >> Upper() >> InputTemplate(template="<{text}>")
     assert isinstance(t, TransformedInput)
     assert t.inputs == "x"
     assert isinstance(t.transform, Pipe)
@@ -64,7 +64,7 @@ def test_ror_builds_transformed_and_or_appends():
 
 
 async def test_string_input():
-    assert await collect(("hi" | Upper())(_Trace())) == ["HI"]
+    assert await collect(("hi" >> Upper())(_Trace())) == ["HI"]
 
 
 async def test_callable_input_gets_trace():
@@ -132,7 +132,7 @@ async def test_seed_reproducible_and_restarts_per_call():
 
 
 async def test_transform_sees_annotations():
-    t = "x" | Ann()
+    t = "x" >> Ann()
     assert await collect(t(_Trace(annotations={"k": "v"}))) == ["xv"]
 
 
@@ -145,7 +145,7 @@ async def test_scenario_binds_target_and_records_transformed_input():
 
     result = await (
         Scenario("s")
-        .interact("hi" | Upper() | InputTemplate(template="<{text}>"))
+        .interact("hi" >> Upper() >> InputTemplate(template="<{text}>"))
         .run(target)
     )
     assert seen == ["<HI>"]
@@ -160,14 +160,14 @@ async def test_failing_transform_errors_and_target_not_called():
         return "ok"
 
     result = (
-        await Scenario("s").interact("hi" | Boom()).run(target, return_exception=True)
+        await Scenario("s").interact("hi" >> Boom()).run(target, return_exception=True)
     )
     assert result.errored
     assert called == []
 
 
 def test_ror_with_pipe():
-    t = "x" | (Upper() | InputTemplate(template="<{text}>"))
+    t = "x" >> (Upper() >> InputTemplate(template="<{text}>"))
     assert isinstance(t, TransformedInput)
     assert [type(s) for s in t.transform.steps] == [Upper, InputTemplate]  # pyright: ignore[reportAttributeAccessIssue]
 
@@ -204,7 +204,7 @@ async def test_interact_typed_outputs_through_transformed():
         Scenario("s")
         .extend(
             Interact(
-                inputs="hi" | Upper(),
+                inputs="hi" >> Upper(),
                 outputs=lambda inputs: "echo:" + inputs,  # pyright: ignore
             )
         )
@@ -219,7 +219,7 @@ def test_scenario_json_round_trip():
     s = Scenario("s").interact(
         TransformedInput(
             inputs="hi",
-            transform=Upper() | InputTemplate(template="D: {text}"),
+            transform=Upper() >> InputTemplate(template="D: {text}"),
             seed=42,
         )
     )
@@ -229,7 +229,7 @@ def test_scenario_json_round_trip():
     assert step_inputs["transform"]["kind"] == "pipe"
     assert Scenario.model_validate(dumped).model_dump(mode="json") == dumped
     assert TypeAdapter(InputGenerator).validate_python(step_inputs) == TransformedInput(
-        inputs="hi", transform=Upper() | InputTemplate(template="D: {text}"), seed=42
+        inputs="hi", transform=Upper() >> InputTemplate(template="D: {text}"), seed=42
     )
 
 
@@ -249,7 +249,7 @@ async def test_multiple_runs_restart_rng():
 
 
 def test_interact_accepts_transformed():
-    assert isinstance(Interact(inputs="x" | Upper()).inputs, TransformedInput)
+    assert isinstance(Interact(inputs="x" >> Upper()).inputs, TransformedInput)
 
 
 async def test_scenario_annotations_reach_transform():
@@ -259,7 +259,7 @@ async def test_scenario_annotations_reach_transform():
         seen.append(inputs)
         return "ok"
 
-    await Scenario("s").with_annotations({"k": "v"}).interact("x" | Ann()).run(target)
+    await Scenario("s").with_annotations({"k": "v"}).interact("x" >> Ann()).run(target)
     assert seen == ["xv"]
 
 

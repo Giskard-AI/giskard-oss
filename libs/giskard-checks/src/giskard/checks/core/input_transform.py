@@ -48,8 +48,8 @@ class InputTransform(Discriminated):
         """
         raise NotImplementedError
 
-    def __or__(self, other: "InputTransform") -> "Pipe":
-        """Chain ``other`` after this transform.
+    def __rshift__(self, other: "InputTransform") -> "Pipe":
+        """Chain ``other`` after this transform (``self >> other``).
 
         Parameters
         ----------
@@ -63,11 +63,33 @@ class InputTransform(Discriminated):
         """
         if not isinstance(other, InputTransform):
             return NotImplemented
+        left = self.steps if isinstance(self, Pipe) else [self]
         right = other.steps if isinstance(other, Pipe) else [other]
-        return Pipe(steps=[self, *right])
+        return Pipe(steps=[*left, *right])
 
-    def __ror__(self, inputs: Any) -> "TransformedInput[Any]":
-        """Build a ``TransformedInput`` from ``inputs | transform``.
+    def __or__(self, other: "InputTransform") -> "OneOf":
+        """Pick between this transform and ``other`` (``self | other``).
+
+        ``>>`` binds tighter than ``|``: ``A >> B | C`` is ``(A >> B) | C``.
+
+        Parameters
+        ----------
+        other : InputTransform
+            The alternative transform.
+
+        Returns
+        -------
+        OneOf
+            A flat choice between this transform and ``other``.
+        """
+        if not isinstance(other, InputTransform):
+            return NotImplemented
+        left = self.choices if isinstance(self, OneOf) else [self]
+        right = other.choices if isinstance(other, OneOf) else [other]
+        return OneOf(choices=[*left, *right])
+
+    def __rrshift__(self, inputs: Any) -> "TransformedInput[Any]":
+        """Build a ``TransformedInput`` from ``inputs >> transform``.
 
         Parameters
         ----------
@@ -79,7 +101,6 @@ class InputTransform(Discriminated):
         TransformedInput
             The inputs sent through this transform.
         """
-        # ``dict``/``set`` define ``__or__`` themselves, so they never reach here.
         return TransformedInput(inputs=inputs, transform=self)
 
 
@@ -88,25 +109,6 @@ class Pipe(InputTransform):
     """Run ``steps`` in order, feeding each output to the next."""
 
     steps: list[InputTransform]
-
-    @override
-    def __or__(self, other: InputTransform) -> "Pipe":
-        """Chain ``other`` after the steps of this pipe.
-
-        Parameters
-        ----------
-        other : InputTransform
-            The transform to run last.
-
-        Returns
-        -------
-        Pipe
-            A flat pipe with ``other`` (or its steps) appended.
-        """
-        if not isinstance(other, InputTransform):
-            return NotImplemented
-        right = other.steps if isinstance(other, Pipe) else [other]
-        return Pipe(steps=[*self.steps, *right])
 
     @override
     async def __call__(
@@ -134,6 +136,40 @@ class Pipe(InputTransform):
         for step in self.steps:
             text = await step(text, rng, trace)
         return text
+
+
+@InputTransform.register("one_of")
+class OneOf(InputTransform):
+    """Apply one of ``choices``, picked uniformly with the rng on each call."""
+
+    choices: list[InputTransform] = Field(..., min_length=1)
+
+    @override
+    async def __call__(
+        self,
+        text: str,
+        rng: np.random.Generator,
+        trace: "Trace",  # pyright: ignore[reportMissingTypeArgument]
+    ) -> str:
+        """Run one randomly chosen transform.
+
+        Parameters
+        ----------
+        text : str
+            The input text.
+        rng : np.random.Generator
+            Picks the choice and is passed on to it.
+        trace : Trace
+            The current trace.
+
+        Returns
+        -------
+        str
+            The output of the chosen transform.
+        """
+        return await self.choices[int(rng.integers(len(self.choices)))](
+            text, rng, trace
+        )
 
 
 @InputTransform.register("input_template")
@@ -193,7 +229,7 @@ class TransformedInput[TraceType: "Trace"](InputGenerator[TraceType]):  # pyrigh
             return TypeAdapter(InputTransform).validate_python({"kind": value})
         return value
 
-    def __or__(self, other: InputTransform) -> "TransformedInput[TraceType]":
+    def __rshift__(self, other: InputTransform) -> "TransformedInput[TraceType]":
         """Append ``other`` to the transform.
 
         Parameters
@@ -208,7 +244,7 @@ class TransformedInput[TraceType: "Trace"](InputGenerator[TraceType]):  # pyrigh
         """
         if not isinstance(other, InputTransform):
             return NotImplemented
-        return self.model_copy(update={"transform": self.transform | other})
+        return self.model_copy(update={"transform": self.transform >> other})
 
     @override
     async def __call__(

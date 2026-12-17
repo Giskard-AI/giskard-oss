@@ -2,7 +2,7 @@ from typing import override
 
 import numpy as np
 import pytest
-from giskard.checks import InputTemplate, InputTransform, Pipe, Trace
+from giskard.checks import InputTemplate, InputTransform, OneOf, Pipe, Trace
 from pydantic import TypeAdapter
 
 
@@ -44,9 +44,9 @@ async def test_pipe_runs_steps_in_order():
 
 def test_or_flattens_pipes():
     a, b, c = Append(suffix="a"), Append(suffix="b"), Append(suffix="c")
-    assert (a | b | c).steps == [a, b, c]
-    assert (a | (b | c)).steps == [a, b, c]
-    assert ((a | b) | (c | a)).steps == [a, b, c, a]
+    assert (a >> b >> c).steps == [a, b, c]
+    assert (a >> (b >> c)).steps == [a, b, c]
+    assert ((a >> b) >> (c >> a)).steps == [a, b, c, a]
 
 
 async def test_template_fills_text():
@@ -70,7 +70,7 @@ async def test_transform_reads_trace_annotations():
 
 
 def test_json_round_trip():
-    pipe = Append(suffix="a") | InputTemplate(template="T {text}")
+    pipe = Append(suffix="a") >> InputTemplate(template="T {text}")
     data = pipe.model_dump(mode="json")
     assert data == {
         "kind": "pipe",
@@ -91,3 +91,28 @@ def test_template_rejects_extra_field():
 async def test_template_leaves_other_braces_alone():
     t = InputTemplate(template='{"q": "{text}", "x": {0.__class__}}')
     assert await t("hi", RNG, _Trace()) == '{"q": "hi", "x": {0.__class__}}'
+
+
+def test_or_builds_flat_one_of_and_binds_looser_than_rshift():
+    a, b, c = Append(suffix="a"), Append(suffix="b"), Append(suffix="c")
+    assert (a | b | c).choices == [a, b, c]
+    assert (a >> b | c).choices == [Pipe(steps=[a, b]), c]
+    assert (a >> (b | c)).steps == [a, OneOf(choices=[b, c])]
+
+
+async def test_one_of_picks_each_choice_and_is_seeded():
+    one_of = Append(suffix="a") | Append(suffix="b")
+    rng = np.random.default_rng(0)
+    seen = {await one_of("x", rng, _Trace()) for _ in range(30)}
+    assert seen == {"xa", "xb"}
+    r1 = await one_of("x", np.random.default_rng(3), _Trace())
+    assert r1 == await one_of("x", np.random.default_rng(3), _Trace())
+
+
+def test_one_of_json_round_trip_and_rejects_empty():
+    one_of = Append(suffix="a") >> (Append(suffix="b") | Noise())
+    data = one_of.model_dump(mode="json")
+    assert data["steps"][1]["kind"] == "one_of"
+    assert TypeAdapter(InputTransform).validate_python(data) == one_of
+    with pytest.raises(ValueError):
+        OneOf(choices=[])
