@@ -189,3 +189,9 @@ local/
 # Agent tooling state (generated, machine-local)
 .deepeval/
 .superpowers/
+
+# Agent scratch space and local planning/research notes (machine-local)
+.scratch/
+.worktrees/
+docs/plans/
+docs/research/

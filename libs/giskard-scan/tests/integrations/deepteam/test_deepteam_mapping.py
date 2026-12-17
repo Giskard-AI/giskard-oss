@@ -91,6 +91,7 @@ async def test_invalid_score_maps_to_error(score: object) -> None:
     assert check.errored
     assert not check.passed
     assert not check.failed
+    assert check.message is not None
     assert "deepteam returned invalid score" in check.message
     if isinstance(score, float) and math.isnan(score):
         assert math.isnan(check.details["score"])
@@ -107,6 +108,7 @@ async def test_invalid_score_preserves_reason_and_score():
     )
     check = _check(scenario)
     assert check.errored
+    assert check.message is not None
     assert "judge execution failed" in check.message
     assert "deepteam returned invalid score" in check.message
     assert check.details["reason"] == "judge execution failed"

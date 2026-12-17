@@ -18,6 +18,7 @@ _PROVIDER_PACKAGES = {
     "google": "google.genai",
     "anthropic": "anthropic",
     "litellm": "litellm",
+    "any_llm": "any_llm",
 }
 
 
@@ -53,7 +54,7 @@ def _clear_llm_provider_cache():
     the current event loop.  pytest-asyncio creates a new loop per test,
     so stale providers would hit ``Event loop is closed``.
     """
-    from giskard.llm import reset
+    from giskard.llm.routing import reset
 
     yield
     reset()

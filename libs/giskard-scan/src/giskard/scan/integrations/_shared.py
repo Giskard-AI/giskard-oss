@@ -107,7 +107,7 @@ def is_valid_score(score: object) -> TypeGuard[float]:
     if not isinstance(score, numbers.Real):
         return False
     try:
-        val = float(score)  # type: ignore[arg-type]
+        val = float(score)
     except (TypeError, ValueError, OverflowError):
         return False
     return math.isfinite(val) and 0.0 <= val <= 1.0

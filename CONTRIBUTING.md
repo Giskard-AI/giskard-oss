@@ -68,6 +68,13 @@ make test      # pytest for packages under libs/
 
 Run `make help` for other targets (for example scoped tests with `PACKAGE=giskard-checks`).
 
+### Docstrings
+
+Public APIs use [NumPy-style](https://numpydoc.readthedocs.io/en/latest/format.html) docstrings. House conventions a linter does not check:
+
+- Document parameter types as `name : type`, matching the annotations. When `None` is accepted, write `X | None`, and add `, optional` when the parameter has a default.
+- Add an `Examples` section when usage is non-obvious.
+
 See also [`.cursor/rules/documentation.mdc`](.cursor/rules/documentation.mdc) for module-level and inline comment guidance.
 
 ### Public examples

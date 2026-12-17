@@ -1,22 +1,71 @@
+from importlib import import_module
+from typing import TYPE_CHECKING, Any
+
 from giskard.core.utils import get_lib_version
 
-from .chat import Chat
-from .context import RunContext
-from .embeddings import BaseEmbeddingModel, EmbeddingModel
-from .errors import Error, ModelRefusalError, WorkflowError
-from .generators import BaseGenerator, GenerationParams, Generator
-from .som import BaseSOM, SOMResponse, resolve_som
-from .templates import (
-    MessageTemplate,
-    add_prompts_path,
-    get_prompts_manager,
-    remove_prompts_path,
-    set_default_prompts_path,
-    set_template_policy,
-    strict_templates,
+if TYPE_CHECKING:
+    from ._v2 import LLMGenerator
+    from .chat import Chat, LegacyChat
+    from .context import RunContext
+    from .embeddings import BaseEmbeddingModel, EmbeddingModel
+    from .errors import Error, ModelRefusalError, WorkflowError
+    from .generators import (
+        BaseGenerator,
+        GenerationParams,
+        Generator,
+        LegacyBaseGenerator,
+        LegacyGenerator,
+    )
+    from .som import BaseSOM, SOMResponse, resolve_som
+    from .templates import (
+        MessageTemplate,
+        add_prompts_path,
+        get_prompts_manager,
+        remove_prompts_path,
+        set_default_prompts_path,
+        set_template_policy,
+        strict_templates,
+    )
+    from .tools import Tool, tool
+    from .workflow import ChatWorkflow, ErrorPolicy, StepType, TemplateReference
+
+_LAZY: dict[str, str] = {
+    "LLMGenerator": "._v2",
+    "Chat": ".chat",
+    "LegacyChat": ".chat",
+    "RunContext": ".context",
+    "BaseEmbeddingModel": ".embeddings",
+    "EmbeddingModel": ".embeddings",
+    "Error": ".errors",
+    "ModelRefusalError": ".errors",
+    "WorkflowError": ".errors",
+    "BaseGenerator": ".generators",
+    "GenerationParams": ".generators",
+    "Generator": ".generators",
+    "LegacyBaseGenerator": ".generators",
+    "LegacyGenerator": ".generators",
+    "BaseSOM": ".som",
+    "SOMResponse": ".som",
+    "resolve_som": ".som",
+    "MessageTemplate": ".templates",
+    "add_prompts_path": ".templates",
+    "get_prompts_manager": ".templates",
+    "remove_prompts_path": ".templates",
+    "set_default_prompts_path": ".templates",
+    "set_template_policy": ".templates",
+    "strict_templates": ".templates",
+    "Tool": ".tools",
+    "tool": ".tools",
+    "ChatWorkflow": ".workflow",
+    "ErrorPolicy": ".workflow",
+    "StepType": ".workflow",
+    "TemplateReference": ".workflow",
+}
+
+# Submodules reachable as attributes: every export's module, plus ``pipeline``.
+_SUBMODULES = frozenset(
+    {module[1:] for module in _LAZY.values()} | {"pipeline", "compat"}
 )
-from .tools import Tool, tool
-from .workflow import ChatWorkflow, ErrorPolicy, StepType, TemplateReference
 
 __version__ = get_lib_version("giskard-agents")
 
@@ -31,6 +80,10 @@ __all__ = [
     "ChatWorkflow",
     "TemplateReference",
     "Chat",
+    "LegacyChat",
+    "LegacyBaseGenerator",
+    "LegacyGenerator",
+    "LLMGenerator",
     "Tool",
     "tool",
     "MessageTemplate",
@@ -49,3 +102,18 @@ __all__ = [
     "EmbeddingModel",
     "StepType",
 ]
+
+
+def __getattr__(name: str) -> Any:
+    if name in _SUBMODULES:
+        return import_module(f".{name}", __name__)
+    module = _LAZY.get(name)
+    if module is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    value = getattr(import_module(module, __name__), name)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(__all__))

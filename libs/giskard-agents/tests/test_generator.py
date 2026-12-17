@@ -133,7 +133,9 @@ async def test_generator_without_rate_limiter(mock_response: CompletionResponse)
         end_time = time.monotonic()
 
     elapsed_time = end_time - start_time
-    assert elapsed_time < 10e-3  # arbitrary small number, here 10ms
+    # Generous bound for slow CI runners; still well below the rate-limited
+    # variant above (>= 2s), so it proves no throttling happens.
+    assert elapsed_time < 1
 
 
 def test_generator_with_params():

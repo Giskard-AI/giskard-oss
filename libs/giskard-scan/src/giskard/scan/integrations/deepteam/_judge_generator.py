@@ -25,6 +25,7 @@ def make_deepeval_llm(
 ) -> Any:
     """Return a ``GiskardDeepEvalLLM`` wrapping *generator* (a giskard BaseGenerator)."""
     from deepeval.models import DeepEvalBaseLLM
+    from giskard.core.messages import judged_text
 
     class GiskardDeepEvalLLM(DeepEvalBaseLLM):
         """Routes DeepTeam LLM calls through a Giskard generator."""
@@ -50,7 +51,9 @@ def make_deepeval_llm(
                 return chat.output
             messages = [{"role": "user", "content": prompt}]
             response = await self._giskard.complete(messages)
-            return response.choices[0].message.text if response.choices else ""
+            if not response.choices:
+                return ""
+            return judged_text(response.choices[0].message) or ""
 
         def generate(
             self, prompt: str, schema: Any = None, *args: Any, **kwargs: Any

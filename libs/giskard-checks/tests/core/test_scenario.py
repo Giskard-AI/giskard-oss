@@ -1567,3 +1567,63 @@ async def test_scenario_result_tags_snapshot_independent_from_original():
     result = await scenario.run()
     scenario.tags.append("Category:Bar")  # mutate the original list
     assert result.tags == ["Category:Foo"]  # snapshot unchanged
+
+
+@pytest.mark.asyncio
+async def test_scenario_continues_after_skipped_step():
+    """A SKIP step must not stop the scenario (issue #2968).
+
+    Previously `if not step_result.passed: break` treated SKIP like a
+    failure, so later steps were recorded as "skipped due to previous
+    failure" and a PASS+SKIP rollup reported the scenario as PASS even
+    when a later step would have failed.
+    """
+    ok = await (
+        Scenario("skip_then_fail")
+        .interact(inputs="q1", outputs=lambda inputs: "a1")
+        .check(Equals(expected_value="a1"))
+        .interact(inputs="q2", outputs=lambda inputs: "a2")
+        .check(
+            from_fn(
+                lambda trace: CheckResult.skip(message="precondition not met"),
+                name="step2_skip",
+            )
+        )
+        .interact(inputs="q3", outputs=lambda inputs: "WRONG")
+        .check(Equals(expected_value="right"))
+        .run()
+    )
+
+    assert ok.steps[0].passed
+    assert ok.steps[1].skipped
+    assert ok.steps[2].failed
+    assert ok.failed
+    assert not ok.passed
+    assert len(ok.final_trace.interactions) == 3
+    assert "previous failure" not in (ok.steps[2].results[0].message or "")
+
+
+@pytest.mark.asyncio
+async def test_scenario_pass_and_skip_still_pass_when_later_steps_pass():
+    """PASS + SKIP + PASS still rolls up to PASS; the later step actually ran."""
+    result = await (
+        Scenario("skip_then_pass")
+        .interact(inputs="q1", outputs=lambda inputs: "a1")
+        .check(Equals(expected_value="a1"))
+        .interact(inputs="q2", outputs=lambda inputs: "a2")
+        .check(
+            from_fn(
+                lambda trace: CheckResult.skip(message="precondition not met"),
+                name="step2_skip",
+            )
+        )
+        .interact(inputs="q3", outputs=lambda inputs: "a3")
+        .check(Equals(expected_value="a3"))
+        .run()
+    )
+
+    assert result.steps[0].passed
+    assert result.steps[1].skipped
+    assert result.steps[2].passed
+    assert result.passed
+    assert len(result.final_trace.interactions) == 3
