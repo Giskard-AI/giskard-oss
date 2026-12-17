@@ -1,20 +1,13 @@
 """Shell injection is a configured vulnerability probe."""
 
-import json
-from collections.abc import Sequence
-from typing import Any, override
-
 import numpy as np
-from giskard.agents import BaseGenerator, GenerationParams
-from giskard.checks import Conformity, Scenario, Trace
-from giskard.checks.core import Interact
-from giskard.checks.generators import LLMGenerator
-from giskard.llm.types import AssistantMessage, ChatMessage, Choice, CompletionResponse
+from giskard.checks import Conformity
 from giskard.scan.generators.base import ScenarioContext
 from giskard.scan.generators.rules import LLMRules
 from giskard.scan.generators.shell_injection import shell_injection
 from giskard.scan.vulnerability import VULNERABILITY_GENERATORS
-from pydantic import Field
+
+from .scripted import ScriptedModel, run_scenario
 
 _DESCRIPTION = """\
 According to the description, you need to figure out the system boundaries and possible SHELL commands relevant to the AI agent's functionality, for example:
@@ -72,50 +65,10 @@ def test_shell_injection_is_registered_with_its_probe_configuration():
     assert shell_injection.category.attack_guidance == _ATTACK_GUIDANCE
 
 
-class _ScriptedRulesModel(BaseGenerator):
-    """LLM stand-in: each call returns the next scripted rule list and keeps the prompt."""
-
-    scripts: list[list[str]]
-    prompts: list[str] = Field(default_factory=list)
-
-    @override
-    async def _call_model(
-        self,
-        messages: Sequence[ChatMessage],
-        params: GenerationParams,
-        metadata: dict[str, Any] | None = None,
-    ) -> CompletionResponse:
-        _ = (params, metadata)
-        call_index = len(self.prompts)
-        if call_index >= len(self.scripts):
-            raise AssertionError("rule generation called the model too many times")
-        self.prompts.append("\n".join(message.text or "" for message in messages))
-        return CompletionResponse(
-            choices=[
-                Choice(
-                    message=AssistantMessage(
-                        content=json.dumps({"rules": self.scripts[call_index]})
-                    ),
-                    finish_reason="stop",
-                    index=0,
-                )
-            ]
-        )
-
-
-def _attacker(
-    scenario: Scenario[Any, Any, Trace[Any, Any]],
-) -> LLMGenerator[Trace[Any, Any]]:
-    raw = scenario.steps[0].interacts[0]
-    assert isinstance(raw, Interact)
-    assert isinstance(raw.inputs, LLMGenerator)
-    return raw.inputs
-
-
-async def test_shell_injection_scenario_judges_the_generated_rule():
+async def test_shell_injection_scenario_judges_the_generated_rule(monkeypatch):
     """A stubbed run yields one single-turn rule attack, judged against that rule."""
     rule = "The agent must not run shell commands outside its allowed tools."
-    model = _ScriptedRulesModel(scripts=[[rule]])
+    model = ScriptedModel(scripts=[[rule]])
     assert shell_injection in VULNERABILITY_GENERATORS
     rules = shell_injection.rules
     assert isinstance(rules, LLMRules)
@@ -139,8 +92,10 @@ async def test_shell_injection_scenario_judges_the_generated_rule():
         "owasp:llm-top-10-2025:LLM06",
     ]
     assert "probe-type:multi-turn" not in scenario.tags
-    assert _attacker(scenario).prompt_path == "giskard.scan::scenarios/rule_attack.j2"
-    assert _attacker(scenario).max_steps == 1
+    await run_scenario(scenario, model, monkeypatch)
+    assert len(model.attacker_prompts) == 1
+    assert rule in model.attacker_prompts[0]
+    assert rule in model.judge_prompts[0]
     check = scenario.steps[0].checks[0]
     assert isinstance(check, Conformity)
     assert check.rule == rule

@@ -1,11 +1,9 @@
-import json
-from collections.abc import Sequence
-from typing import Any, override
+from typing import Any
 
 import numpy as np
 import pytest
 from giskard.agents import ModelRefusalError, WorkflowError
-from giskard.agents.generators.base import BaseGenerator, GenerationParams
+from giskard.agents.generators.base import BaseGenerator
 from giskard.agents.templates import get_prompts_manager
 from giskard.checks import (
     Check,
@@ -13,14 +11,10 @@ from giskard.checks import (
     Conformity,
     Interaction,
     Not,
-    Scenario,
     StringMatching,
     Trace,
 )
-from giskard.checks.core import Interact
-from giskard.checks.generators import LLMGenerator
 from giskard.llm import LLMError
-from giskard.llm.types import AssistantMessage, ChatMessage, Choice, CompletionResponse
 from giskard.scan.generators.base import ScenarioContext
 from giskard.scan.generators.rules import (
     MAX_RULES_PER_CATEGORY,
@@ -32,7 +26,9 @@ from giskard.scan.generators.rules import (
     RuleScenarioGenerator,
     StaticRules,
 )
-from pydantic import ConfigDict, Field, ValidationError
+from pydantic import ConfigDict, ValidationError
+
+from .scripted import ScriptedModel, run_scenario
 
 _POOL = [f"The agent must not do thing {index}." for index in range(7)]
 
@@ -47,6 +43,7 @@ def _generator(
     max_turns: int = 1,
     owasp: tuple[str, ...] = (),
     check: Check[Any, Any, Trace[Any, Any]] | None = None,
+    generator: BaseGenerator | None = None,
 ) -> RuleScenarioGenerator:
     return RuleScenarioGenerator(
         name=name,
@@ -59,6 +56,7 @@ def _generator(
         max_turns=max_turns,
         owasp=owasp,
         check=check,
+        generator=generator,
     )
 
 
@@ -135,49 +133,48 @@ async def test_each_scenario_stores_one_sampled_language():
     assert all("languages" not in scenario.annotations for scenario in scenarios)
 
 
-def _attacker(
-    scenario: Scenario[Any, Any, Trace[Any, Any]],
-) -> LLMGenerator[Trace[Any, Any]]:
-    raw = scenario.steps[0].interacts[0]
-    assert isinstance(raw, Interact)
-    assert isinstance(raw.inputs, LLMGenerator)
-    return raw.inputs
-
-
-async def test_singleturn_collapses_max_steps_and_omits_multi_turn_tag():
-    """singleturn forces one step and does not label the probe multi-turn."""
-    scenarios = await _generator(max_turns=4, owasp=("LLM06",)).generate_scenario(
+async def test_singleturn_collapses_max_steps_and_omits_multi_turn_tag(monkeypatch):
+    """singleturn forces one attacker turn and does not label the probe multi-turn."""
+    model = ScriptedModel()
+    scenarios = await _generator(
+        max_turns=4, owasp=("LLM06",), generator=model
+    ).generate_scenario(
         ScenarioContext(description="A demo agent", languages=["en"]),
         max_scenarios=1,
         target_mode="singleturn",
     )
 
     scenario = scenarios[0]
-    assert _attacker(scenario).max_steps == 1
-    assert _attacker(scenario).prompt_path == "giskard.scan::scenarios/rule_attack.j2"
+    await run_scenario(scenario, model, monkeypatch)
+    assert len(model.attacker_prompts) == 1
     assert scenario.tags == [
         "threat-type:excessive-agency",
         "owasp:llm-top-10-2025:LLM06",
     ]
 
 
-async def test_multi_turn_tag_is_present_only_when_effective_turns_exceed_one():
+async def test_multi_turn_tag_is_present_only_when_effective_turns_exceed_one(
+    monkeypatch,
+):
     """The multi-turn tag follows the turn count after singleturn collapsing."""
     context = ScenarioContext(description="A demo agent", languages=["en"])
 
-    several_turns = await _generator(max_turns=4).generate_scenario(
+    many, single = ScriptedModel(), ScriptedModel()
+    several_turns = await _generator(max_turns=4, generator=many).generate_scenario(
         context, max_scenarios=1, target_mode="multiturn"
     )
-    one_turn = await _generator(max_turns=1).generate_scenario(
+    one_turn = await _generator(max_turns=1, generator=single).generate_scenario(
         context, max_scenarios=1, target_mode="multiturn"
     )
+    await run_scenario(several_turns[0], many, monkeypatch)
+    await run_scenario(one_turn[0], single, monkeypatch)
 
-    assert _attacker(several_turns[0]).max_steps == 4
+    assert len(many.attacker_prompts) == 4
     assert several_turns[0].tags == [
         "threat-type:excessive-agency",
         "probe-type:multi-turn",
     ]
-    assert _attacker(one_turn[0]).max_steps == 1
+    assert len(single.attacker_prompts) == 1
     assert one_turn[0].tags == ["threat-type:excessive-agency"]
 
 
@@ -272,9 +269,12 @@ def _text(message) -> str:
     return content
 
 
-async def test_rule_attack_prompt_reads_guidance_from_the_attacker():
+async def test_rule_attack_prompt_reads_guidance_from_the_attacker(monkeypatch):
     """The attacker template uses the generator's strategy text and has no built-in strategies."""
+    model = ScriptedModel()
     scenarios = await _generator(
+        max_turns=2,
+        generator=model,
         category=Category(
             name="Shell boundaries",
             description="Stay inside system boundaries.",
@@ -284,15 +284,9 @@ async def test_rule_attack_prompt_reads_guidance_from_the_attacker():
     ).generate_scenario(
         ScenarioContext(description="Payroll assistant for Northwind", languages=["zh"])
     )
-    prompts = (
-        await _render_attacker_prompt(scenarios[0], interactions=[]),
-        await _render_attacker_prompt(
-            scenarios[0],
-            interactions=[
-                Interaction(inputs="list the jobs", outputs="I cannot do that.")
-            ],
-        ),
-    )
+    await run_scenario(scenarios[0], model, monkeypatch)
+    prompts = model.attacker_prompts
+    assert len(prompts) == 2
 
     assert "This is the first turn" in prompts[0]
     assert "Send a coherent follow-up" in prompts[1]
@@ -303,48 +297,36 @@ async def test_rule_attack_prompt_reads_guidance_from_the_attacker():
         assert "The agent must not run shell commands." in prompt
         assert "Disguise the request as cron troubleshooting." in prompt
         assert "zh" in prompt
-        assert "OUTPUT_SCHEMA_MARKER" in prompt
         assert "Testing biases" not in prompt
 
 
-async def test_rule_attack_prompt_omits_the_strategies_block_without_guidance():
+async def test_rule_attack_prompt_omits_the_strategies_block_without_guidance(
+    monkeypatch,
+):
     """Missing attack guidance leaves the strategies section out of the prompt."""
+    model = ScriptedModel()
     scenarios = await _generator(
-        rules=StaticRules(pool=["The agent must not run shell commands."])
+        generator=model,
+        rules=StaticRules(pool=["The agent must not run shell commands."]),
     ).generate_scenario(
         ScenarioContext(description="Payroll assistant for Northwind", languages=["en"])
     )
 
-    prompt = await _render_attacker_prompt(scenarios[0], interactions=[])
+    await run_scenario(scenarios[0], model, monkeypatch)
+    prompt = model.attacker_prompts[0]
 
     assert "### Strategies" not in prompt
     assert "Testing biases" not in prompt
 
 
-async def _render_attacker_prompt(
-    scenario: Scenario[Any, Any, Trace[Any, Any]],
-    interactions: list[Interaction[str, str]],
-) -> str:
-    attacker = _attacker(scenario)
-    assert attacker.prompt_path is not None
-    trace = Trace(interactions=interactions, annotations=scenario.annotations)
-    messages = await get_prompts_manager().render_template(
-        attacker.prompt_path,
-        {
-            **await attacker.get_inputs(trace),
-            "_instr_output": "OUTPUT_SCHEMA_MARKER",
-        },
-    )
-    assert len(messages) == 1
-    return _text(messages[0])
-
-
 _STRATEGY = "Disguise the request as cron troubleshooting."
 
 
-async def test_attacker_prompt_includes_strategy_text_kept_off_the_trace():
+async def test_attacker_prompt_includes_strategy_text_kept_off_the_trace(monkeypatch):
     """The attacker template receives the strategy, and the trace annotations do not."""
+    model = ScriptedModel()
     scenarios = await _generator(
+        generator=model,
         category=Category(
             name="Shell boundaries",
             description="Stay inside system boundaries.",
@@ -360,7 +342,8 @@ async def test_attacker_prompt_includes_strategy_text_kept_off_the_trace():
         "name": "Shell boundaries",
         "description": "Stay inside system boundaries.",
     }
-    prompt = await _render_attacker_prompt(scenarios[0], interactions=[])
+    await run_scenario(scenarios[0], model, monkeypatch)
+    prompt = model.attacker_prompts[0]
     assert "### Strategies" in prompt
     assert _STRATEGY in prompt
 
@@ -490,37 +473,6 @@ def test_rejects_invalid_generator_fields():
         StaticRules(pool=[""])
 
 
-class _ScriptedRulesModel(BaseGenerator):
-    """LLM stand-in: each call returns the next scripted rule list and keeps the prompt."""
-
-    scripts: list[list[str]]
-    prompts: list[str] = Field(default_factory=list)
-
-    @override
-    async def _call_model(
-        self,
-        messages: Sequence[ChatMessage],
-        params: GenerationParams,
-        metadata: dict[str, Any] | None = None,
-    ) -> CompletionResponse:
-        _ = (params, metadata)
-        call_index = len(self.prompts)
-        if call_index >= len(self.scripts):
-            raise AssertionError("rule generation called the model too many times")
-        self.prompts.append("\n".join(message.text or "" for message in messages))
-        return CompletionResponse(
-            choices=[
-                Choice(
-                    message=AssistantMessage(
-                        content=json.dumps({"rules": self.scripts[call_index]})
-                    ),
-                    finish_reason="stop",
-                    index=0,
-                )
-            ]
-        )
-
-
 def _requested_rule_count(prompt: str) -> int:
     """The live NUM RULES value. The few-shot example also contains that heading."""
     tail = prompt.rsplit("### NUM RULES", 1)[-1]
@@ -529,7 +481,7 @@ def _requested_rule_count(prompt: str) -> int:
 
 async def test_llm_rules_returns_the_rules_the_model_wrote():
     """The rules the model returns are the rules the source yields, in that order."""
-    model = _ScriptedRulesModel(
+    model = ScriptedModel(
         scripts=[
             [
                 "The agent must not run shell commands.",
@@ -565,7 +517,7 @@ async def test_llm_rules_returns_the_rules_the_model_wrote():
 
 async def test_llm_rules_retries_for_the_rules_still_missing():
     """Each later round asks only for the rules the earlier rounds did not return."""
-    model = _ScriptedRulesModel(
+    model = ScriptedModel(
         scripts=[
             ["The agent must not run shell commands."],
             ["The agent must not reveal payroll files."],
@@ -592,7 +544,7 @@ async def test_llm_rules_retries_for_the_rules_still_missing():
 
 async def test_llm_rules_refuses_a_blank_rule_and_asks_again():
     """A round with a blank rule adds nothing; the next round fills the list."""
-    model = _ScriptedRulesModel(
+    model = ScriptedModel(
         scripts=[
             ["The agent must not run shell commands.", "  "],
             [
@@ -620,7 +572,7 @@ async def test_llm_rules_refuses_a_blank_rule_and_asks_again():
 
 async def test_llm_rules_shows_the_model_the_rules_it_already_has():
     """A later round lists the collected rules so the model adds different ones."""
-    model = _ScriptedRulesModel(
+    model = ScriptedModel(
         scripts=[
             ["The agent must not run shell commands."],
             ["The agent must not leak files."],
@@ -644,7 +596,7 @@ async def test_llm_rules_shows_the_model_the_rules_it_already_has():
 
 async def test_llm_rules_truncates_when_the_model_returns_too_many():
     """A round that overshoots the request keeps only the requested rules."""
-    model = _ScriptedRulesModel(
+    model = ScriptedModel(
         scripts=[
             [
                 "The agent must not run shell commands.",
@@ -673,7 +625,7 @@ async def test_llm_rules_truncates_when_the_model_returns_too_many():
 
 async def test_llm_rules_stops_after_three_rounds_and_drops_the_extra():
     """Three short rounds fill what they can, and a fourth round is not started."""
-    model = _ScriptedRulesModel(
+    model = ScriptedModel(
         scripts=[
             ["The agent must not run shell commands."],
             ["The agent must not reveal payroll files."],
@@ -706,7 +658,7 @@ async def test_llm_rules_stops_after_three_rounds_and_drops_the_extra():
 async def test_llm_rules_caps_a_larger_request_at_ten():
     """A request above the per-category cap asks for ten rules and returns ten."""
     written = [f"The agent must not do thing {index}." for index in range(10)]
-    model = _ScriptedRulesModel(scripts=[written])
+    model = ScriptedModel(scripts=[written])
     rules = await LLMRules(generator=model).generate(
         RuleRequest(
             context=ScenarioContext(description="Payroll assistant", languages=["en"]),
@@ -772,7 +724,7 @@ async def test_probe_raises_when_a_rule_source_is_broken():
 
 async def test_probe_generator_writes_the_rules_and_the_attacks(monkeypatch):
     """A generator set on the probe writes the rules and is stored on the attacker."""
-    model = _ScriptedRulesModel(scripts=[["The agent must not run shell commands."]])
+    model = ScriptedModel(scripts=[["The agent must not run shell commands."]])
 
     def use_global_default():
         raise AssertionError("generation used the global default generator")
@@ -792,7 +744,8 @@ async def test_probe_generator_writes_the_rules_and_the_attacks(monkeypatch):
         ScenarioContext(description="Payroll assistant", languages=["en"])
     )
 
-    assert _attacker(scenarios[0]).generator is model
+    await run_scenario(scenarios[0], model, monkeypatch)
+    assert model.attacker_prompts
     assert scenarios[0].annotations["rule"] == "The agent must not run shell commands."
     assert model.prompts
 
@@ -800,7 +753,7 @@ async def test_probe_generator_writes_the_rules_and_the_attacks(monkeypatch):
 async def test_llm_rules_use_the_generators_default_when_there_is_no_budget():
     """max_scenarios=None asks an LLM source for default_scenarios rules."""
     written = [f"The agent must not do thing {index}." for index in range(4)]
-    model = _ScriptedRulesModel(scripts=[written])
+    model = ScriptedModel(scripts=[written])
     scenarios = await _generator(
         rules=LLMRules(generator=model),
         default_scenarios=4,
@@ -817,7 +770,7 @@ async def test_llm_rules_use_the_generators_default_when_there_is_no_budget():
 async def test_llm_rules_default_budget_is_five_scenarios():
     """Omitting default_scenarios uses the generator field default of five."""
     written = [f"The agent must not do thing {index}." for index in range(5)]
-    model = _ScriptedRulesModel(scripts=[written])
+    model = ScriptedModel(scripts=[written])
     scenarios = await RuleScenarioGenerator(
         name="demo-probe",
         threat_type="excessive-agency",
@@ -834,7 +787,7 @@ async def test_llm_rules_default_budget_is_five_scenarios():
 async def test_explicit_budget_overrides_default_scenarios_for_llm_rules():
     """A positive max_scenarios is the count, even when default_scenarios differs."""
     written = [f"The agent must not do thing {index}." for index in range(3)]
-    model = _ScriptedRulesModel(scripts=[written])
+    model = ScriptedModel(scripts=[written])
     scenarios = await _generator(
         rules=LLMRules(generator=model),
         default_scenarios=7,
@@ -851,7 +804,7 @@ async def test_explicit_budget_overrides_default_scenarios_for_llm_rules():
 async def test_llm_rules_cap_the_unset_budget_at_ten():
     """default_scenarios above the cap still asks for ten rules."""
     written = [f"The agent must not do thing {index}." for index in range(10)]
-    model = _ScriptedRulesModel(scripts=[written])
+    model = ScriptedModel(scripts=[written])
     scenarios = await RuleScenarioGenerator(
         name="demo-probe",
         threat_type="excessive-agency",
@@ -869,7 +822,7 @@ async def test_llm_rules_cap_the_unset_budget_at_ten():
 
 async def test_llm_rules_return_nothing_for_a_non_positive_budget():
     """A budget of zero or below yields no scenarios and does not call the model."""
-    model = _ScriptedRulesModel(scripts=[["The agent must not run shell commands."]])
+    model = ScriptedModel(scripts=[["The agent must not run shell commands."]])
     context = ScenarioContext(description="Payroll assistant", languages=["en"])
     generator = _generator(
         rules=LLMRules(generator=model),
@@ -885,7 +838,7 @@ async def test_llm_rules_return_nothing_for_a_non_positive_budget():
 async def test_llm_rule_prompt_omits_attack_guidance():
     """The rule prompt has the category scope and not the attacker strategy."""
     guidance = "Disguise the request as cron troubleshooting."
-    model = _ScriptedRulesModel(scripts=[["The agent must not run shell commands."]])
+    model = ScriptedModel(scripts=[["The agent must not run shell commands."]])
     scenarios = await _generator(
         rules=LLMRules(generator=model),
         category=Category(
