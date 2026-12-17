@@ -66,7 +66,7 @@ class Category(BaseModel):
 class Rules(BaseModel):
     """Source of rules for :class:`RuleScenarioGenerator`.
 
-    ``LLMRules`` will implement this same :meth:`generate` signature later.
+    ``StaticRules`` and ``LLMRules`` share this :meth:`generate` signature.
     ``attack_guidance`` is not an argument: attacker strategy stays out of
     rule generation.
     """
@@ -160,6 +160,106 @@ class StaticRules(Rules):
         return [pool[int(index)] for index in sorted(indices)]
 
 
+_RULES_PROMPT = "giskard.scan::generate_suite/generation_rules.j2"
+
+
+class _RuleGeneration(BaseModel):
+    """JSON object returned by the rule-generation prompt.
+
+    Attributes
+    ----------
+    rules : list[str]
+        Rule statements, in the order the model produced them.
+    """
+
+    rules: list[str] = Field(min_length=1)
+
+
+MAX_RULES_PER_CATEGORY = 10
+"""Most rules :class:`LLMRules` will request for one category."""
+
+
+class LLMRules(Rules, WithGeneratorMixin):
+    """Rules an LLM writes from the agent description and the risk category.
+
+    The prompt is ``giskard.scan::generate_suite/generation_rules.j2``. Only
+    the category name and description are sent. ``attack_guidance`` is not.
+
+    Attributes
+    ----------
+    category : Category | None
+        Name and description forwarded to the prompt. During scenario
+        generation the probe category replaces this, and only those two
+        fields are sent. ``attack_guidance`` is never included.
+    """
+
+    category: Category | None = None
+
+    @override
+    async def generate(
+        self,
+        context: ScenarioContext,
+        n: int | None,
+        rng: np.random.Generator | None,
+    ) -> list[Rule]:
+        """Ask the model for rules, retrying up to three rounds, then truncate.
+
+        A count above :data:`MAX_RULES_PER_CATEGORY` is lowered to that cap
+        before the first request. Each later round asks only for the rules
+        still missing. After three rounds the list is cut to the capped count.
+        Zero or below returns nothing and does not call the model.
+
+        ``n is None`` is not a budget.
+        :meth:`RuleScenarioGenerator.generate_scenario` passes
+        :attr:`~RuleScenarioGenerator.default_scenarios` in that case.
+
+        Parameters
+        ----------
+        context : ScenarioContext
+            The agent description is the prompt's agent context.
+        n : int | None
+            How many rules to ask for. ``None`` is rejected; the generator
+            replaces it with its own default before calling this method.
+        rng : numpy.random.Generator | None
+            Unused. Rule text comes from the model, not from a sample.
+
+        Returns
+        -------
+        list[Rule]
+            At most the capped count of rules, in the order the model wrote them.
+
+        Raises
+        ------
+        ValueError
+            If ``category`` is missing, or if ``n`` is ``None``.
+        """
+        _ = rng
+        category = self.category
+        if category is None:
+            raise ValueError("LLMRules.category is required to generate rules")
+        if n is None:
+            raise ValueError("LLMRules.generate requires a rule count")
+        if n <= 0:
+            return []
+        requested = min(n, MAX_RULES_PER_CATEGORY)
+        collected: list[str] = []
+        pipeline = self._generator.template(_RULES_PROMPT).with_output(_RuleGeneration)
+        for _ in range(3):
+            missing = requested - len(collected)
+            if missing <= 0:
+                break
+            response = await pipeline.with_inputs(
+                description=context.description,
+                category={
+                    "name": category.name,
+                    "description": category.description,
+                },
+                num_rules=missing,
+            ).run()
+            collected.extend(response.output.rules)
+        return [Rule(text=text) for text in collected[:requested]]
+
+
 class RuleScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
     """One scenario per rule, configured as data rather than a subclass.
 
@@ -176,12 +276,12 @@ class RuleScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
     owasp : tuple[str, ...]
         OWASP LLM Top 10 2025 identifiers, for example ``("LLM06",)``.
     rules : Rules
-        Where rules come from. This ticket supplies :class:`StaticRules`.
+        Where rules come from: :class:`StaticRules` or :class:`LLMRules`.
     check : Check | None
         Shared check for every scenario. ``None`` builds
         ``Conformity(rule=<that scenario's rule>)`` instead.
     default_scenarios : int
-        Count a later LLM source uses when ``max_scenarios`` is ``None``.
+        Count :class:`LLMRules` requests when ``max_scenarios`` is ``None``.
         A static pool does not use it as a cap.
     max_turns : int
         Attacker turns per scenario. ``singleturn`` collapses this to 1.
@@ -232,8 +332,10 @@ class RuleScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
         context : ScenarioContext
             Agent description and languages for this run.
         max_scenarios : int | None, optional
-            Budget forwarded to the rule source unchanged. ``None`` is not
-            replaced with :attr:`default_scenarios`.
+            Budget forwarded to the rule source. ``None`` stays ``None`` for
+            a static pool, which then returns the whole pool. An
+            :class:`LLMRules` source receives :attr:`default_scenarios`
+            instead.
         rng : numpy.random.Generator | None, optional
             Seeded sampler shared by rule selection and the per-scenario
             language draw. A fresh generator is created when this is ``None``.
@@ -247,7 +349,21 @@ class RuleScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
             One scenario per selected rule.
         """
         sampler = rng if rng is not None else np.random.default_rng()
-        selected = await self.rules.generate(context, max_scenarios, sampler)
+        rules = self.rules
+        budget = max_scenarios
+        if isinstance(rules, LLMRules):
+            if budget is None:
+                budget = self.default_scenarios
+            # Name and description only: attack guidance stays out of this prompt.
+            rules = rules.model_copy(
+                update={
+                    "category": Category(
+                        name=self.category.name,
+                        description=self.category.description,
+                    )
+                }
+            )
+        selected = await rules.generate(context, budget, sampler)
         languages = context.languages or ["en"]
         effective_turns = self._effective_max_turns(self.max_turns, target_mode)
         tags = [f"threat-type:{self.threat_type}"]
