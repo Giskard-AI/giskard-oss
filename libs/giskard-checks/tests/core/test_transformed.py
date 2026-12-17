@@ -5,6 +5,7 @@ from typing import Any, override
 import numpy as np
 import pytest
 from giskard.checks import (
+    DatasetInputGenerator,
     InputTransform,
     Interact,
     Scenario,
@@ -354,3 +355,44 @@ class StopIt(InputTransform[str, str]):
 async def test_transform_stop_async_iteration_is_not_swallowed():
     with pytest.raises(Exception):
         await collect(("x" >> StopIt())(_Trace()))
+
+
+_KIND_DICTS = [
+    {"kind": "dataset_input", "prompt": "hi"},  # collides with a registered generator
+    {"kind": "unregistered", "a": 1},
+    {"__static_inputs__": 1},
+]
+
+
+@pytest.mark.parametrize("inputs", _KIND_DICTS)
+async def test_kind_dict_input_is_data_not_a_generator(inputs: dict[str, Any]):
+    out = await collect((inputs >> Keys())(_Trace()))
+    assert out == [sorted(inputs)]
+    chained = await collect((inputs >> Keys() >> Join())(_Trace()))
+    assert chained == [",".join(sorted(inputs))]
+
+
+@pytest.mark.parametrize("inputs", _KIND_DICTS)
+def test_kind_dict_input_round_trips(inputs: dict[str, Any]):
+    scenario = Scenario("s").interact(inputs >> Keys())
+    restored = Scenario.model_validate(scenario.model_dump(mode="json"))
+    spec = restored.steps[0].interacts[0]
+    assert isinstance(spec, Interact)
+    assert isinstance(spec.inputs, TransformedInput)
+    assert spec.inputs.inputs == inputs
+
+
+@InputTransform.register("test_t_join")
+class Join(InputTransform[list[str], str]):
+    @override
+    async def __call__(
+        self, value: list[str], rng: np.random.Generator, trace: Trace[Any, Any]
+    ) -> str:
+        return ",".join(value)
+
+
+def test_generator_inputs_are_not_escaped_on_dump():
+    t = TransformedInput(inputs=DatasetInputGenerator(prompt="hi"), transform=Upper())
+    dumped = t.model_dump(mode="json")
+    assert dumped["inputs"]["kind"] == "dataset_input"
+    assert TypeAdapter(InputGenerator).validate_python(dumped) == t
