@@ -7,20 +7,10 @@ from giskard.core import Discriminated, discriminated_base
 from pydantic import ConfigDict, Field, field_serializer, field_validator
 
 from .input_generator import InputGenerator, InputsSource
-from .interaction.interact import _STATIC_ESCAPE
+from .interaction.interact import _dump_inputs, _escape_static_dict, _load_inputs
 
 if TYPE_CHECKING:
     from .interaction import Trace
-
-
-def _is_kind_shaped(value: object) -> bool:
-    """Whether a static dict would be mistaken for a serialized generator."""
-    return isinstance(value, dict) and ("kind" in value or _STATIC_ESCAPE in value)
-
-
-def _escape_static_dict[T](inputs: T) -> T:
-    """Mark a static ``kind``-shaped dict as data, not a serialized generator."""
-    return cast(T, {_STATIC_ESCAPE: inputs}) if _is_kind_shaped(inputs) else inputs
 
 
 @discriminated_base
@@ -258,15 +248,12 @@ class TransformedInput[InT, OutT, TraceType: "Trace[Any, Any]"](
 
     @field_serializer("inputs", mode="wrap")
     def _escape_static_dict_inputs(self, value: Any, handler: Any) -> Any:
-        dumped = handler(value)
-        return {_STATIC_ESCAPE: dumped} if _is_kind_shaped(value) else dumped
+        return _dump_inputs(value, handler)
 
     @field_validator("inputs", mode="wrap")
     @classmethod
     def _unescape_static_dict_inputs(cls, value: Any, handler: Any) -> Any:
-        if isinstance(value, dict) and value.keys() == {_STATIC_ESCAPE}:
-            return value[_STATIC_ESCAPE]
-        return handler(value)
+        return _load_inputs(value, handler)
 
     def __or__(self, other: object) -> "TransformedInput[InT, OutT, TraceType]":
         """Reject ``inputs >> A | B``: ``>>`` binds tighter than ``|``.

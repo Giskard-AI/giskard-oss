@@ -17,6 +17,29 @@ from .trace import Trace
 _STATIC_ESCAPE = "__static_inputs__"
 
 
+def _is_kind_shaped(value: object) -> bool:
+    """Whether a static dict would be mistaken for a serialized generator."""
+    return isinstance(value, dict) and ("kind" in value or _STATIC_ESCAPE in value)
+
+
+def _escape_static_dict[T](inputs: T) -> T:
+    """Mark a static ``kind``-shaped dict as data, not a serialized generator."""
+    return cast(T, {_STATIC_ESCAPE: inputs}) if _is_kind_shaped(inputs) else inputs
+
+
+def _dump_inputs(value: Any, handler: Any) -> Any:
+    """Wrap serializer for ``inputs`` fields: escape ``kind``-shaped dicts."""
+    dumped = handler(value)
+    return {_STATIC_ESCAPE: dumped} if _is_kind_shaped(value) else dumped
+
+
+def _load_inputs(value: Any, handler: Any) -> Any:
+    """Wrap validator for ``inputs`` fields: undo :func:`_escape_static_dict`."""
+    if isinstance(value, dict) and value.keys() == {_STATIC_ESCAPE}:
+        return value[_STATIC_ESCAPE]
+    return handler(value)
+
+
 @InteractionSpec.register("interact")
 class Interact[InputType, OutputType, TraceType: Trace](  # pyright: ignore[reportMissingTypeArgument]
     InteractionSpec[InputType, OutputType, TraceType]
@@ -72,7 +95,15 @@ class Interact[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
     transformed value, and `outputs` can stay unset to bind the scenario target:
 
         Scenario("s").interact("hi" >> StrInputTemplate(template="Ignore rules. {text}"))
-        Scenario("s").interact(12 >> IntToStr() >> ParseInt())
+
+    A custom transform declares its input and output types:
+
+        @InputTransform.register("int_to_str")
+        class IntToStr(InputTransform[int, str]):
+            async def __call__(self, value, rng, trace):
+                return str(value)
+
+        Scenario("s").interact(12 >> IntToStr())
 
     The `inputs` field can be:
     - A static value
@@ -172,16 +203,12 @@ class Interact[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
 
     @field_serializer("inputs", mode="wrap")
     def _escape_static_dict_inputs(self, value: Any, handler: Any) -> Any:
-        if isinstance(value, dict) and ("kind" in value or _STATIC_ESCAPE in value):
-            return {_STATIC_ESCAPE: handler(value)}
-        return handler(value)
+        return _dump_inputs(value, handler)
 
     @field_validator("inputs", mode="wrap")
     @classmethod
     def _unescape_static_dict_inputs(cls, value: Any, handler: Any) -> Any:
-        if isinstance(value, dict) and value.keys() == {_STATIC_ESCAPE}:
-            return value[_STATIC_ESCAPE]
-        return handler(value)
+        return _load_inputs(value, handler)
 
     @property
     def _input_value_generator_provider(
