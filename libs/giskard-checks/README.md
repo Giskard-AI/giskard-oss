@@ -158,7 +158,7 @@ Concepts
 - **Trace**: Immutable history of all `Interaction` objects produced while executing a scenario. Use `trace.last` in JSONPath expressions (e.g., `trace.last.outputs`).
 - **Interaction**: A recorded exchange with `inputs`, `outputs`, and optional `metadata`.
 - **Check**: Inspects the `Trace` and returns a `CheckResult`.
-- **Scenario**: Ordered sequence of interactions and checks with a shared `Trace`. Execution stops at the first failing check and later steps are skipped. Scenarios can have their own `target` SUT, which will be injected to interactions without defined outputs.
+- **Scenario**: Ordered sequence of interactions and checks with a shared `Trace`. Execution stops at the first failed or errored step and later steps are skipped; a skipped step does not stop it. Scenarios can have their own `target` SUT, which will be injected to interactions without defined outputs.
 - **Suite**: A collection of scenarios that can be executed together, optionally sharing a common `target`.
 
 **Advanced concepts** (used internally by the fluent API):
@@ -172,7 +172,7 @@ API Overview
 - `giskard.checks.Check`: base class for all checks with discriminated-union registration.
 - `giskard.checks.CheckResult`, `CheckStatus`, `Metric`: typed results with convenience helpers.
 - `giskard.checks.Trace` / `Interaction`: a trace is an immutable sequence of recorded interactions with the system.
-- `giskard.checks.Scenario` and `ScenarioResult`: ordered sequence of components with shared trace. Execution stops at first failure and later steps are skipped.
+- `giskard.checks.Scenario` and `ScenarioResult`: ordered sequence of components with shared trace. Execution stops at the first failed or errored step and later steps are skipped; a skipped step does not stop it.
 - `giskard.checks.TestCase` and `TestCaseResult`: runs checks against a trace step and aggregates results.
 
 **Interaction specs**
@@ -195,11 +195,12 @@ API Overview
 - `giskard.checks.WithSpy`: wrapper for spying on function calls during interaction generation.
 
 **Settings**
-- `set_default_generator` / `get_default_generator`: configure content generation. Accepts a `BaseGenerator` instance or model identifier string.
+- `set_default_generator` / `get_default_generator`: configure content generation. Accepts a `BaseGenerator` instance or model identifier string. `set_default_generator(model, backend="any-llm")` builds an any-llm `LLMGenerator` (requires `giskard-agents[any-llm]`; model strings use any-llm provider names).
 - `set_default_judge` / `get_default_judge`: configure judging independently with a `BaseJudge`, model identifier, `BaseGenerator`, or `BaseSOM`. Without a separate judge, checks wrap the default generator as an `LLMChatJudge`. An explicit `judge=` (or legacy `generator=`) on a check takes precedence.
 - `set_default_embedding_model` / `get_default_embedding_model`: configure embeddings with a `BaseEmbeddingModel` instance or model identifier string. An explicit per-check embedding model takes precedence.
 - Environment variables (or `.env` at the project root), prefixed with `GISKARD_CHECKS_`:
   - `GISKARD_CHECKS_DEFAULT_MODEL` — default LLM model (default: `openai/gpt-4o-mini`).
+  - `GISKARD_CHECKS_GENERATOR_BACKEND` — `legacy` (default) or `any-llm`; backend used to build generators from model strings.
   - `GISKARD_CHECKS_DEFAULT_JUDGE` — optional default judge (`provider/model`, optional `llm/` or `som/` prefix, or a JSON judge dump). When unset, judges fall back to the default LLM generator.
   - `GISKARD_CHECKS_DEFAULT_EMBEDDING_MODEL` — default embedding model (default: `text-embedding-3-small`).
   - `GISKARD_CHECKS_MAX_REPORTED_FAILURES` — cap on failures shown in suite reports.

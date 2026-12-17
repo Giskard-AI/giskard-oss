@@ -1,6 +1,7 @@
 """Recommendation helpers for scan results."""
 
 from giskard.checks import SuiteResult, get_default_generator
+from giskard.core.messages import judged_text
 
 type QualitySummaryRow = dict[str, str | int | float | None]
 
@@ -27,7 +28,7 @@ async def generate_quality_recommendation(result: SuiteResult) -> str:
         )
         .run()
     )
-    return (response.last.text or "").strip()
+    return (judged_text(response.last) or "").strip()
 
 
 def _group_summary(result: SuiteResult, key: str) -> list[QualitySummaryRow]:

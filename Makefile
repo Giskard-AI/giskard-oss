@@ -78,6 +78,9 @@ test-functional: ## Run functional tests only (requires API keys), optional PACK
 install-no-providers: ## Install giskard-llm without provider SDKs (for no_providers tests)
 	uv sync --package giskard-llm
 
+install-any-llm: ## Install with the any-llm extra (so any-llm tests and import guards run)
+	uv sync --all-packages --extra any-llm
+
 install-minimal: ## Install with test group only (no provider SDKs, all packages)
 	uv sync --only-group test
 
@@ -154,11 +157,8 @@ typecheck: ## Run type checking with basedpyright
 	uv tool run basedpyright --level error .
 
 security: ## Check for security vulnerabilities
-	# TODO: Remove --ignore-vuln PYSEC-2026-3740 when a fixed nltk release exists
-	# No fixed version yet for nltk 3.10.3 advisory PYSEC-2026-3740
 	# TODO: Remove --ignore-vuln PYSEC-2026-3804 when a fixed accelerate release exists
 	uv run --isolated --locked pip-audit --skip-editable \
-		--ignore-vuln PYSEC-2026-3740 \
 		--ignore-vuln PYSEC-2026-3804
 
 # Run licensecheck INSIDE the synced project env (uv run --with, not uvx): it reads
@@ -190,8 +190,10 @@ LICENSECHECK_FLAGS := --extras $(LICENSECHECK_EXTRAS) --skip-dependencies $(LIBS
 	--ignore-packages $(LICENSECHECK_IGNORE)
 # licensecheck markdown output is not byte-stable (trailing whitespace, blank-line
 # runs), so canonicalize it before writing/diffing: strip trailing whitespace and
-# collapse consecutive blank lines.
-NORMALIZE := sed -e 's/[[:space:]]*$$//' | awk '/^$$/{blank++; next} {for(i=0;i<blank;i++) print ""; blank=0; print}'
+# collapse consecutive blank lines. Also drop the version from each `### <name>-<version>`
+# heading so a uv.lock bump (Renovate) does not stale the file: check-notices still
+# fails when a package is added or removed, or its license/author/homepage changes.
+NORMALIZE := sed -e 's/[[:space:]]*$$//' -e 's/^\(\#\#\# .*\)-[^-]*$$/\1/' | awk '/^$$/{blank++; next} {for(i=0;i<blank;i++) print ""; blank=0; print}'
 
 generate-notices: ## Generate THIRD_PARTY_NOTICES.md
 	$(LICENSECHECK) $(LICENSECHECK_FLAGS) \
@@ -236,7 +238,21 @@ deptry-each-lib = $(foreach lib,$(LIBS),uv run --directory libs/$(lib) deptry sr
 check-deps: ## Check for unused/missing/misplaced dependencies with deptry (per library)
 	$(deptry-each-lib)
 
-check: lint check-format check-compat typecheck security check-deps check-licenses check-notices check-extra-pins ## Run all checks
+# The hook rewrites .secrets.baseline (and exits non-zero) when baselined line numbers
+# move, and then refuses to pass until the file is staged. So `secrets` stages it and
+# reruns: the second run only fails on a genuinely new secret.
+secrets: ## Refresh .secrets.baseline line numbers (stages it); fails on a new secret
+	uv tool run pre-commit run detect-secrets --all-files || { git add .secrets.baseline && uv tool run pre-commit run detect-secrets --all-files; }
+
+# Read-only: puts back the baseline the hook may have rewritten, so the tree is untouched.
+check-secrets: ## Check for unbaselined secrets or a stale .secrets.baseline (run make secrets if stale)
+	@TMPFILE=$$(mktemp); trap 'cp "$$TMPFILE" .secrets.baseline; rm -f "$$TMPFILE"' EXIT; \
+	cp .secrets.baseline "$$TMPFILE"; \
+	uv tool run pre-commit run detect-secrets --all-files; rc=$$?; \
+	if [ $$rc -ne 0 ]; then echo "Secrets check failed. If the baseline is stale, run: make secrets"; fi; \
+	exit $$rc
+
+check: lint check-format check-compat typecheck security check-secrets check-deps check-licenses check-notices check-extra-pins ## Run all checks
 
 clean: ## Clean up build artifacts and caches
 	find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true

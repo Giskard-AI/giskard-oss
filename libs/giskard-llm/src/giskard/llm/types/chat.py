@@ -1,33 +1,12 @@
 from collections.abc import Sequence
-from typing import ClassVar, Literal, Protocol
+from typing import ClassVar, Literal
 
+from giskard.core import messages as _core_messages
 from pydantic import Field
 
 from ._base import ArgumentDict, _BaseModel
 
 # -- Utility functions -------------------------------------------------------------
-
-
-class _TextContentProtocol(Protocol):
-    text: str | None
-
-
-class _TextualizableContentProtocol(Protocol):
-    @property
-    def text(self) -> str | None: ...
-
-
-def _extract_text(
-    content: (
-        str | Sequence[_TextualizableContentProtocol | _TextContentProtocol] | None
-    ),
-) -> str | None:
-    if isinstance(content, str) or content is None:
-        return content
-
-    texts = [c.text for c in content if c.text is not None]
-
-    return "\n".join(texts) if texts else None
 
 
 # -- Chat content types -------------------------------------------------------------
@@ -75,11 +54,11 @@ class SystemMessage(_BaseModel):
 
     @property
     def text(self) -> str | None:
-        return _extract_text(self.content)
+        return _core_messages.content_text(self.content)
 
     @property
     def transcript(self) -> str:
-        return f"[{self.role}]: {self.text or 'empty'}"
+        return _core_messages.transcript(self)
 
 
 class DeveloperMessage(_BaseModel):
@@ -88,11 +67,11 @@ class DeveloperMessage(_BaseModel):
 
     @property
     def text(self) -> str | None:
-        return _extract_text(self.content)
+        return _core_messages.content_text(self.content)
 
     @property
     def transcript(self) -> str:
-        return f"[{self.role}]: {self.text or 'empty'}"
+        return _core_messages.transcript(self)
 
 
 class UserMessage(_BaseModel):
@@ -101,11 +80,11 @@ class UserMessage(_BaseModel):
 
     @property
     def text(self) -> str | None:
-        return _extract_text(self.content)
+        return _core_messages.content_text(self.content)
 
     @property
     def transcript(self) -> str:
-        return f"[{self.role}]: {self.text or 'empty'}"
+        return _core_messages.transcript(self)
 
 
 class AssistantMessage(_BaseModel):
@@ -122,32 +101,15 @@ class AssistantMessage(_BaseModel):
 
     @property
     def is_refusal(self) -> bool:
-        if self.refusal is not None:
-            return True
-
-        if self.content is not None and not isinstance(self.content, str):
-            return any(isinstance(c, RefusalContent) for c in self.content or [])
-
-        return False
+        return _core_messages.is_refusal(self)
 
     @property
     def text(self) -> str | None:
-        texts = [
-            text
-            for text in (self.refusal, _extract_text(self.content))
-            if text is not None
-        ]
-
-        return "\n".join(texts) if texts else None
+        return _core_messages.judged_text(self)
 
     @property
     def transcript(self) -> str:
-        message = self.text or "empty"
-        if self.tool_calls is not None:
-            for tool_call in self.tool_calls:
-                message += f"\n>[tool_call:{tool_call.function.name}:{tool_call.id}]: {tool_call.function.arguments}"
-
-        return f"[{self.role}]: {message}"
+        return _core_messages.transcript(self)
 
 
 class ToolMessage(_BaseModel):
@@ -157,11 +119,11 @@ class ToolMessage(_BaseModel):
 
     @property
     def text(self) -> str | None:
-        return _extract_text(self.content)
+        return _core_messages.content_text(self.content)
 
     @property
     def transcript(self) -> str:
-        return f"[{self.role}]: {self.text or 'empty'}"
+        return _core_messages.transcript(self)
 
 
 class FunctionMessage(_BaseModel):
@@ -171,11 +133,11 @@ class FunctionMessage(_BaseModel):
 
     @property
     def text(self) -> str | None:
-        return _extract_text(self.content)
+        return _core_messages.content_text(self.content)
 
     @property
     def transcript(self) -> str:
-        return f"[{self.role}]: {self.text or 'empty'}"
+        return _core_messages.transcript(self)
 
 
 ChatMessage = (
