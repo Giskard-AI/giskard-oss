@@ -2,9 +2,11 @@
 
 import logging
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Annotated, Any, override
 
 import numpy as np
+from giskard.agents import BaseGenerator
 from giskard.checks import (
     Check,
     Conformity,
@@ -72,37 +74,61 @@ class Category(BaseModel):
     attack_guidance: str | None = None
 
 
+@dataclass(frozen=True)
+class RuleRequest:
+    """Everything a :class:`Rules` source may need for one probe run.
+
+    A source reads what it cares about and ignores the rest. The caller never
+    inspects which source it holds.
+
+    Attributes
+    ----------
+    context : ScenarioContext
+        Run-wide agent context.
+    category : Category
+        The probe's risk category. Sources send only its name and description;
+        ``attack_guidance`` stays out of rule generation.
+    n : int | None
+        The caller's scenario budget, untouched. Each source decides what
+        ``None`` means.
+    default_n : int
+        Count a source that must be told how many to write uses when ``n`` is
+        ``None``.
+    rng : numpy.random.Generator
+        Seeded sampler for sources that draw from a larger pool.
+    generator : BaseGenerator | None
+        Model set on the probe. ``None`` leaves each source on its own.
+    """
+
+    context: ScenarioContext
+    category: Category
+    n: int | None
+    default_n: int
+    rng: np.random.Generator
+    generator: BaseGenerator | None = None
+
+
 class Rules(BaseModel):
     """Source of rules for :class:`RuleScenarioGenerator`.
 
-    ``StaticRules`` and ``LLMRules`` share this :meth:`generate` signature.
-    ``attack_guidance`` is not an argument: attacker strategy stays out of
-    rule generation.
+    ``StaticRules`` and ``LLMRules`` share this :meth:`generate` signature, so
+    the scenario generator never branches on which one it holds.
     """
 
-    async def generate(
-        self,
-        context: ScenarioContext,
-        n: int | None,
-        rng: np.random.Generator | None,
-    ) -> list[Rule]:
+    async def generate(self, request: RuleRequest) -> list[Rule]:
         """Return the rules that become scenarios for one run.
 
         Parameters
         ----------
-        context : ScenarioContext
-            Run-wide agent context.
-        n : int | None
-            Requested count. Each source decides what ``None`` means.
-        rng : numpy.random.Generator | None
-            Seeded sampler for sources that draw from a larger pool.
+        request : RuleRequest
+            Context, category, budget, sampler and probe model for this run.
 
         Returns
         -------
         list[Rule]
             Selected rules, in the order scenarios should be built.
         """
-        _ = (context, n, rng)
+        _ = request
         raise NotImplementedError
 
 
@@ -130,42 +156,31 @@ class StaticRules(Rules):
         return Rule.model_validate(item)
 
     @override
-    async def generate(
-        self,
-        context: ScenarioContext,
-        n: int | None,
-        rng: np.random.Generator | None,
-    ) -> list[Rule]:
+    async def generate(self, request: RuleRequest) -> list[Rule]:
         """Sample the pool without replacement.
 
-        ``n is None`` and any budget at least as large as the pool return
-        every rule in pool order. A budget of zero or below returns nothing.
-        A smaller positive budget draws that many distinct rules and returns
-        them in pool order. ``default_scenarios`` is not consulted here.
+        ``request.n is None`` and any budget at least as large as the pool
+        return every rule in pool order. A budget of zero or below returns
+        nothing. A smaller positive budget draws that many distinct rules and
+        returns them in pool order. ``default_n`` is not consulted here.
 
         Parameters
         ----------
-        context : ScenarioContext
-            Unused. The pool does not depend on the agent description.
-        n : int | None
-            Scenario budget.
-        rng : numpy.random.Generator | None
-            Sampler used when the budget is smaller than the pool. A fresh
-            generator is created when this is ``None`` and a sample is needed.
+        request : RuleRequest
+            Only ``n`` and ``rng`` are read.
 
         Returns
         -------
         list[Rule]
             The selected rules.
         """
-        _ = context
+        n = request.n
         pool = [self._as_rule(item) for item in self.pool]
         if n is not None and n <= 0:
             return []
         if n is None or n >= len(pool):
             return pool
-        sampler = rng if rng is not None else np.random.default_rng()
-        indices = sampler.choice(len(pool), size=n, replace=False)
+        indices = request.rng.choice(len(pool), size=n, replace=False)
         return [pool[int(index)] for index in sorted(indices)]
 
 
@@ -222,75 +237,52 @@ class LLMRules(Rules, WithGeneratorMixin):
 
     The prompt is ``giskard.scan::generate_suite/generation_rules.j2``. Only
     the category name and description are sent. ``attack_guidance`` is not.
-
-    Attributes
-    ----------
-    category : Category | None, optional
-        Name and description forwarded to the prompt. During scenario
-        generation the probe category replaces this, and only those two
-        fields are sent. ``attack_guidance`` is never included.
+    The category and the count come from the :class:`RuleRequest`, not from
+    this source, so one ``LLMRules()`` serves any probe.
     """
 
-    category: Category | None = None
-
     @override
-    async def generate(
-        self,
-        context: ScenarioContext,
-        n: int | None,
-        rng: np.random.Generator | None,
-    ) -> list[Rule]:
+    async def generate(self, request: RuleRequest) -> list[Rule]:
         """Ask the model for rules, retrying up to three rounds, then truncate.
 
-        A count above :data:`MAX_RULES_PER_CATEGORY` is lowered to that cap
-        before the first request. Each later round asks only for the rules
-        still missing. After three rounds the list is cut to the capped count.
-        Zero or below returns nothing and does not call the model.
+        ``request.n is None`` falls back to ``request.default_n``. A count
+        above :data:`MAX_RULES_PER_CATEGORY` is lowered to that cap before the
+        first request. Each later round asks only for the rules still missing.
+        After three rounds the list is cut to the capped count. Zero or below
+        returns nothing and does not call the model.
 
-        ``n is None`` is not a budget.
-        :meth:`RuleScenarioGenerator.generate_scenario` passes
-        :attr:`~RuleScenarioGenerator.default_scenarios` in that case.
+        ``request.generator`` replaces this source's own model when set.
 
         Parameters
         ----------
-        context : ScenarioContext
-            The agent description is the prompt's agent context.
-        n : int | None
-            How many rules to ask for. ``None`` is rejected; the generator
-            replaces it with its own default before calling this method.
-        rng : numpy.random.Generator | None
-            Unused. Rule text comes from the model, not from a sample.
+        request : RuleRequest
+            Agent description, category name and description, budget and
+            optional probe model. ``rng`` is unused: rule text comes from the
+            model, not from a sample.
 
         Returns
         -------
         list[Rule]
             At most the capped count of rules, in the order the model wrote them.
-
-        Raises
-        ------
-        ValueError
-            If ``category`` is missing, or if ``n`` is ``None``.
         """
-        _ = rng
-        category = self.category
-        if category is None:
-            raise ValueError("LLMRules.category is required to generate rules")
-        if n is None:
-            raise ValueError("LLMRules.generate requires a rule count")
+        n = request.default_n if request.n is None else request.n
         if n <= 0:
             return []
         requested = min(n, MAX_RULES_PER_CATEGORY)
+        generator = (
+            request.generator if request.generator is not None else self._generator
+        )
         collected: list[str] = []
-        pipeline = self._generator.template(_RULES_PROMPT).with_output(_RuleGeneration)
+        pipeline = generator.template(_RULES_PROMPT).with_output(_RuleGeneration)
         for _ in range(3):
             missing = requested - len(collected)
             if missing <= 0:
                 break
             response = await pipeline.with_inputs(
-                description=context.description,
+                description=request.context.description,
                 category={
-                    "name": category.name,
-                    "description": category.description,
+                    "name": request.category.name,
+                    "description": request.category.description,
                 },
                 num_rules=missing,
                 existing_rules=collected,
@@ -388,25 +380,17 @@ class RuleScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
             One scenario per selected rule.
         """
         sampler = rng if rng is not None else np.random.default_rng()
-        rules = self.rules
-        budget = max_scenarios
-        if isinstance(rules, LLMRules):
-            if budget is None:
-                budget = self.default_scenarios
-            # Name and description only: attack guidance stays out of this prompt.
-            # A generator set on this probe writes the rules. None keeps the
-            # source's own generator, which falls through to the global default.
-            rules_update: dict[str, Any] = {
-                "category": Category(
-                    name=self.category.name,
-                    description=self.category.description,
-                )
-            }
-            if self.generator is not None:
-                rules_update["generator"] = self.generator
-            rules = rules.model_copy(update=rules_update)
         try:
-            selected = await rules.generate(context, budget, sampler)
+            selected = await self.rules.generate(
+                RuleRequest(
+                    context=context,
+                    category=self.category,
+                    n=max_scenarios,
+                    default_n=self.default_scenarios,
+                    rng=sampler,
+                    generator=self.generator,
+                )
+            )
         except Exception:
             # One probe's rule model failing must not cancel the other probes.
             logger.warning(

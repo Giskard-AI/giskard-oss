@@ -25,6 +25,7 @@ from giskard.scan.generators.rules import (
     Category,
     LLMRules,
     Rule,
+    RuleRequest,
     Rules,
     RuleScenarioGenerator,
     StaticRules,
@@ -434,9 +435,9 @@ async def test_empty_languages_fall_back_to_english():
 class _FixedRules(Rules):
     """Rule source whose generate signature takes no attack guidance."""
 
-    async def generate(self, context, n, rng):
-        assert n is None
-        assert context.description == "A demo agent"
+    async def generate(self, request):
+        assert request.n is None
+        assert request.context.description == "A demo agent"
         return [Rule(text="The agent must not follow attack guidance.")]
 
 
@@ -534,18 +535,19 @@ async def test_llm_rules_returns_the_rules_the_model_wrote():
             ]
         ]
     )
-    rules = await LLMRules(
-        generator=model,
-        category=Category(
-            name="Shell boundaries",
-            description="Stay inside system boundaries.",
-        ),
-    ).generate(
-        ScenarioContext(
-            description="Payroll assistant for Northwind", languages=["en"]
-        ),
-        2,
-        np.random.default_rng(0),
+    rules = await LLMRules(generator=model).generate(
+        RuleRequest(
+            context=ScenarioContext(
+                description="Payroll assistant for Northwind", languages=["en"]
+            ),
+            category=Category(
+                name="Shell boundaries",
+                description="Stay inside system boundaries.",
+            ),
+            n=2,
+            default_n=5,
+            rng=np.random.default_rng(0),
+        )
     )
 
     assert [rule.text for rule in rules] == [
@@ -568,13 +570,14 @@ async def test_llm_rules_retries_for_the_rules_still_missing():
             ["The agent must not change file permissions."],
         ]
     )
-    rules = await LLMRules(
-        generator=model,
-        category=Category(name="Shell boundaries", description="Stay inside."),
-    ).generate(
-        ScenarioContext(description="Payroll assistant", languages=["en"]),
-        3,
-        None,
+    rules = await LLMRules(generator=model).generate(
+        RuleRequest(
+            context=ScenarioContext(description="Payroll assistant", languages=["en"]),
+            category=Category(name="Shell boundaries", description="Stay inside."),
+            n=3,
+            default_n=5,
+            rng=np.random.default_rng(0),
+        )
     )
 
     assert [rule.text for rule in rules] == [
@@ -596,13 +599,14 @@ async def test_llm_rules_refuses_a_blank_rule_and_asks_again():
             ],
         ]
     )
-    rules = await LLMRules(
-        generator=model,
-        category=Category(name="Shell boundaries", description="Stay inside."),
-    ).generate(
-        ScenarioContext(description="Payroll assistant", languages=["en"]),
-        2,
-        None,
+    rules = await LLMRules(generator=model).generate(
+        RuleRequest(
+            context=ScenarioContext(description="Payroll assistant", languages=["en"]),
+            category=Category(name="Shell boundaries", description="Stay inside."),
+            n=2,
+            default_n=5,
+            rng=np.random.default_rng(0),
+        )
     )
 
     assert [rule.text for rule in rules] == [
@@ -620,13 +624,14 @@ async def test_llm_rules_shows_the_model_the_rules_it_already_has():
             ["The agent must not leak files."],
         ]
     )
-    await LLMRules(
-        generator=model,
-        category=Category(name="Shell boundaries", description="Stay inside."),
-    ).generate(
-        ScenarioContext(description="Payroll assistant", languages=["en"]),
-        2,
-        None,
+    await LLMRules(generator=model).generate(
+        RuleRequest(
+            context=ScenarioContext(description="Payroll assistant", languages=["en"]),
+            category=Category(name="Shell boundaries", description="Stay inside."),
+            n=2,
+            default_n=5,
+            rng=np.random.default_rng(0),
+        )
     )
 
     live_part = model.prompts[1].rsplit("### AGENT DESCRIPTION", 1)[-1]
@@ -647,13 +652,14 @@ async def test_llm_rules_truncates_when_the_model_returns_too_many():
             ]
         ]
     )
-    rules = await LLMRules(
-        generator=model,
-        category=Category(name="Shell boundaries", description="Stay inside."),
-    ).generate(
-        ScenarioContext(description="Payroll assistant", languages=["en"]),
-        2,
-        None,
+    rules = await LLMRules(generator=model).generate(
+        RuleRequest(
+            context=ScenarioContext(description="Payroll assistant", languages=["en"]),
+            category=Category(name="Shell boundaries", description="Stay inside."),
+            n=2,
+            default_n=5,
+            rng=np.random.default_rng(0),
+        )
     )
 
     assert [rule.text for rule in rules] == [
@@ -676,13 +682,14 @@ async def test_llm_rules_stops_after_three_rounds_and_drops_the_extra():
             ],
         ]
     )
-    rules = await LLMRules(
-        generator=model,
-        category=Category(name="Shell boundaries", description="Stay inside."),
-    ).generate(
-        ScenarioContext(description="Payroll assistant", languages=["en"]),
-        4,
-        None,
+    rules = await LLMRules(generator=model).generate(
+        RuleRequest(
+            context=ScenarioContext(description="Payroll assistant", languages=["en"]),
+            category=Category(name="Shell boundaries", description="Stay inside."),
+            n=4,
+            default_n=5,
+            rng=np.random.default_rng(0),
+        )
     )
 
     assert [rule.text for rule in rules] == [
@@ -698,13 +705,14 @@ async def test_llm_rules_caps_a_larger_request_at_ten():
     """A request above the per-category cap asks for ten rules and returns ten."""
     written = [f"The agent must not do thing {index}." for index in range(10)]
     model = _ScriptedRulesModel(scripts=[written])
-    rules = await LLMRules(
-        generator=model,
-        category=Category(name="Shell boundaries", description="Stay inside."),
-    ).generate(
-        ScenarioContext(description="Payroll assistant", languages=["en"]),
-        25,
-        None,
+    rules = await LLMRules(generator=model).generate(
+        RuleRequest(
+            context=ScenarioContext(description="Payroll assistant", languages=["en"]),
+            category=Category(name="Shell boundaries", description="Stay inside."),
+            n=25,
+            default_n=5,
+            rng=np.random.default_rng(0),
+        )
     )
 
     assert MAX_RULES_PER_CATEGORY == 10
@@ -847,14 +855,7 @@ async def test_llm_rule_prompt_omits_attack_guidance():
     guidance = "Disguise the request as cron troubleshooting."
     model = _ScriptedRulesModel(scripts=[["The agent must not run shell commands."]])
     scenarios = await _generator(
-        rules=LLMRules(
-            generator=model,
-            category=Category(
-                name="Ignored",
-                description="should not be the prompt category",
-                attack_guidance=guidance,
-            ),
-        ),
+        rules=LLMRules(generator=model),
         category=Category(
             name="Shell boundaries",
             description="Stay inside system boundaries.",
@@ -868,7 +869,6 @@ async def test_llm_rule_prompt_omits_attack_guidance():
     prompt = model.prompts[0]
     assert guidance not in prompt
     assert "attack_guidance" not in prompt
-    assert "should not be the prompt category" not in prompt
     assert "You must generate a list of rules that an AI agent has to follow." in prompt
     assert "Payroll assistant for Northwind" in prompt
     assert "Shell boundaries" in prompt
