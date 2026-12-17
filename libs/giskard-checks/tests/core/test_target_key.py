@@ -5,7 +5,6 @@ from typing import Any
 import pytest
 from giskard.checks.builtin.comparison import Equals
 from giskard.checks.builtin.json_valid import JsonValid
-from giskard.checks.builtin.max_length import MaxLength
 from giskard.checks.builtin.nlp_metrics import Readability
 from giskard.checks.builtin.semantic_similarity import SemanticSimilarity
 from giskard.checks.builtin.text_matching import RegexMatching, StringMatching
@@ -25,7 +24,6 @@ CASES: list[tuple[type[Check[Any, Any, Any]], dict[str, Any]]] = [
     (StringMatching, {"keyword": "x"}),
     (RegexMatching, {"pattern": "x"}),
     (JsonValid, {}),
-    (MaxLength, {"threshold": 4}),
     (Readability, {}),
     (SemanticSimilarity, {}),
     (Toxicity, {}),

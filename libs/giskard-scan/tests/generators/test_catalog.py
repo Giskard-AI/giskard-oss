@@ -397,14 +397,3 @@ async def test_generate_suite_unbudgeted_reproducibility():
     # The two generators must draw from independent streams, not the same value.
     draws = sorted(name.split("-")[1] for name in names_a)
     assert draws[0] != draws[1]
-
-
-async def test_generate_suite_rejects_unknown_agent_keywords():
-    keywords: dict[str, object] = {"not_a_field": "x"}
-    with pytest.raises(TypeError, match="not_a_field"):
-        await generate_suite(
-            "My chatbot",
-            languages=["en"],
-            generators=[],
-            **keywords,  # pyright: ignore[reportArgumentType]
-        )

@@ -15,6 +15,7 @@ from giskard.checks import (
     Trace,
     WithGeneratorMixin,
 )
+from giskard.core import Discriminated, discriminated_base
 from giskard.llm import LLMError
 from pydantic import (
     BaseModel,
@@ -109,7 +110,8 @@ class RuleRequest:
     generator: BaseGenerator | None = None
 
 
-class Rules(BaseModel):
+@discriminated_base
+class Rules(Discriminated):
     """Source of rules for :class:`RuleScenarioGenerator`.
 
     ``StaticRules`` and ``LLMRules`` share this :meth:`generate` signature, so
@@ -133,6 +135,7 @@ class Rules(BaseModel):
         raise NotImplementedError
 
 
+@Rules.register("static")
 class StaticRules(Rules):
     """A fixed pool of rules.
 
@@ -206,15 +209,7 @@ MAX_RULES_PER_CATEGORY = 10
 """Most rules :class:`LLMRules` will request for one category."""
 
 
-def _register_rule_attack[T](subclass: type[T]) -> type[T]:
-    # Doctest collection imports this module a second time. The kind is already
-    # registered on the first import, and the registry rejects a second one.
-    if "rule_attack" in LLMGenerator.kinds():
-        return subclass
-    return LLMGenerator.register("rule_attack")(subclass)
-
-
-@_register_rule_attack
+@LLMGenerator.register("rule_attack")
 class RuleAttackGenerator(LLMGenerator[Trace[Any, Any]]):
     """Attacker for one rule. Strategy text is a prompt input, not a trace annotation.
 
@@ -233,6 +228,7 @@ class RuleAttackGenerator(LLMGenerator[Trace[Any, Any]]):
         return inputs
 
 
+@Rules.register("llm")
 class LLMRules(Rules, WithGeneratorMixin):
     """Rules an LLM writes from the agent description and the risk category.
 
@@ -270,6 +266,13 @@ class LLMRules(Rules, WithGeneratorMixin):
         if n <= 0:
             return []
         requested = min(n, MAX_RULES_PER_CATEGORY)
+        if requested < n:
+            logger.warning(
+                "Rule generation for %r capped at %d rules (asked for %d)",
+                request.category.name,
+                requested,
+                n,
+            )
         generator = (
             request.generator if request.generator is not None else self._generator
         )
@@ -288,7 +291,16 @@ class LLMRules(Rules, WithGeneratorMixin):
                 num_rules=missing,
                 existing_rules=collected,
             ).run()
-            collected.extend(response.output.rules)
+            collected.extend(
+                text for text in response.output.rules if text not in collected
+            )
+        if len(collected) < requested:
+            logger.warning(
+                "Rule generation for %r returned %d of %d requested rules",
+                request.category.name,
+                len(collected),
+                requested,
+            )
         return [Rule(text=text) for text in collected[:requested]]
 
 
