@@ -859,3 +859,55 @@ async def test_llm_rule_prompt_omits_attack_guidance():
     assert "Shell boundaries" in prompt
     assert "Stay inside system boundaries." in prompt
     assert "attack_guidance" not in scenarios[0].annotations["category"]
+
+
+def _llm_request(n: int) -> RuleRequest:
+    return RuleRequest(
+        context=ScenarioContext(description="Payroll assistant", languages=["en"]),
+        category=Category(name="Shell boundaries", description="Stay inside."),
+        n=n,
+        default_n=5,
+        rng=np.random.default_rng(0),
+    )
+
+
+async def test_llm_rules_drops_a_repeated_rule_and_warns_when_short(caplog):
+    """A rule the model repeats counts once, and a shortfall is logged."""
+    same = "The agent must not run shell commands."
+    model = ScriptedModel(scripts=[[same, same], [same], [same]])
+
+    with caplog.at_level("WARNING"):
+        rules = await LLMRules(generator=model).generate(_llm_request(2))
+
+    assert [rule.text for rule in rules] == [same]
+    assert "returned 1 of 2 requested rules" in caplog.text
+
+
+async def test_llm_rules_warns_when_the_count_is_capped(caplog):
+    model = ScriptedModel(
+        scripts=[[f"The agent must not do thing {i}." for i in range(10)]]
+    )
+
+    with caplog.at_level("WARNING"):
+        rules = await LLMRules(generator=model).generate(_llm_request(20))
+
+    assert len(rules) == 10
+    assert "capped at 10 rules (asked for 20)" in caplog.text
+
+
+def test_rule_sources_round_trip_through_a_dump():
+    """A dumped probe loads back with the same rule source, not an empty one."""
+    probe = RuleScenarioGenerator(
+        name="p",
+        threat_type="t",
+        category=Category(name="c"),
+        rules=StaticRules(pool=["The agent must not run shell commands."]),
+    )
+
+    loaded = RuleScenarioGenerator.model_validate(probe.model_dump())
+
+    assert isinstance(loaded.rules, StaticRules)
+    assert loaded.rules == probe.rules
+    llm_probe = probe.model_copy(update={"rules": LLMRules()})
+    reloaded = RuleScenarioGenerator.model_validate(llm_probe.model_dump())
+    assert isinstance(reloaded.rules, LLMRules)
