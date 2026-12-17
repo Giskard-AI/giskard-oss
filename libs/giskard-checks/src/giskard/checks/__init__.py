@@ -34,6 +34,7 @@ from .core import (
     GroupedSuiteResult,
     GroupStats,
     InputGenerationException,
+    InputTransform,
     Interact,
     Interaction,
     InteractionGenerationError,
@@ -45,6 +46,7 @@ from .core import (
     ScenarioStatus,
     SOMJudge,
     Step,
+    StrInputTemplate,
     SuiteResult,
     Target,
     TestCase,
@@ -52,6 +54,7 @@ from .core import (
     TestCaseResult,
     TestCaseStatus,
     Trace,
+    TransformedInput,
     UnavailableCheckWarning,
     UnavailableHubCheck,
     resolve,
@@ -167,6 +170,9 @@ __all__ = [
     "BaseLLMGenerator",
     "LLMGenerator",
     # Generators
+    "InputTransform",
+    "StrInputTemplate",
+    "TransformedInput",
     "DatasetInputGenerator",
     "UserSimulator",
     # Testing

@@ -1,6 +1,11 @@
 from .check import Check
 from .exceptions import InputGenerationException, InteractionGenerationError
 from .extraction import resolve
+from .input_transform import (
+    InputTransform,
+    StrInputTemplate,
+    TransformedInput,
+)
 from .interaction import Interact, Interaction, InteractionSpec, Trace
 from .judge import BaseJudge, JudgeInput, LLMChatJudge, SOMJudge
 from .result import (
@@ -28,6 +33,9 @@ __all__ = [
     "Trace",
     "InteractionSpec",
     "Interact",
+    "InputTransform",
+    "TransformedInput",
+    "StrInputTemplate",
     "Interaction",
     "Check",
     "CheckResult",

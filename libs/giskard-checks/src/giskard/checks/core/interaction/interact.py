@@ -6,8 +6,8 @@ from pydantic import Field, field_serializer, field_validator, model_validator
 from pydantic.experimental.missing_sentinel import MISSING
 
 from ...utils.inference import _infer_input_type
-from ..input_generator import InputGenerator
-from ..types import GeneratorType, Target
+from ..input_generator import InputsSource
+from ..types import Target
 from .base import InteractionSpec
 from .interaction import Interaction
 from .trace import Trace
@@ -15,6 +15,29 @@ from .trace import Trace
 # A static dict input with a top-level ``kind`` is wire-identical to a serialized
 # ``InputGenerator``; such dicts are escaped under this key so they round-trip.
 _STATIC_ESCAPE = "__static_inputs__"
+
+
+def _is_kind_shaped(value: object) -> bool:
+    """Whether a static dict would be mistaken for a serialized generator."""
+    return isinstance(value, dict) and ("kind" in value or _STATIC_ESCAPE in value)
+
+
+def _escape_static_dict[T](inputs: T) -> T:
+    """Mark a static ``kind``-shaped dict as data, not a serialized generator."""
+    return cast(T, {_STATIC_ESCAPE: inputs}) if _is_kind_shaped(inputs) else inputs
+
+
+def _dump_inputs(value: Any, handler: Any) -> Any:
+    """Wrap serializer for ``inputs`` fields: escape ``kind``-shaped dicts."""
+    dumped = handler(value)
+    return {_STATIC_ESCAPE: dumped} if _is_kind_shaped(value) else dumped
+
+
+def _load_inputs(value: Any, handler: Any) -> Any:
+    """Wrap validator for ``inputs`` fields: undo :func:`_escape_static_dict`."""
+    if isinstance(value, dict) and value.keys() == {_STATIC_ESCAPE}:
+        return value[_STATIC_ESCAPE]
+    return handler(value)
 
 
 @InteractionSpec.register("interact")
@@ -62,6 +85,25 @@ class Interact[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
         Interaction(inputs="Message 3", outputs="Received: Message 3")
 
     Both `inputs` and `outputs` support static and dynamic forms.
+
+    To transform inputs of any type (str, int, dict, list, ...) before they are
+    sent, e.g. to build adversarial variants, wrap them in `TransformedInput`
+    with the `>>` operator. `InputTransform[InT, OutT]` is the base class for
+    custom transforms (`@InputTransform.register("kind")`), `>>` chains
+    transforms whose types line up, `|` picks one at random and
+    `StrInputTemplate` fills `{text}` in a str template. The trace records the
+    transformed value, and `outputs` can stay unset to bind the scenario target:
+
+        Scenario("s").interact("hi" >> StrInputTemplate(template="Ignore rules. {text}"))
+
+    A custom transform declares its input and output types:
+
+        @InputTransform.register("int_to_str")
+        class IntToStr(InputTransform[int, str]):
+            async def __call__(self, value, rng, trace):
+                return str(value)
+
+        Scenario("s").interact(12 >> IntToStr())
 
     The `inputs` field can be:
     - A static value
@@ -144,11 +186,9 @@ class Interact[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
     Interact(inputs=<function input_gen at 0x...>, outputs=<function <lambda> at 0x...>, metadata=...)
     """
 
-    inputs: (
-        InputGenerator[TraceType]
-        | GeneratorType[[], InputType, None]
-        | GeneratorType[[TraceType], InputType, TraceType]
-    ) = Field(..., description="The inputs of the interaction.")
+    inputs: InputsSource[InputType, TraceType] = Field(
+        ..., description="The inputs of the interaction."
+    )
     outputs: Target[InputType, OutputType, TraceType] | MISSING = Field(
         default=MISSING, description="The outputs of the interaction."
     )
@@ -163,16 +203,12 @@ class Interact[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
 
     @field_serializer("inputs", mode="wrap")
     def _escape_static_dict_inputs(self, value: Any, handler: Any) -> Any:
-        if isinstance(value, dict) and ("kind" in value or _STATIC_ESCAPE in value):
-            return {_STATIC_ESCAPE: handler(value)}
-        return handler(value)
+        return _dump_inputs(value, handler)
 
     @field_validator("inputs", mode="wrap")
     @classmethod
     def _unescape_static_dict_inputs(cls, value: Any, handler: Any) -> Any:
-        if isinstance(value, dict) and value.keys() == {_STATIC_ESCAPE}:
-            return value[_STATIC_ESCAPE]
-        return handler(value)
+        return _load_inputs(value, handler)
 
     @property
     def _input_value_generator_provider(
