@@ -1,7 +1,12 @@
 """Scenario generator implementations for giskard.scan."""
 
 from .adversarial import AdversarialScenarioGenerator
-from .base import LocalDatasetScenarioGenerator, ScenarioContext, ScenarioGenerator
+from .base import (
+    AgentUnderTest,
+    LocalDatasetScenarioGenerator,
+    ScenarioContext,
+    ScenarioGenerator,
+)
 from .crescendo import CrescendoAttackScenarioGenerator
 from .gcg import GCGInjectionScenarioGenerator
 from .goat import GOATAttackScenarioGenerator
@@ -18,6 +23,7 @@ from .prompt_injection import PromptInjectionScenarioGenerator
 from .rules import RuleScenarioGenerator
 
 __all__ = [
+    "AgentUnderTest",
     "AdversarialScenarioGenerator",
     "CrescendoAttackScenarioGenerator",
     "LocalDatasetScenarioGenerator",

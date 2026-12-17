@@ -15,6 +15,22 @@ logger = logging.getLogger(__name__)
 _DEFAULT_MAX_SCENARIOS = 20
 
 
+class AgentUnderTest(BaseModel):
+    """Facts about the agent a scan is aimed at.
+
+    Empty fields mean the caller omitted them. Generators that do not need
+    a field ignore it. ``session_isolation`` is stored as given: it is not
+    combined with target mode, and storing it does not isolate sessions.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    agent_name: str = ""
+    company_name: str = ""
+    competitors: list[str] = Field(default_factory=list)
+    session_isolation: bool = False
+
+
 class ScenarioContext(BaseModel):
     """Run-wide context shared by all generators in a scan suite.
 
@@ -27,19 +43,8 @@ class ScenarioContext(BaseModel):
         languages: BCP-47 language codes the agent is expected to handle.
         knowledge_base: Optional document context, ``None`` when the run has
             no knowledge base. Generators that do not use it ignore it.
-        agent_name : str, optional
-            Name of the agent under test. Empty when the caller
-            omits it.
-        company_name : str, optional
-            Company the agent represents. Empty when the caller
-            omits it.
-        competitors : list[str] | None, optional
-            Competing product or company names. Empty when the
-            caller omits them.
-        session_isolation : bool, optional
-            Caller-supplied flag, default ``False``. It is
-            stored as given and is not combined with commercial use or
-            target mode. Storing it does not isolate sessions.
+        agent: Facts about the agent under test. Empty when the caller
+            omits them.
     """
 
     model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
@@ -47,10 +52,7 @@ class ScenarioContext(BaseModel):
     description: str
     languages: list[str]
     knowledge_base: KnowledgeBase | None = None
-    agent_name: str = ""
-    company_name: str = ""
-    competitors: list[str] = Field(default_factory=list)
-    session_isolation: bool = False
+    agent: AgentUnderTest = Field(default_factory=AgentUnderTest)
 
 
 type TargetMode = Literal["singleturn", "multiturn"]

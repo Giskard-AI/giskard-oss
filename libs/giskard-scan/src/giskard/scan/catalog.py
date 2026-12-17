@@ -7,6 +7,7 @@ from giskard.checks import Scenario, Suite, Trace
 
 from .generators.base import (
     DEFAULT_TARGET_MODE,
+    AgentUnderTest,
     ScenarioContext,
     ScenarioGenerator,
     TargetMode,
@@ -63,10 +64,7 @@ async def generate_suite(
     seed: int = 42,
     target_mode: TargetMode = DEFAULT_TARGET_MODE,
     knowledge_base: KnowledgeBase | list[str] | None = None,
-    agent_name: str = "",
-    company_name: str = "",
-    competitors: list[str] | None = None,
-    session_isolation: bool = False,
+    agent: AgentUnderTest | None = None,
 ) -> Suite[Any, Any]:
     """Generate a test suite by running the supplied generators.
 
@@ -97,19 +95,8 @@ async def generate_suite(
         knowledge_base: Optional documents forwarded via the context to
             generators that use knowledge-base context. Raw strings are
             normalized to a :class:`KnowledgeBase`.
-        agent_name : str, optional
-            Name of the agent under test, placed on the context.
-            Defaults to an empty string.
-        company_name : str, optional
-            Company the agent represents, placed on the context.
-            Defaults to an empty string.
-        competitors : list[str] | None, optional
-            Competing names placed on the context. ``None`` and an
-            omitted value both become an empty list.
-        session_isolation : bool, optional
-            Flag placed on the context. Defaults to ``False``.
-            It is not combined with ``target_mode`` and does not isolate
-            sessions.
+        agent: Facts about the agent under test, placed on the context.
+            ``None`` leaves them empty.
 
     Returns:
         A Suite containing all generated scenarios, ready for execution.
@@ -123,10 +110,7 @@ async def generate_suite(
         # generate_suite is public and accepts raw list[str]; normalize once here
         # so every generator receives a KnowledgeBase | None, never list[str].
         knowledge_base=normalize_knowledge_base(knowledge_base),
-        agent_name=agent_name,
-        company_name=company_name,
-        competitors=[] if competitors is None else competitors,
-        session_isolation=session_isolation,
+        agent=AgentUnderTest() if agent is None else agent,
     )
     resolved = [_normalize_generator(g) for g in generators]
     scenarios = await _generate_scenarios(
