@@ -79,19 +79,21 @@ class InputTransform[InT, OutT](Discriminated):
         right = other.steps if isinstance(other, _Pipe) else [other]
         return _Pipe(steps=[*left, *right])
 
-    def __or__(self, other: "InputTransform[InT, OutT]") -> "_OneOf[InT, OutT]":
+    def __or__[OtherOutT](
+        self, other: "InputTransform[InT, OtherOutT]"
+    ) -> "_OneOf[InT, OutT | OtherOutT]":
         """Pick between this transform and ``other`` (``self | other``).
 
         ``>>`` binds tighter than ``|``: ``A >> B | C`` is ``(A >> B) | C``.
 
         Parameters
         ----------
-        other : InputTransform[InT, OutT]
-            The alternative transform.
+        other : InputTransform[InT, OtherOutT]
+            The alternative transform; it must accept the same input type.
 
         Returns
         -------
-        _OneOf[InT, OutT]
+        _OneOf[InT, OutT | OtherOutT]
             A flat choice between this transform and ``other``.
         """
         if not isinstance(other, InputTransform):
@@ -159,9 +161,13 @@ class _Pipe[InT, OutT](InputTransform[InT, OutT]):
 
 @InputTransform.register("one_of")
 class _OneOf[InT, OutT](InputTransform[InT, OutT]):
-    """Apply one of ``choices``, picked uniformly with the rng on each call."""
+    """Apply one of ``choices``, picked uniformly with the rng on each call.
 
-    choices: list[InputTransform[InT, OutT]] = Field(..., min_length=1)
+    ``OutT`` is the union of the choices' outputs, which a list can't express,
+    so choices are typed ``Any`` here; ``|`` checks that they share ``InT``.
+    """
+
+    choices: list[InputTransform[InT, Any]] = Field(..., min_length=1)
 
     @override
     async def __call__(

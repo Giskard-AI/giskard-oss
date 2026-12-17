@@ -148,3 +148,20 @@ def test_template_requires_text_placeholder():
 def test_pipe_rejects_empty_steps():
     with pytest.raises(ValueError):
         _Pipe(steps=[])
+
+
+@InputTransform.register("test_to_int")
+class ToInt(InputTransform[str, int]):
+    @override
+    async def __call__(
+        self, value: str, rng: np.random.Generator, trace: Trace[Any, Any]
+    ) -> int:
+        return len(value)
+
+
+async def test_one_of_output_type_is_the_union():
+    one_of: InputTransform[str, str | int] = Append(suffix="a") | ToInt()
+    seen = {
+        type(await one_of("x", np.random.default_rng(s), _Trace())) for s in range(20)
+    }
+    assert seen == {str, int}
