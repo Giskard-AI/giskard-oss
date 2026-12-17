@@ -1,4 +1,4 @@
-from typing import Any, ClassVar, Self
+from typing import Any, ClassVar, Self, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.experimental.missing_sentinel import MISSING
@@ -7,6 +7,7 @@ from ._run_sync import run_sync as _run_sync
 from .check import Check
 from .input_generator import InputGenerator
 from .interaction import Interact, InteractionSpec, Trace
+from .interaction.interact import _STATIC_ESCAPE
 from .result import ScenarioResult
 from .types import GeneratorType, Target
 
@@ -211,6 +212,9 @@ class Scenario[InputType, OutputType, TraceType: Trace](BaseModel):  # pyright: 
         Self
             This scenario for method chaining.
         """
+        if isinstance(inputs, dict) and ("kind" in inputs or _STATIC_ESCAPE in inputs):
+            # A static dict is data here, not a serialized generator payload.
+            inputs = cast(Any, {_STATIC_ESCAPE: inputs})
         interaction = Interact(
             inputs=inputs,
             outputs=outputs,
