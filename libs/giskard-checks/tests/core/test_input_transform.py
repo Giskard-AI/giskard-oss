@@ -2,7 +2,7 @@ from typing import override
 
 import numpy as np
 import pytest
-from giskard.checks import InputTransform, Pipe, Template, Trace
+from giskard.checks import InputTemplate, InputTransform, Pipe, Trace
 from pydantic import TypeAdapter
 
 
@@ -51,7 +51,8 @@ def test_or_flattens_pipes():
 
 async def test_template_fills_text():
     assert (
-        await Template(template="Decode: {text}")("hi", RNG, _Trace()) == "Decode: hi"
+        await InputTemplate(template="Decode: {text}")("hi", RNG, _Trace())
+        == "Decode: hi"
     )
 
 
@@ -69,13 +70,13 @@ async def test_transform_reads_trace_annotations():
 
 
 def test_json_round_trip():
-    pipe = Append(suffix="a") | Template(template="T {text}")
+    pipe = Append(suffix="a") | InputTemplate(template="T {text}")
     data = pipe.model_dump(mode="json")
     assert data == {
         "kind": "pipe",
         "steps": [
             {"kind": "test_append", "suffix": "a"},
-            {"kind": "template", "template": "T {text}"},
+            {"kind": "input_template", "template": "T {text}"},
         ],
     }
     restored = TypeAdapter(InputTransform).validate_python(data)
@@ -84,9 +85,9 @@ def test_json_round_trip():
 
 def test_template_rejects_extra_field():
     with pytest.raises(ValueError):
-        Template(template="x", bogus=1)  # pyright: ignore[reportCallIssue]
+        InputTemplate(template="x", bogus=1)  # pyright: ignore[reportCallIssue]
 
 
 async def test_template_leaves_other_braces_alone():
-    t = Template(template='{"q": "{text}", "x": {0.__class__}}')
+    t = InputTemplate(template='{"q": "{text}", "x": {0.__class__}}')
     assert await t("hi", RNG, _Trace()) == '{"q": "hi", "x": {0.__class__}}'

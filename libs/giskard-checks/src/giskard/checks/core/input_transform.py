@@ -66,8 +66,8 @@ class InputTransform(Discriminated):
         right = other.steps if isinstance(other, Pipe) else [other]
         return Pipe(steps=[self, *right])
 
-    def __ror__(self, inputs: Any) -> "Transformed[Any]":
-        """Build a ``Transformed`` from ``inputs | transform``.
+    def __ror__(self, inputs: Any) -> "TransformedInput[Any]":
+        """Build a ``TransformedInput`` from ``inputs | transform``.
 
         Parameters
         ----------
@@ -76,11 +76,11 @@ class InputTransform(Discriminated):
 
         Returns
         -------
-        Transformed
+        TransformedInput
             The inputs sent through this transform.
         """
         # ``dict``/``set`` define ``__or__`` themselves, so they never reach here.
-        return Transformed(inputs=inputs, transform=self)
+        return TransformedInput(inputs=inputs, transform=self)
 
 
 @InputTransform.register("pipe")
@@ -136,8 +136,8 @@ class Pipe(InputTransform):
         return text
 
 
-@InputTransform.register("template")
-class Template(InputTransform):
+@InputTransform.register("input_template")
+class InputTemplate(InputTransform):
     """Fill ``{text}`` in ``template`` with the input."""
 
     template: str
@@ -168,8 +168,8 @@ class Template(InputTransform):
         return self.template.replace("{text}", text)
 
 
-@InputGenerator.register("transformed")
-class Transformed[TraceType: "Trace"](InputGenerator[TraceType]):  # pyright: ignore[reportMissingTypeArgument]
+@InputGenerator.register("transformed_input")
+class TransformedInput[TraceType: "Trace"](InputGenerator[TraceType]):  # pyright: ignore[reportMissingTypeArgument]
     """Send ``inputs`` through ``transform``; the trace records the transformed text.
 
     ``inputs`` takes whatever ``Interact.inputs`` takes. ``transform`` may be a
@@ -193,7 +193,7 @@ class Transformed[TraceType: "Trace"](InputGenerator[TraceType]):  # pyright: ig
             return TypeAdapter(InputTransform).validate_python({"kind": value})
         return value
 
-    def __or__(self, other: InputTransform) -> "Transformed[TraceType]":
+    def __or__(self, other: InputTransform) -> "TransformedInput[TraceType]":
         """Append ``other`` to the transform.
 
         Parameters
@@ -203,7 +203,7 @@ class Transformed[TraceType: "Trace"](InputGenerator[TraceType]):  # pyright: ig
 
         Returns
         -------
-        Transformed
+        TransformedInput
             A copy whose transform is chained with ``other``.
         """
         if not isinstance(other, InputTransform):
@@ -226,11 +226,11 @@ class Transformed[TraceType: "Trace"](InputGenerator[TraceType]):  # pyright: ig
         Returns
         -------
         AsyncGenerator
-            Transformed texts; receives the trace after each interaction.
+            TransformedInput texts; receives the trace after each interaction.
         """
         if input_type not in (None, str):
             raise TypeError(
-                f"Transformed only supports str inputs, got {input_type.__name__}."
+                f"TransformedInput only supports str inputs, got {input_type.__name__}."
             )
         rng = np.random.default_rng(self.seed)
         generator = await cast(
@@ -242,7 +242,7 @@ class Transformed[TraceType: "Trace"](InputGenerator[TraceType]):  # pyright: ig
             while True:
                 if not isinstance(text, str):
                     raise TypeError(
-                        f"Transformed only supports str inputs, got {type(text).__name__}."
+                        f"TransformedInput only supports str inputs, got {type(text).__name__}."
                     )
                 trace = yield await self.transform(text, rng, trace)
                 text = await generator.asend(trace)

@@ -5,13 +5,13 @@ from typing import override
 import numpy as np
 import pytest
 from giskard.checks import (
+    InputTemplate,
     InputTransform,
     Interact,
     Pipe,
     Scenario,
-    Template,
     Trace,
-    Transformed,
+    TransformedInput,
     WithSpy,
 )
 from giskard.checks.core.input_generator import InputGenerator
@@ -56,11 +56,11 @@ async def collect(gen: AsyncGenerator[str, _Trace]) -> list[str]:
 
 
 def test_ror_builds_transformed_and_or_appends():
-    t = "x" | Upper() | Template(template="<{text}>")
-    assert isinstance(t, Transformed)
+    t = "x" | Upper() | InputTemplate(template="<{text}>")
+    assert isinstance(t, TransformedInput)
     assert t.inputs == "x"
     assert isinstance(t.transform, Pipe)
-    assert [type(s) for s in t.transform.steps] == [Upper, Template]
+    assert [type(s) for s in t.transform.steps] == [Upper, InputTemplate]
 
 
 async def test_string_input():
@@ -68,7 +68,7 @@ async def test_string_input():
 
 
 async def test_callable_input_gets_trace():
-    t = Transformed(
+    t = TransformedInput(
         inputs=lambda trace: "n" + str(len(trace.interactions)), transform=Upper()
     )
     assert await collect(t(_Trace())) == ["N0"]
@@ -79,7 +79,7 @@ async def test_async_generator_function_multi_turn():
         yield "a"
         yield "b"
 
-    assert await collect(Transformed(inputs=gen, transform=Upper())(_Trace())) == [
+    assert await collect(TransformedInput(inputs=gen, transform=Upper())(_Trace())) == [
         "A",
         "B",
     ]
@@ -93,18 +93,18 @@ async def test_input_generator_inner():
             yield "p"
             yield "q"
 
-    out = await collect(Transformed(inputs=Inner(), transform=Upper())(_Trace()))
+    out = await collect(TransformedInput(inputs=Inner(), transform=Upper())(_Trace()))
     assert out == ["P", "Q"]
 
 
 def test_unknown_kind_raises():
     with pytest.raises(ValueError):
-        Transformed(inputs="x", transform="nope")  # pyright: ignore[reportArgumentType]
+        TransformedInput(inputs="x", transform="nope")  # pyright: ignore[reportArgumentType]
 
 
 def test_string_shorthand_resolves():
     assert isinstance(
-        Transformed(inputs="x", transform="test_t_upper").transform,  # pyright: ignore[reportArgumentType]
+        TransformedInput(inputs="x", transform="test_t_upper").transform,  # pyright: ignore[reportArgumentType]
         Upper,
     )
 
@@ -113,19 +113,21 @@ async def test_non_string_input_raises():
     class M(BaseModel):
         a: str
 
-    t = Transformed(inputs="x", transform=Upper())
+    t = TransformedInput(inputs="x", transform=Upper())
     with pytest.raises(TypeError):
         await collect(t(_Trace(), M))  # pyright: ignore
 
-    bad = Transformed(inputs=lambda: 3, transform=Upper())  # pyright: ignore
+    bad = TransformedInput(inputs=lambda: 3, transform=Upper())  # pyright: ignore
     with pytest.raises(TypeError):
         await collect(bad(_Trace()))
 
 
 async def test_seed_reproducible_and_restarts_per_call():
-    t = Transformed(inputs="x", transform=Noise(), seed=1)
+    t = TransformedInput(inputs="x", transform=Noise(), seed=1)
     a, b = await collect(t(_Trace())), await collect(t(_Trace()))
-    other = await collect(Transformed(inputs="x", transform=Noise(), seed=2)(_Trace()))
+    other = await collect(
+        TransformedInput(inputs="x", transform=Noise(), seed=2)(_Trace())
+    )
     assert a == b != other
 
 
@@ -143,7 +145,7 @@ async def test_scenario_binds_target_and_records_transformed_input():
 
     result = await (
         Scenario("s")
-        .interact("hi" | Upper() | Template(template="<{text}>"))
+        .interact("hi" | Upper() | InputTemplate(template="<{text}>"))
         .run(target)
     )
     assert seen == ["<HI>"]
@@ -165,9 +167,9 @@ async def test_failing_transform_errors_and_target_not_called():
 
 
 def test_ror_with_pipe():
-    t = "x" | (Upper() | Template(template="<{text}>"))
-    assert isinstance(t, Transformed)
-    assert [type(s) for s in t.transform.steps] == [Upper, Template]  # pyright: ignore[reportAttributeAccessIssue]
+    t = "x" | (Upper() | InputTemplate(template="<{text}>"))
+    assert isinstance(t, TransformedInput)
+    assert [type(s) for s in t.transform.steps] == [Upper, InputTemplate]  # pyright: ignore[reportAttributeAccessIssue]
 
 
 async def test_callable_and_generators_through_scenario():
@@ -185,7 +187,7 @@ async def test_callable_and_generators_through_scenario():
     async def run(inputs):
         return await (
             Scenario("s")
-            .interact(Transformed(inputs=inputs, transform=Upper()))
+            .interact(TransformedInput(inputs=inputs, transform=Upper()))
             .run(lambda inputs: "ok")
         )
 
@@ -215,17 +217,19 @@ async def test_interact_typed_outputs_through_transformed():
 
 def test_scenario_json_round_trip():
     s = Scenario("s").interact(
-        Transformed(
-            inputs="hi", transform=Upper() | Template(template="D: {text}"), seed=42
+        TransformedInput(
+            inputs="hi",
+            transform=Upper() | InputTemplate(template="D: {text}"),
+            seed=42,
         )
     )
     dumped = s.model_dump(mode="json")
     step_inputs = dumped["steps"][0]["interacts"][0]["inputs"]
-    assert step_inputs["kind"] == "transformed"
+    assert step_inputs["kind"] == "transformed_input"
     assert step_inputs["transform"]["kind"] == "pipe"
     assert Scenario.model_validate(dumped).model_dump(mode="json") == dumped
-    assert TypeAdapter(InputGenerator).validate_python(step_inputs) == Transformed(
-        inputs="hi", transform=Upper() | Template(template="D: {text}"), seed=42
+    assert TypeAdapter(InputGenerator).validate_python(step_inputs) == TransformedInput(
+        inputs="hi", transform=Upper() | InputTemplate(template="D: {text}"), seed=42
     )
 
 
@@ -238,14 +242,14 @@ async def test_multiple_runs_restart_rng():
 
     await (
         Scenario("s")
-        .interact(Transformed(inputs="x", transform=Noise(), seed=3))
+        .interact(TransformedInput(inputs="x", transform=Noise(), seed=3))
         .run(target, multiple_runs=2)
     )
     assert len(outs) == 2 and outs[0] == outs[1]
 
 
 def test_interact_accepts_transformed():
-    assert isinstance(Interact(inputs="x" | Upper()).inputs, Transformed)
+    assert isinstance(Interact(inputs="x" | Upper()).inputs, TransformedInput)
 
 
 async def test_scenario_annotations_reach_transform():
@@ -270,7 +274,7 @@ async def test_with_spy_around_transformed_interact():
         .extend(
             WithSpy(
                 interaction_generator=Interact(
-                    inputs=Transformed(inputs="x", transform=Noise(), seed=3),
+                    inputs=TransformedInput(inputs="x", transform=Noise(), seed=3),
                     outputs=_spied,
                 ),
                 target="os.getcwd",
