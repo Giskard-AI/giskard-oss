@@ -1,3 +1,4 @@
+import os
 from collections.abc import AsyncGenerator
 from typing import override
 
@@ -11,6 +12,7 @@ from giskard.checks import (
     Template,
     Trace,
     Transformed,
+    WithSpy,
 )
 from giskard.checks.core.input_generator import InputGenerator
 from pydantic import BaseModel, TypeAdapter
@@ -195,3 +197,38 @@ async def test_multiple_runs_restart_rng():
 
 def test_interact_accepts_transformed():
     assert isinstance(Interact(inputs="x" | Upper()).inputs, Transformed)
+
+
+async def test_scenario_annotations_reach_transform():
+    seen: list[str] = []
+
+    def target(inputs: str) -> str:
+        seen.append(inputs)
+        return "ok"
+
+    await Scenario("s").with_annotations({"k": "v"}).interact("x" | Ann()).run(target)
+    assert seen == ["xv"]
+
+
+def _spied(inputs: str) -> str:
+    os.getcwd()
+    return inputs
+
+
+async def test_with_spy_around_transformed_interact():
+    result = await (
+        Scenario("s")
+        .extend(
+            WithSpy(
+                interaction_generator=Interact(
+                    inputs=Transformed(inputs="x", transform=Noise(), seed=3),
+                    outputs=_spied,
+                ),
+                target="os.getcwd",
+            )
+        )
+        .run()
+    )
+    interaction = result.final_trace.interactions[0]
+    assert interaction.inputs.startswith("x")
+    assert interaction.metadata["os.getcwd"]["call_count"] == 1
