@@ -97,13 +97,17 @@ async def generate_suite(
         knowledge_base: Optional documents forwarded via the context to
             generators that use knowledge-base context. Raw strings are
             normalized to a :class:`KnowledgeBase`.
-        agent_name: Name of the agent under test, placed on the context.
+        agent_name : str, optional
+            Name of the agent under test, placed on the context.
             Defaults to an empty string.
-        company_name: Company the agent represents, placed on the context.
+        company_name : str, optional
+            Company the agent represents, placed on the context.
             Defaults to an empty string.
-        competitors: Competing names placed on the context. ``None`` and an
+        competitors : list[str] | None, optional
+            Competing names placed on the context. ``None`` and an
             omitted value both become an empty list.
-        session_isolation: Flag placed on the context. Defaults to ``False``.
+        session_isolation : bool, optional
+            Flag placed on the context. Defaults to ``False``.
             It is not combined with ``target_mode`` and does not isolate
             sessions.
 

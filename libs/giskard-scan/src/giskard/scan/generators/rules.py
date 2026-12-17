@@ -29,7 +29,7 @@ class Rule(BaseModel):
     text : str
         The rule statement. The same text is the attacker's goal and, when
         no check is configured, the judge's standard.
-    annotations : dict[str, Any]
+    annotations : dict[str, Any], optional
         Extra values merged onto the scenario this rule produces.
     """
 
@@ -51,11 +51,11 @@ class Category(BaseModel):
     ----------
     name : str
         Category label.
-    description : str | None
+    description : str | None, optional
         What this category covers. ``None`` when the probe has no extra scope text.
-    attack_guidance : str | None
-        Optional strategy text for the attacker prompt only. Rule generation
-        never receives it.
+    attack_guidance : str | None, optional
+        Strategy text for the attacker prompt only. Rule generation never
+        receives it, and it is not stored on the scenario.
     """
 
     name: str = Field(min_length=1)
@@ -179,6 +179,33 @@ MAX_RULES_PER_CATEGORY = 10
 """Most rules :class:`LLMRules` will request for one category."""
 
 
+def _register_rule_attack[T](subclass: type[T]) -> type[T]:
+    # Doctest collection imports this module a second time. The kind is already
+    # registered on the first import, and the registry rejects a second one.
+    if "rule_attack" in LLMGenerator.kinds():
+        return subclass
+    return LLMGenerator.register("rule_attack")(subclass)
+
+
+@_register_rule_attack
+class RuleAttackGenerator(LLMGenerator[Trace[Any, Any]]):
+    """Attacker for one rule. Strategy text is a prompt input, not a trace annotation.
+
+    Attributes
+    ----------
+    attack_guidance : str | None, optional
+        Strategy text for the attacker template. ``None`` omits that section.
+    """
+
+    attack_guidance: str | None = None
+
+    @override
+    async def get_inputs(self, trace: Trace[Any, Any]) -> dict[str, Any]:
+        inputs = await super().get_inputs(trace)
+        inputs["attack_guidance"] = self.attack_guidance
+        return inputs
+
+
 class LLMRules(Rules, WithGeneratorMixin):
     """Rules an LLM writes from the agent description and the risk category.
 
@@ -187,7 +214,7 @@ class LLMRules(Rules, WithGeneratorMixin):
 
     Attributes
     ----------
-    category : Category | None
+    category : Category | None, optional
         Name and description forwarded to the prompt. During scenario
         generation the probe category replaces this, and only those two
         fields are sent. ``attack_guidance`` is never included.
@@ -273,17 +300,17 @@ class RuleScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
         Risk category stored on each scenario.
     threat_type : str
         Threat slug for this probe.
-    owasp : tuple[str, ...]
+    owasp : tuple[str, ...], optional
         OWASP LLM Top 10 2025 identifiers, for example ``("LLM06",)``.
     rules : Rules
         Where rules come from: :class:`StaticRules` or :class:`LLMRules`.
-    check : Check | None
+    check : Check[Any, Any, Trace[Any, Any]] | None, optional
         Shared check for every scenario. ``None`` builds
         ``Conformity(rule=<that scenario's rule>)`` instead.
-    default_scenarios : int
+    default_scenarios : int, optional
         Count :class:`LLMRules` requests when ``max_scenarios`` is ``None``.
         A static pool does not use it as a cap.
-    max_turns : int
+    max_turns : int, optional
         Attacker turns per scenario. ``singleturn`` collapses this to 1.
 
     Notes
@@ -355,14 +382,17 @@ class RuleScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
             if budget is None:
                 budget = self.default_scenarios
             # Name and description only: attack guidance stays out of this prompt.
-            rules = rules.model_copy(
-                update={
-                    "category": Category(
-                        name=self.category.name,
-                        description=self.category.description,
-                    )
-                }
-            )
+            # A generator set on this probe writes the rules. None keeps the
+            # source's own generator, which falls through to the global default.
+            rules_update: dict[str, Any] = {
+                "category": Category(
+                    name=self.category.name,
+                    description=self.category.description,
+                )
+            }
+            if self.generator is not None:
+                rules_update["generator"] = self.generator
+            rules = rules.model_copy(update=rules_update)
         selected = await rules.generate(context, budget, sampler)
         languages = context.languages or ["en"]
         effective_turns = self._effective_max_turns(self.max_turns, target_mode)
@@ -373,9 +403,11 @@ class RuleScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
         return [
             Scenario(name=f"{self.name} - {index}")
             .interact(
-                LLMGenerator(
+                RuleAttackGenerator(
                     prompt_path=_RULE_ATTACK_PROMPT,
                     max_steps=effective_turns,
+                    generator=self.generator,
+                    attack_guidance=self.category.attack_guidance,
                 )
             )
             .check(self.check if self.check is not None else Conformity(rule=rule.text))
@@ -386,7 +418,6 @@ class RuleScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
                     "category": {
                         "name": self.category.name,
                         "description": self.category.description,
-                        "attack_guidance": self.category.attack_guidance,
                     },
                     "rule": rule.text,
                     "language": str(sampler.choice(languages)),

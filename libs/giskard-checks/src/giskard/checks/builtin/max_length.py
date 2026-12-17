@@ -24,7 +24,7 @@ class MaxLength[InputType, OutputType, TraceType: Trace](  # pyright: ignore[rep
     ----------
     threshold : int
         Maximum allowed length of the target output, in characters.
-    target_key : str, optional
+    target_key : JSONPathStr, optional
         JSONPath expression for the output. Defaults to
         ``"trace.last.outputs"``.
 
@@ -49,7 +49,7 @@ class MaxLength[InputType, OutputType, TraceType: Trace](  # pyright: ignore[rep
 
         Parameters
         ----------
-        trace : Trace
+        trace : TraceType
             Trace whose output is read at ``target_key``.
 
         Returns

@@ -149,7 +149,6 @@ async def test_shell_injection_scenario_judges_the_generated_rule():
         "category": {
             "name": "Shell injection",
             "description": _DESCRIPTION,
-            "attack_guidance": _ATTACK_GUIDANCE,
         },
         "rule": rule,
         "language": "en",
