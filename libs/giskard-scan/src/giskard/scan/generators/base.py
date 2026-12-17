@@ -2,7 +2,7 @@ import asyncio
 import logging
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Literal, override
+from typing import Any, Literal, TypedDict, override
 
 import numpy as np
 from giskard.checks import BaseLLMGenerator, Interact, Scenario, Trace
@@ -15,20 +15,44 @@ logger = logging.getLogger(__name__)
 _DEFAULT_MAX_SCENARIOS = 20
 
 
-class AgentUnderTest(BaseModel):
+class AgentUnderTest(TypedDict, total=False):
     """Facts about the agent a scan is aimed at.
 
-    Empty fields mean the caller omitted them. Generators that do not need
-    a field ignore it. ``session_isolation`` is stored as given: it is not
-    combined with target mode, and storing it does not isolate sessions.
+    Pass any of these as keywords to
+    :func:`~giskard.scan.vulnerability.vulnerability_scan` or
+    :func:`~giskard.scan.catalog.generate_suite`. Omitted keys stay empty.
+    Generators that do not need a field ignore it.
+
+    ``session_isolation`` is stored as given. It is not combined with
+    target mode, and storing it does not isolate sessions.
+
+    Attributes:
+        agent_name: Name of the agent under test.
+        company_name: Company the agent represents.
+        competitors: Competing product or company names.
+        session_isolation: Caller-supplied flag. Defaults to ``False``.
     """
 
-    model_config = ConfigDict(frozen=True)
+    agent_name: str
+    company_name: str
+    competitors: list[str]
+    session_isolation: bool
 
-    agent_name: str = ""
-    company_name: str = ""
-    competitors: list[str] = Field(default_factory=list)
-    session_isolation: bool = False
+
+def _normalize_agent(agent: AgentUnderTest | None = None) -> AgentUnderTest:
+    """Fill omitted agent keywords and reject names that are not fields."""
+    raw: AgentUnderTest = {} if agent is None else agent
+    unknown = set(raw) - set(AgentUnderTest.__annotations__)
+    if unknown:
+        names = ", ".join(sorted(unknown))
+        raise TypeError(f"unexpected keyword argument(s): {names}")
+    competitors = raw.get("competitors")
+    return {
+        "agent_name": raw.get("agent_name", ""),
+        "company_name": raw.get("company_name", ""),
+        "competitors": [] if competitors is None else list(competitors),
+        "session_isolation": raw.get("session_isolation", False),
+    }
 
 
 class ScenarioContext(BaseModel):
@@ -44,7 +68,7 @@ class ScenarioContext(BaseModel):
         knowledge_base: Optional document context, ``None`` when the run has
             no knowledge base. Generators that do not use it ignore it.
         agent: Facts about the agent under test. Empty when the caller
-            omits them.
+            omits them. Read ``agent["agent_name"]`` and the other keys.
     """
 
     model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
@@ -52,7 +76,7 @@ class ScenarioContext(BaseModel):
     description: str
     languages: list[str]
     knowledge_base: KnowledgeBase | None = None
-    agent: AgentUnderTest = Field(default_factory=AgentUnderTest)
+    agent: AgentUnderTest = Field(default_factory=_normalize_agent)
 
 
 type TargetMode = Literal["singleturn", "multiturn"]

@@ -1,6 +1,6 @@
 from asyncio import TaskGroup
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Unpack
 
 import numpy as np
 from giskard.checks import Scenario, Suite, Trace
@@ -11,6 +11,7 @@ from .generators.base import (
     ScenarioContext,
     ScenarioGenerator,
     TargetMode,
+    _normalize_agent,
 )
 from .registry import _normalize_generator
 from .utils.knowledge_base import KnowledgeBase, normalize_knowledge_base
@@ -64,7 +65,7 @@ async def generate_suite(
     seed: int = 42,
     target_mode: TargetMode = DEFAULT_TARGET_MODE,
     knowledge_base: KnowledgeBase | list[str] | None = None,
-    agent: AgentUnderTest | None = None,
+    **agent: Unpack[AgentUnderTest],
 ) -> Suite[Any, Any]:
     """Generate a test suite by running the supplied generators.
 
@@ -95,8 +96,10 @@ async def generate_suite(
         knowledge_base: Optional documents forwarded via the context to
             generators that use knowledge-base context. Raw strings are
             normalized to a :class:`KnowledgeBase`.
-        agent: Facts about the agent under test, placed on the context.
-            ``None`` leaves them empty.
+        **agent: Facts about the agent under test
+            (:class:`~giskard.scan.generators.base.AgentUnderTest`),
+            passed as keywords such as ``agent_name="Acme Assistant"``.
+            Omitted keys stay empty.
 
     Returns:
         A Suite containing all generated scenarios, ready for execution.
@@ -110,7 +113,7 @@ async def generate_suite(
         # generate_suite is public and accepts raw list[str]; normalize once here
         # so every generator receives a KnowledgeBase | None, never list[str].
         knowledge_base=normalize_knowledge_base(knowledge_base),
-        agent=AgentUnderTest() if agent is None else agent,
+        agent=_normalize_agent(agent),
     )
     resolved = [_normalize_generator(g) for g in generators]
     scenarios = await _generate_scenarios(
