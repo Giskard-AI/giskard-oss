@@ -42,8 +42,6 @@ from .core import (
     InteractionSpec,
     LLMChatJudge,
     Metric,
-    OneOf,
-    Pipe,
     Scenario,
     ScenarioResult,
     ScenarioStatus,
@@ -174,8 +172,6 @@ __all__ = [
     # Generators
     "InputTransform",
     "InputTemplate",
-    "OneOf",
-    "Pipe",
     "TransformedInput",
     "DatasetInputGenerator",
     "UserSimulator",

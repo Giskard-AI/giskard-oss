@@ -8,13 +8,13 @@ from giskard.checks import (
     InputTemplate,
     InputTransform,
     Interact,
-    Pipe,
     Scenario,
     Trace,
     TransformedInput,
     WithSpy,
 )
 from giskard.checks.core.input_generator import InputGenerator
+from giskard.checks.core.input_transform import _Pipe
 from pydantic import BaseModel, TypeAdapter
 
 
@@ -59,7 +59,7 @@ def test_ror_builds_transformed_and_or_appends():
     t = "x" >> Upper() >> InputTemplate(template="<{text}>")
     assert isinstance(t, TransformedInput)
     assert t.inputs == "x"
-    assert isinstance(t.transform, Pipe)
+    assert isinstance(t.transform, _Pipe)
     assert [type(s) for s in t.transform.steps] == [Upper, InputTemplate]
 
 

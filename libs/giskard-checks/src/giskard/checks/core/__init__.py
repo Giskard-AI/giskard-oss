@@ -4,8 +4,6 @@ from .extraction import resolve
 from .input_transform import (
     InputTemplate,
     InputTransform,
-    OneOf,
-    Pipe,
     TransformedInput,
 )
 from .interaction import Interact, Interaction, InteractionSpec, Trace
@@ -36,8 +34,6 @@ __all__ = [
     "InteractionSpec",
     "Interact",
     "InputTransform",
-    "OneOf",
-    "Pipe",
     "TransformedInput",
     "InputTemplate",
     "Interaction",

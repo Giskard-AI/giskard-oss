@@ -2,7 +2,8 @@ from typing import override
 
 import numpy as np
 import pytest
-from giskard.checks import InputTemplate, InputTransform, OneOf, Pipe, Trace
+from giskard.checks import InputTemplate, InputTransform, Trace
+from giskard.checks.core.input_transform import _OneOf, _Pipe
 from pydantic import TypeAdapter
 
 
@@ -38,7 +39,7 @@ RNG = np.random.default_rng(0)
 
 
 async def test_pipe_runs_steps_in_order():
-    pipe = Pipe(steps=[Append(suffix="a"), Append(suffix="b")])
+    pipe = _Pipe(steps=[Append(suffix="a"), Append(suffix="b")])
     assert await pipe("x", RNG, _Trace()) == "xab"
 
 
@@ -96,8 +97,8 @@ async def test_template_leaves_other_braces_alone():
 def test_or_builds_flat_one_of_and_binds_looser_than_rshift():
     a, b, c = Append(suffix="a"), Append(suffix="b"), Append(suffix="c")
     assert (a | b | c).choices == [a, b, c]
-    assert (a >> b | c).choices == [Pipe(steps=[a, b]), c]
-    assert (a >> (b | c)).steps == [a, OneOf(choices=[b, c])]
+    assert (a >> b | c).choices == [_Pipe(steps=[a, b]), c]
+    assert (a >> (b | c)).steps == [a, _OneOf(choices=[b, c])]
 
 
 async def test_one_of_picks_each_choice_and_is_seeded():
@@ -115,7 +116,7 @@ def test_one_of_json_round_trip_and_rejects_empty():
     assert data["steps"][1]["kind"] == "one_of"
     assert TypeAdapter(InputTransform).validate_python(data) == one_of
     with pytest.raises(ValueError):
-        OneOf(choices=[])
+        _OneOf(choices=[])
 
 
 def test_inputs_rshift_then_or_raises_clear_error():
@@ -131,3 +132,13 @@ async def test_one_of_chain_is_uniform_over_all_choices():
         for _ in range(3000):
             counts[await one_of("x", rng, _Trace())] += 1
         assert all(900 < n < 1100 for n in counts.values()), counts
+
+
+def test_template_requires_text_placeholder():
+    with pytest.raises(ValueError, match="text"):
+        InputTemplate(template="Decode: {txt}")
+
+
+def test_pipe_rejects_empty_steps():
+    with pytest.raises(ValueError):
+        _Pipe(steps=[])

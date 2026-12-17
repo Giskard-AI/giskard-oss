@@ -66,7 +66,7 @@ class Interact[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
     To transform (str) inputs before they are sent, e.g. to build adversarial
     variants, wrap them in `TransformedInput` with the `>>` operator. `InputTransform`
     is the base class for custom transforms (`@InputTransform.register("kind")`),
-    `Pipe` (`>>`) chains transforms, `OneOf` (`|`) picks one at random and
+    `>>` chains transforms, `|` picks one at random and
     `InputTemplate` fills `{text}` in a template. The
     trace records the transformed text, and `outputs` can stay unset to bind
     the scenario target:

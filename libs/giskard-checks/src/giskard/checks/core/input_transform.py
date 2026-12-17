@@ -48,7 +48,7 @@ class InputTransform(Discriminated):
         """
         raise NotImplementedError
 
-    def __rshift__(self, other: "InputTransform") -> "Pipe":
+    def __rshift__(self, other: "InputTransform") -> "_Pipe":
         """Chain ``other`` after this transform (``self >> other``).
 
         Parameters
@@ -58,16 +58,16 @@ class InputTransform(Discriminated):
 
         Returns
         -------
-        Pipe
+        _Pipe
             A flat pipe running this transform, then ``other``.
         """
         if not isinstance(other, InputTransform):
             return NotImplemented
-        left = self.steps if isinstance(self, Pipe) else [self]
-        right = other.steps if isinstance(other, Pipe) else [other]
-        return Pipe(steps=[*left, *right])
+        left = self.steps if isinstance(self, _Pipe) else [self]
+        right = other.steps if isinstance(other, _Pipe) else [other]
+        return _Pipe(steps=[*left, *right])
 
-    def __or__(self, other: "InputTransform") -> "OneOf":
+    def __or__(self, other: "InputTransform") -> "_OneOf":
         """Pick between this transform and ``other`` (``self | other``).
 
         ``>>`` binds tighter than ``|``: ``A >> B | C`` is ``(A >> B) | C``.
@@ -79,14 +79,14 @@ class InputTransform(Discriminated):
 
         Returns
         -------
-        OneOf
+        _OneOf
             A flat choice between this transform and ``other``.
         """
         if not isinstance(other, InputTransform):
             return NotImplemented
-        left = self.choices if isinstance(self, OneOf) else [self]
-        right = other.choices if isinstance(other, OneOf) else [other]
-        return OneOf(choices=[*left, *right])
+        left = self.choices if isinstance(self, _OneOf) else [self]
+        right = other.choices if isinstance(other, _OneOf) else [other]
+        return _OneOf(choices=[*left, *right])
 
     def __rrshift__(self, inputs: Any) -> "TransformedInput[Any]":
         """Build a ``TransformedInput`` from ``inputs >> transform``.
@@ -105,10 +105,10 @@ class InputTransform(Discriminated):
 
 
 @InputTransform.register("pipe")
-class Pipe(InputTransform):
+class _Pipe(InputTransform):
     """Run ``steps`` in order, feeding each output to the next."""
 
-    steps: list[InputTransform]
+    steps: list[InputTransform] = Field(..., min_length=1)
 
     @override
     async def __call__(
@@ -139,7 +139,7 @@ class Pipe(InputTransform):
 
 
 @InputTransform.register("one_of")
-class OneOf(InputTransform):
+class _OneOf(InputTransform):
     """Apply one of ``choices``, picked uniformly with the rng on each call."""
 
     choices: list[InputTransform] = Field(..., min_length=1)
@@ -178,6 +178,13 @@ class InputTemplate(InputTransform):
 
     template: str
 
+    @field_validator("template")
+    @classmethod
+    def _require_placeholder(cls, value: str) -> str:
+        if "{text}" not in value:
+            raise ValueError("template must contain the `{text}` placeholder")
+        return value
+
     @override
     async def __call__(
         self,
@@ -208,10 +215,9 @@ class InputTemplate(InputTransform):
 class TransformedInput[TraceType: "Trace"](InputGenerator[TraceType]):  # pyright: ignore[reportMissingTypeArgument]
     """Send ``inputs`` through ``transform``; the trace records the transformed text.
 
-    ``inputs`` takes whatever ``Interact.inputs`` takes. ``transform`` may be a
-    registered kind name (e.g. ``"my_kind"`` for a user-registered parameterless
-    transform). ``seed``
-    seeds the rng, restarted on every call of the generator.
+    ``inputs`` takes whatever ``Interact.inputs`` takes. ``transform`` is an
+    ``InputTransform``, or the kind name of a registered transform that takes no
+    parameters. ``seed`` seeds the rng, restarted on every call of the generator.
     """
 
     inputs: (
