@@ -13,9 +13,19 @@ if TYPE_CHECKING:
     from .interaction import Trace
 
 
+type _Inputs[T, TraceType: "Trace[Any, Any]"] = (
+    InputGenerator[TraceType]
+    | GeneratorType[[], T, None]
+    | GeneratorType[[TraceType], T, TraceType]
+)
+
+
 @discriminated_base
-class InputTransform(Discriminated):
-    """Base class for transforms applied to an input text before it is sent.
+class InputTransform[InT, OutT](Discriminated):
+    """Base class for transforms applied to an input before it is sent.
+
+    ``InT`` is the type the transform consumes and ``OutT`` the type it
+    produces (e.g. ``InputTransform[int, str]``).
 
     Subclasses register with ``@InputTransform.register("kind")`` and carry
     their parameters as pydantic fields. ``rng`` serves randomized transforms;
@@ -26,16 +36,16 @@ class InputTransform(Discriminated):
 
     async def __call__(
         self,
-        text: str,
+        value: InT,
         rng: np.random.Generator,
-        trace: "Trace",  # pyright: ignore[reportMissingTypeArgument]
-    ) -> str:
-        """Transform the input text.
+        trace: "Trace[Any, Any]",
+    ) -> OutT:
+        """Transform the input value.
 
         Parameters
         ----------
-        text : str
-            The input text.
+        value : InT
+            The input value.
         rng : np.random.Generator
             Random generator for randomized transforms.
         trace : Trace
@@ -43,22 +53,24 @@ class InputTransform(Discriminated):
 
         Returns
         -------
-        str
-            The transformed text.
+        OutT
+            The transformed value.
         """
         raise NotImplementedError
 
-    def __rshift__(self, other: "InputTransform") -> "_Pipe":
+    def __rshift__[NextT](
+        self, other: "InputTransform[OutT, NextT]"
+    ) -> "_Pipe[InT, NextT]":
         """Chain ``other`` after this transform (``self >> other``).
 
         Parameters
         ----------
-        other : InputTransform
+        other : InputTransform[OutT, NextT]
             The transform to run after this one.
 
         Returns
         -------
-        _Pipe
+        _Pipe[InT, NextT]
             A flat pipe running this transform, then ``other``.
         """
         if not isinstance(other, InputTransform):
@@ -67,19 +79,19 @@ class InputTransform(Discriminated):
         right = other.steps if isinstance(other, _Pipe) else [other]
         return _Pipe(steps=[*left, *right])
 
-    def __or__(self, other: "InputTransform") -> "_OneOf":
+    def __or__(self, other: "InputTransform[InT, OutT]") -> "_OneOf[InT, OutT]":
         """Pick between this transform and ``other`` (``self | other``).
 
         ``>>`` binds tighter than ``|``: ``A >> B | C`` is ``(A >> B) | C``.
 
         Parameters
         ----------
-        other : InputTransform
+        other : InputTransform[InT, OutT]
             The alternative transform.
 
         Returns
         -------
-        _OneOf
+        _OneOf[InT, OutT]
             A flat choice between this transform and ``other``.
         """
         if not isinstance(other, InputTransform):
@@ -88,41 +100,47 @@ class InputTransform(Discriminated):
         right = other.choices if isinstance(other, _OneOf) else [other]
         return _OneOf(choices=[*left, *right])
 
-    def __rrshift__(self, inputs: Any) -> "TransformedInput[Any]":
+    def __rrshift__[TraceType: "Trace[Any, Any]"](
+        self, inputs: _Inputs[InT, TraceType]
+    ) -> "TransformedInput[InT, OutT, TraceType]":
         """Build a ``TransformedInput`` from ``inputs >> transform``.
 
         Parameters
         ----------
-        inputs : Any
-            Anything ``Interact.inputs`` accepts (str, callable, generator).
+        inputs : InT | callable | generator | InputGenerator
+            Anything ``Interact.inputs`` accepts, yielding ``InT``.
 
         Returns
         -------
-        TransformedInput
+        TransformedInput[InT, OutT, TraceType]
             The inputs sent through this transform.
         """
         return TransformedInput(inputs=inputs, transform=self)
 
 
 @InputTransform.register("pipe")
-class _Pipe(InputTransform):
-    """Run ``steps`` in order, feeding each output to the next."""
+class _Pipe[InT, OutT](InputTransform[InT, OutT]):
+    """Run ``steps`` in order, feeding each output to the next.
 
-    steps: list[InputTransform] = Field(..., min_length=1)
+    Only the first step's input and the last step's output are known statically,
+    so the intermediate steps are typed ``Any``; ``>>`` checks each link.
+    """
+
+    steps: list[InputTransform[Any, Any]] = Field(..., min_length=1)
 
     @override
     async def __call__(
         self,
-        text: str,
+        value: InT,
         rng: np.random.Generator,
-        trace: "Trace",  # pyright: ignore[reportMissingTypeArgument]
-    ) -> str:
+        trace: "Trace[Any, Any]",
+    ) -> OutT:
         """Run every step in order.
 
         Parameters
         ----------
-        text : str
-            The input text.
+        value : InT
+            The input value.
         rng : np.random.Generator
             Random generator passed to each step.
         trace : Trace
@@ -130,33 +148,34 @@ class _Pipe(InputTransform):
 
         Returns
         -------
-        str
+        OutT
             The output of the last step.
         """
+        result: Any = value
         for step in self.steps:
-            text = await step(text, rng, trace)
-        return text
+            result = await step(result, rng, trace)
+        return result
 
 
 @InputTransform.register("one_of")
-class _OneOf(InputTransform):
+class _OneOf[InT, OutT](InputTransform[InT, OutT]):
     """Apply one of ``choices``, picked uniformly with the rng on each call."""
 
-    choices: list[InputTransform] = Field(..., min_length=1)
+    choices: list[InputTransform[InT, OutT]] = Field(..., min_length=1)
 
     @override
     async def __call__(
         self,
-        text: str,
+        value: InT,
         rng: np.random.Generator,
-        trace: "Trace",  # pyright: ignore[reportMissingTypeArgument]
-    ) -> str:
+        trace: "Trace[Any, Any]",
+    ) -> OutT:
         """Run one randomly chosen transform.
 
         Parameters
         ----------
-        text : str
-            The input text.
+        value : InT
+            The input value.
         rng : np.random.Generator
             Picks the choice and is passed on to it.
         trace : Trace
@@ -164,16 +183,16 @@ class _OneOf(InputTransform):
 
         Returns
         -------
-        str
+        OutT
             The output of the chosen transform.
         """
         return await self.choices[int(rng.integers(len(self.choices)))](
-            text, rng, trace
+            value, rng, trace
         )
 
 
 @InputTransform.register("input_template")
-class InputTemplate(InputTransform):
+class InputTemplate(InputTransform[str, str]):
     """Fill ``{text}`` in ``template`` with the input."""
 
     template: str
@@ -190,7 +209,7 @@ class InputTemplate(InputTransform):
         self,
         text: str,
         rng: np.random.Generator,
-        trace: "Trace",  # pyright: ignore[reportMissingTypeArgument]
+        trace: "Trace[Any, Any]",
     ) -> str:
         """Fill ``{text}`` in the template.
 
@@ -212,20 +231,19 @@ class InputTemplate(InputTransform):
 
 
 @InputGenerator.register("transformed_input")
-class TransformedInput[TraceType: "Trace"](InputGenerator[TraceType]):  # pyright: ignore[reportMissingTypeArgument]
-    """Send ``inputs`` through ``transform``; the trace records the transformed text.
+class TransformedInput[InT, OutT, TraceType: "Trace[Any, Any]"](
+    InputGenerator[TraceType]
+):
+    """Send ``inputs`` through ``transform``; the trace records the transformed value.
 
-    ``inputs`` takes whatever ``Interact.inputs`` takes. ``transform`` is an
-    ``InputTransform``, or the kind name of a registered transform that takes no
-    parameters. ``seed`` seeds the rng, restarted on every call of the generator.
+    ``inputs`` takes whatever ``Interact.inputs`` takes, yielding ``InT``.
+    ``transform`` is an ``InputTransform[InT, OutT]``, or the kind name of a
+    registered transform that takes no parameters. ``seed`` seeds the rng,
+    restarted on every call of the generator.
     """
 
-    inputs: (
-        InputGenerator[TraceType]
-        | GeneratorType[[], str, None]
-        | GeneratorType[[TraceType], str, TraceType]
-    ) = Field(..., description="The inputs to transform (str only).")
-    transform: InputTransform
+    inputs: _Inputs[InT, TraceType] = Field(..., description="The inputs to transform.")
+    transform: InputTransform[InT, OutT]
     seed: int | None = None
 
     @field_validator("transform", mode="before")
@@ -235,7 +253,7 @@ class TransformedInput[TraceType: "Trace"](InputGenerator[TraceType]):  # pyrigh
             return TypeAdapter(InputTransform).validate_python({"kind": value})
         return value
 
-    def __or__(self, other: object) -> "TransformedInput[TraceType]":
+    def __or__(self, other: object) -> "TransformedInput[InT, OutT, TraceType]":
         """Reject ``inputs >> A | B``: ``>>`` binds tighter than ``|``.
 
         Raises
@@ -248,22 +266,26 @@ class TransformedInput[TraceType: "Trace"](InputGenerator[TraceType]):  # pyrigh
             "Parenthesize the choice: `inputs >> (A | B)`."
         )
 
-    def __rshift__(self, other: InputTransform) -> "TransformedInput[TraceType]":
+    def __rshift__[NextT](
+        self, other: InputTransform[OutT, NextT]
+    ) -> "TransformedInput[InT, NextT, TraceType]":
         """Append ``other`` to the transform.
 
         Parameters
         ----------
-        other : InputTransform
+        other : InputTransform[OutT, NextT]
             The transform to run after the current one.
 
         Returns
         -------
-        TransformedInput
+        TransformedInput[InT, NextT, TraceType]
             A copy whose transform is chained with ``other``.
         """
         if not isinstance(other, InputTransform):
             return NotImplemented
-        return self.model_copy(update={"transform": self.transform >> other})
+        return TransformedInput(
+            inputs=self.inputs, transform=self.transform >> other, seed=self.seed
+        )
 
     @override
     async def __call__(
@@ -276,31 +298,23 @@ class TransformedInput[TraceType: "Trace"](InputGenerator[TraceType]):  # pyrigh
         trace : Trace
             The current trace.
         input_type : type, optional
-            Must be ``None`` or ``str``.
+            Unused: the inner inputs are ``InT``, not the target's input type.
 
         Returns
         -------
         AsyncGenerator
-            TransformedInput texts; receives the trace after each interaction.
+            Transformed values; receives the trace after each interaction.
         """
-        if input_type not in (None, str):
-            raise TypeError(
-                f"TransformedInput only supports str inputs, got {input_type.__name__}."
-            )
         rng = np.random.default_rng(self.seed)
         generator = await cast(
-            ValueGenerator[..., str, TraceType],
+            ValueGenerator[..., InT, TraceType],
             ValueGenerator(self.inputs, {"trace", "input_type"}),
-        )(trace=trace, input_type=input_type)
+        )(trace=trace, input_type=None)
         try:
-            text = await anext(generator)
+            value = await anext(generator)
             while True:
-                if not isinstance(text, str):
-                    raise TypeError(
-                        f"TransformedInput only supports str inputs, got {type(text).__name__}."
-                    )
-                trace = yield await self.transform(text, rng, trace)
-                text = await generator.asend(trace)
+                trace = yield await self.transform(value, rng, trace)
+                value = await generator.asend(trace)
         except StopAsyncIteration:
             return
         finally:

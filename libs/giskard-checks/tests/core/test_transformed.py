@@ -1,6 +1,6 @@
 import os
 from collections.abc import AsyncGenerator
-from typing import override
+from typing import Any, override
 
 import numpy as np
 import pytest
@@ -15,7 +15,7 @@ from giskard.checks import (
 )
 from giskard.checks.core.input_generator import InputGenerator
 from giskard.checks.core.input_transform import _Pipe
-from pydantic import BaseModel, TypeAdapter
+from pydantic import TypeAdapter
 
 
 class _Trace(Trace[str, str], frozen=True):
@@ -24,30 +24,38 @@ class _Trace(Trace[str, str], frozen=True):
 
 
 @InputTransform.register("test_t_upper")
-class Upper(InputTransform):
+class Upper(InputTransform[str, str]):
     @override
-    async def __call__(self, text: str, rng: np.random.Generator, trace: Trace) -> str:  # pyright: ignore[reportMissingTypeArgument]
+    async def __call__(
+        self, text: str, rng: np.random.Generator, trace: Trace[Any, Any]
+    ) -> str:
         return text.upper()
 
 
 @InputTransform.register("test_t_noise")
-class Noise(InputTransform):
+class Noise(InputTransform[str, str]):
     @override
-    async def __call__(self, text: str, rng: np.random.Generator, trace: Trace) -> str:  # pyright: ignore[reportMissingTypeArgument]
+    async def __call__(
+        self, text: str, rng: np.random.Generator, trace: Trace[Any, Any]
+    ) -> str:
         return text + str(int(rng.integers(0, 1_000_000)))
 
 
 @InputTransform.register("test_t_ann")
-class Ann(InputTransform):
+class Ann(InputTransform[str, str]):
     @override
-    async def __call__(self, text: str, rng: np.random.Generator, trace: Trace) -> str:  # pyright: ignore[reportMissingTypeArgument]
+    async def __call__(
+        self, text: str, rng: np.random.Generator, trace: Trace[Any, Any]
+    ) -> str:
         return text + str(trace.annotations["k"])
 
 
 @InputTransform.register("test_t_boom")
-class Boom(InputTransform):
+class Boom(InputTransform[str, str]):
     @override
-    async def __call__(self, text: str, rng: np.random.Generator, trace: Trace) -> str:  # pyright: ignore[reportMissingTypeArgument]
+    async def __call__(
+        self, text: str, rng: np.random.Generator, trace: Trace[Any, Any]
+    ) -> str:
         raise RuntimeError("boom")
 
 
@@ -109,17 +117,48 @@ def test_string_shorthand_resolves():
     )
 
 
-async def test_non_string_input_raises():
-    class M(BaseModel):
-        a: str
+@InputTransform.register("test_t_int_to_str")
+class IntToStr(InputTransform[int, str]):
+    @override
+    async def __call__(
+        self, value: int, rng: np.random.Generator, trace: Trace[Any, Any]
+    ) -> str:
+        return str(value)
 
-    t = TransformedInput(inputs="x", transform=Upper())
-    with pytest.raises(TypeError):
-        await collect(t(_Trace(), M))  # pyright: ignore
 
-    bad = TransformedInput(inputs=lambda: 3, transform=Upper())  # pyright: ignore
-    with pytest.raises(TypeError):
-        await collect(bad(_Trace()))
+@InputTransform.register("test_t_parse_int")
+class ParseInt(InputTransform[str, int]):
+    @override
+    async def __call__(
+        self, value: str, rng: np.random.Generator, trace: Trace[Any, Any]
+    ) -> int:
+        return int(value)
+
+
+@InputTransform.register("test_t_keys")
+class Keys(InputTransform[dict[str, int], list[str]]):
+    @override
+    async def __call__(
+        self, value: dict[str, int], rng: np.random.Generator, trace: Trace[Any, Any]
+    ) -> list[str]:
+        return sorted(value)
+
+
+async def test_non_string_types_flow_through_the_chain():
+    t = 12 >> IntToStr() >> ParseInt()
+    assert isinstance(t, TransformedInput)
+    assert await collect(t(_Trace())) == [12]
+    assert await collect((12 >> IntToStr())(_Trace())) == ["12"]
+
+
+async def test_dict_and_list_inputs():
+    assert await collect(({"b": 1, "a": 2} >> Keys())(_Trace())) == [["a", "b"]]
+
+    async def numbers(trace: _Trace) -> AsyncGenerator[int, _Trace]:
+        yield 1
+        yield 2
+
+    assert await collect((numbers >> IntToStr())(_Trace())) == ["1", "2"]
 
 
 async def test_seed_reproducible_and_restarts_per_call():
@@ -293,7 +332,7 @@ async def test_one_of_multi_turn_picks_per_turn_and_is_seeded():
             yield "a"
 
     @InputTransform.register("test_t_star")
-    class Star(InputTransform):
+    class Star(InputTransform[str, str]):
         @override
         async def __call__(
             self,
@@ -303,7 +342,7 @@ async def test_one_of_multi_turn_picks_per_turn_and_is_seeded():
         ) -> str:
             return text + "*"
 
-    def make(seed: int) -> TransformedInput[_Trace]:
+    def make(seed: int) -> TransformedInput[str, str, _Trace]:
         return TransformedInput(inputs=gen, transform=Upper() | Star(), seed=seed)
 
     out = await collect(make(0)(_Trace()))

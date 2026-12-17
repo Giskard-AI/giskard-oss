@@ -1,4 +1,4 @@
-from typing import override
+from typing import Any, override
 
 import numpy as np
 import pytest
@@ -13,25 +13,31 @@ class _Trace(Trace[str, str], frozen=True):
 
 
 @InputTransform.register("test_append")
-class Append(InputTransform):
+class Append(InputTransform[str, str]):
     suffix: str
 
     @override
-    async def __call__(self, text: str, rng: np.random.Generator, trace: Trace) -> str:  # pyright: ignore[reportMissingTypeArgument]
+    async def __call__(
+        self, text: str, rng: np.random.Generator, trace: Trace[Any, Any]
+    ) -> str:
         return text + self.suffix
 
 
 @InputTransform.register("test_noise")
-class Noise(InputTransform):
+class Noise(InputTransform[str, str]):
     @override
-    async def __call__(self, text: str, rng: np.random.Generator, trace: Trace) -> str:  # pyright: ignore[reportMissingTypeArgument]
+    async def __call__(
+        self, text: str, rng: np.random.Generator, trace: Trace[Any, Any]
+    ) -> str:
         return text + str(int(rng.integers(0, 1_000_000)))
 
 
 @InputTransform.register("test_ann")
-class ReadAnnotation(InputTransform):
+class ReadAnnotation(InputTransform[str, str]):
     @override
-    async def __call__(self, text: str, rng: np.random.Generator, trace: Trace) -> str:  # pyright: ignore[reportMissingTypeArgument]
+    async def __call__(
+        self, text: str, rng: np.random.Generator, trace: Trace[Any, Any]
+    ) -> str:
         return text + str(trace.annotations["k"])
 
 
