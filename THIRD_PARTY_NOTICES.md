@@ -134,7 +134,7 @@ Find a list of packages below
 
 - HomePage:
 - Author: Adrian Garcia Badaracco
-- License: MIT License
+- License: MIT
 - Compatible: True
 
 ### anthropic
@@ -197,7 +197,7 @@ Find a list of packages below
 
 - HomePage:
 - Author: Armin Rigo, Maciej Fijalkowski
-- License: MIT
+- License: MIT-0
 - Compatible: True
 
 ### charset-normalizer
@@ -365,7 +365,7 @@ Find a list of packages below
 
 - HomePage:
 - Author: Tom Christie
-- License: BSD License
+- License: BSD-3-Clause
 - Compatible: True
 
 ### httpx2
@@ -433,9 +433,9 @@ Find a list of packages below
 
 ### jsonpath-ng
 
-- HomePage: https://github.com/h2non/jsonpath-ng
-- Author: Tomas Aparicio
-- License: Apache Software License
+- HomePage:
+- Author: Kurt McKee
+- License: Apache-2.0
 - Compatible: True
 
 ### jsonschema
@@ -489,9 +489,9 @@ Find a list of packages below
 
 ### multidict
 
-- HomePage: https://github.com/aio-libs/multidict
+- HomePage:
 - Author: Andrew Svetlov
-- License: Apache License 2.0
+- License: Apache-2.0
 - Compatible: True
 
 ### nltk
@@ -533,14 +533,14 @@ Find a list of packages below
 
 - HomePage: https://github.com/posthog/posthog-python
 - Author: Posthog
-- License: MIT License
+- License: MIT
 - Compatible: True
 
 ### propcache
 
 - HomePage: https://github.com/aio-libs/propcache
 - Author: Andrew Svetlov
-- License: Apache Software License
+- License: Apache-2.0
 - Compatible: True
 
 ### pyasn1
@@ -596,7 +596,7 @@ Find a list of packages below
 
 - HomePage:
 - Author: Guillaume Ayoub
-- License: GNU General Public License v2;; GNU Lesser General Public License v2;; Mozilla Public License 1.1 _MPL 1.1_;; later _GPLv2__;; later _LGPLv2__
+- License: GPL-2.0-or-later;; LGPL-2.1-or-later;; MPL-1.1
 - Compatible: True
 
 ### python-dateutil
@@ -707,7 +707,7 @@ Find a list of packages below
 ### tokenizers
 
 - HomePage:
-- Author:
+- Author: Nicolas Patry
 - License: Apache Software License
 - Compatible: True
 
@@ -750,7 +750,7 @@ Find a list of packages below
 
 - HomePage:
 - Author: Aymeric Augustin
-- License: BSD License
+- License: BSD-3-Clause
 - Compatible: True
 
 ### yarl
