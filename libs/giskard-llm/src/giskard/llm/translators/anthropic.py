@@ -349,6 +349,10 @@ class AnthropicChatTranslator:
                 anthropic_params.model_dump(context={"provider": _PROVIDER}),
             ),
         )
+        # httpx2.Timeout is a dataclass: model_dump turns it into a dict, which
+        # httpx2 rejects. Forward the validated object untouched.
+        if anthropic_params.timeout is not None:
+            payload["timeout"] = anthropic_params.timeout
         # SDK v1 dropped sampling kwargs on messages.create (TypeError). Keep the
         # public temperature API by forwarding it through extra_body.
         temperature = payload.pop("temperature", None)

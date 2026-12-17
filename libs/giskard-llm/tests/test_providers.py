@@ -650,6 +650,7 @@ def _make_httpx_sdk_exc(cls: type) -> Exception:
         "request": request,
         "response": response,
         "body": None,
+        "url": "https://test",
     }
 
     params = inspect.signature(cls.__init__).parameters
