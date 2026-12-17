@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Annotated, Any, override
 
 import numpy as np
-from giskard.agents import BaseGenerator
+from giskard.agents import BaseGenerator, ModelRefusalError, WorkflowError
 from giskard.checks import (
     Check,
     Conformity,
@@ -15,6 +15,7 @@ from giskard.checks import (
     Trace,
     WithGeneratorMixin,
 )
+from giskard.llm import LLMError
 from pydantic import (
     BaseModel,
     Field,
@@ -391,8 +392,9 @@ class RuleScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
                     generator=self.generator,
                 )
             )
-        except Exception:
+        except (LLMError, WorkflowError, ModelRefusalError):
             # One probe's rule model failing must not cancel the other probes.
+            # Other exceptions are bugs in a rule source and propagate.
             logger.warning(
                 "Skipping probe %r: rule generation failed", self.name, exc_info=True
             )

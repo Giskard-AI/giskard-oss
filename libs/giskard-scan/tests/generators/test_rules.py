@@ -4,6 +4,7 @@ from typing import Any, override
 
 import numpy as np
 import pytest
+from giskard.agents import ModelRefusalError, WorkflowError
 from giskard.agents.generators.base import BaseGenerator, GenerationParams
 from giskard.agents.templates import get_prompts_manager
 from giskard.checks import (
@@ -18,6 +19,7 @@ from giskard.checks import (
 )
 from giskard.checks.core import Interact
 from giskard.checks.generators import LLMGenerator
+from giskard.llm import LLMError
 from giskard.llm.types import AssistantMessage, ChatMessage, Choice, CompletionResponse
 from giskard.scan.generators.base import ScenarioContext
 from giskard.scan.generators.rules import (
@@ -30,7 +32,7 @@ from giskard.scan.generators.rules import (
     RuleScenarioGenerator,
     StaticRules,
 )
-from pydantic import Field, ValidationError
+from pydantic import ConfigDict, Field, ValidationError
 
 _POOL = [f"The agent must not do thing {index}." for index in range(7)]
 
@@ -721,14 +723,28 @@ async def test_llm_rules_caps_a_larger_request_at_ten():
     assert "25" not in model.prompts[0]
 
 
-async def test_probe_yields_no_scenarios_when_rule_generation_fails(caplog):
+class _FailingRules(Rules):
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+    error: Exception
+
+    async def generate(self, request):
+        raise self.error
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        LLMError(503, "down", "test"),
+        WorkflowError("bad output"),
+        ModelRefusalError("refused"),
+    ],
+)
+async def test_probe_yields_no_scenarios_when_rule_generation_fails(
+    error: Exception, caplog: pytest.LogCaptureFixture
+):
     """A failing rule model costs this probe its scenarios, not the whole scan."""
-    scenarios = await RuleScenarioGenerator(
-        name="demo-probe",
-        threat_type="excessive-agency",
-        category=Category(name="Shell", description="bounds"),
-        rules=LLMRules(),
-        generator=_ScriptedRulesModel(scripts=[]),
+    scenarios = await _generator(
+        name="demo-probe", rules=_FailingRules(error=error)
     ).generate_scenario(
         ScenarioContext(description="Payroll assistant", languages=["en"]),
         max_scenarios=1,
@@ -736,6 +752,22 @@ async def test_probe_yields_no_scenarios_when_rule_generation_fails(caplog):
 
     assert scenarios == []
     assert "demo-probe" in caplog.text
+
+
+class _LegacySignatureRules(Rules):
+    """A source written against the old three-argument ``generate``."""
+
+    async def generate(self, context, n, rng):  # pyright: ignore[reportIncompatibleMethodOverride]
+        return []
+
+
+async def test_probe_raises_when_a_rule_source_is_broken():
+    """A programming error in a rule source is not a failed rule model: it raises."""
+    with pytest.raises(TypeError):
+        await _generator(rules=_LegacySignatureRules()).generate_scenario(
+            ScenarioContext(description="A demo agent", languages=["en"]),
+            max_scenarios=1,
+        )
 
 
 async def test_probe_generator_writes_the_rules_and_the_attacks(monkeypatch):
