@@ -285,3 +285,29 @@ async def test_with_spy_around_transformed_interact():
     interaction = result.final_trace.interactions[0]
     assert interaction.inputs.startswith("x")
     assert interaction.metadata["os.getcwd"]["call_count"] == 1
+
+
+async def test_one_of_multi_turn_picks_per_turn_and_is_seeded():
+    async def gen() -> AsyncGenerator[str, None]:
+        for _ in range(40):
+            yield "a"
+
+    @InputTransform.register("test_t_star")
+    class Star(InputTransform):
+        @override
+        async def __call__(
+            self,
+            text: str,
+            rng: np.random.Generator,
+            trace: Trace,  # pyright: ignore[reportMissingTypeArgument]
+        ) -> str:
+            return text + "*"
+
+    def make(seed: int) -> TransformedInput[_Trace]:
+        return TransformedInput(inputs=gen, transform=Upper() | Star(), seed=seed)
+
+    out = await collect(make(0)(_Trace()))
+    assert len(out) == 40
+    assert set(out) == {"A", "a*"}  # both choices used across turns
+    assert out == await collect(make(0)(_Trace()))  # same seed, same picks
+    assert out != await collect(make(1)(_Trace()))
