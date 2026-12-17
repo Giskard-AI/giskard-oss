@@ -116,3 +116,18 @@ def test_one_of_json_round_trip_and_rejects_empty():
     assert TypeAdapter(InputTransform).validate_python(data) == one_of
     with pytest.raises(ValueError):
         OneOf(choices=[])
+
+
+def test_inputs_rshift_then_or_raises_clear_error():
+    with pytest.raises(TypeError, match=r"inputs >> \(A \| B\)"):
+        "x" >> Append(suffix="a") | Append(suffix="b")  # pyright: ignore[reportUnusedExpression]
+
+
+async def test_one_of_chain_is_uniform_over_all_choices():
+    a, b, c = Append(suffix="a"), Append(suffix="b"), Append(suffix="c")
+    for one_of in (a | b | c, (a | b) | c, a | (b | c)):
+        rng = np.random.default_rng(0)
+        counts = {"xa": 0, "xb": 0, "xc": 0}
+        for _ in range(3000):
+            counts[await one_of("x", rng, _Trace())] += 1
+        assert all(900 < n < 1100 for n in counts.values()), counts

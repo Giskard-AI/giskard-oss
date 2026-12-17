@@ -229,6 +229,19 @@ class TransformedInput[TraceType: "Trace"](InputGenerator[TraceType]):  # pyrigh
             return TypeAdapter(InputTransform).validate_python({"kind": value})
         return value
 
+    def __or__(self, other: object) -> "TransformedInput[TraceType]":
+        """Reject ``inputs >> A | B``: ``>>`` binds tighter than ``|``.
+
+        Raises
+        ------
+        TypeError
+            Always, with a hint to parenthesize the choice.
+        """
+        raise TypeError(
+            "`|` cannot follow `inputs >> transform` (`>>` binds tighter than `|`). "
+            "Parenthesize the choice: `inputs >> (A | B)`."
+        )
+
     def __rshift__(self, other: InputTransform) -> "TransformedInput[TraceType]":
         """Append ``other`` to the transform.
 
