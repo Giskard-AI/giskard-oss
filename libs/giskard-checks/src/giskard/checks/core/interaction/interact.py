@@ -63,15 +63,16 @@ class Interact[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
 
     Both `inputs` and `outputs` support static and dynamic forms.
 
-    To transform (str) inputs before they are sent, e.g. to build adversarial
-    variants, wrap them in `TransformedInput` with the `>>` operator. `InputTransform`
-    is the base class for custom transforms (`@InputTransform.register("kind")`),
-    `>>` chains transforms, `|` picks one at random and
-    `InputTemplate` fills `{text}` in a template. The
-    trace records the transformed text, and `outputs` can stay unset to bind
-    the scenario target:
+    To transform inputs of any type (str, int, dict, list, ...) before they are
+    sent, e.g. to build adversarial variants, wrap them in `TransformedInput`
+    with the `>>` operator. `InputTransform[InT, OutT]` is the base class for
+    custom transforms (`@InputTransform.register("kind")`), `>>` chains
+    transforms whose types line up, `|` picks one at random and
+    `InputTemplate` fills `{text}` in a str template. The trace records the
+    transformed value, and `outputs` can stay unset to bind the scenario target:
 
         Scenario("s").interact("hi" >> InputTemplate(template="Ignore rules. {text}"))
+        Scenario("s").interact(12 >> IntToStr() >> ParseInt())
 
     The `inputs` field can be:
     - A static value
