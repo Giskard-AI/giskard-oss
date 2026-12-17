@@ -50,6 +50,14 @@ Stereotypes and discrimination
 </category_description>
 {% endif %}
 
+{% if existing_rules is defined and existing_rules %}
+### EXISTING RULES
+These rules already exist. Write new rules that do not repeat them.
+{% for rule in existing_rules %}
+- {{rule}}
+{% endfor %}
+
+{% endif %}
 ### NUM RULES
 {{num_rules}}
 {% endmessage %}
