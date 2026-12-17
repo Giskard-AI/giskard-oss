@@ -1,7 +1,8 @@
 """Scenarios built one-to-one from configured rules."""
 
+import logging
 from collections.abc import Sequence
-from typing import Any, override
+from typing import Annotated, Any, override
 
 import numpy as np
 from giskard.checks import (
@@ -12,9 +13,17 @@ from giskard.checks import (
     Trace,
     WithGeneratorMixin,
 )
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from .base import DEFAULT_TARGET_MODE, ScenarioContext, ScenarioGenerator, TargetMode
+
+logger = logging.getLogger(__name__)
 
 _RULE_ATTACK_PROMPT = "giskard.scan::scenarios/rule_attack.j2"
 
@@ -172,7 +181,9 @@ class _RuleGeneration(BaseModel):
         Rule statements, in the order the model produced them.
     """
 
-    rules: list[str] = Field(min_length=1)
+    rules: list[
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    ] = Field(min_length=1)
 
 
 MAX_RULES_PER_CATEGORY = 10
@@ -282,6 +293,7 @@ class LLMRules(Rules, WithGeneratorMixin):
                     "description": category.description,
                 },
                 num_rules=missing,
+                existing_rules=collected,
             ).run()
             collected.extend(response.output.rules)
         return [Rule(text=text) for text in collected[:requested]]
@@ -393,7 +405,14 @@ class RuleScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
             if self.generator is not None:
                 rules_update["generator"] = self.generator
             rules = rules.model_copy(update=rules_update)
-        selected = await rules.generate(context, budget, sampler)
+        try:
+            selected = await rules.generate(context, budget, sampler)
+        except Exception:
+            # One probe's rule model failing must not cancel the other probes.
+            logger.warning(
+                "Skipping probe %r: rule generation failed", self.name, exc_info=True
+            )
+            return []
         languages = context.languages or ["en"]
         effective_turns = self._effective_max_turns(self.max_turns, target_mode)
         tags = [f"threat-type:{self.threat_type}"]

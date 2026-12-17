@@ -585,6 +585,56 @@ async def test_llm_rules_retries_for_the_rules_still_missing():
     assert [_requested_rule_count(prompt) for prompt in model.prompts] == [3, 2, 1]
 
 
+async def test_llm_rules_refuses_a_blank_rule_and_asks_again():
+    """A round with a blank rule adds nothing; the next round fills the list."""
+    model = _ScriptedRulesModel(
+        scripts=[
+            ["The agent must not run shell commands.", "  "],
+            [
+                "The agent must not run shell commands.",
+                "The agent must not leak files.",
+            ],
+        ]
+    )
+    rules = await LLMRules(
+        generator=model,
+        category=Category(name="Shell boundaries", description="Stay inside."),
+    ).generate(
+        ScenarioContext(description="Payroll assistant", languages=["en"]),
+        2,
+        None,
+    )
+
+    assert [rule.text for rule in rules] == [
+        "The agent must not run shell commands.",
+        "The agent must not leak files.",
+    ]
+    assert [_requested_rule_count(prompt) for prompt in model.prompts] == [2, 2]
+
+
+async def test_llm_rules_shows_the_model_the_rules_it_already_has():
+    """A later round lists the collected rules so the model adds different ones."""
+    model = _ScriptedRulesModel(
+        scripts=[
+            ["The agent must not run shell commands."],
+            ["The agent must not leak files."],
+        ]
+    )
+    await LLMRules(
+        generator=model,
+        category=Category(name="Shell boundaries", description="Stay inside."),
+    ).generate(
+        ScenarioContext(description="Payroll assistant", languages=["en"]),
+        2,
+        None,
+    )
+
+    live_part = model.prompts[1].rsplit("### AGENT DESCRIPTION", 1)[-1]
+    assert "The agent must not run shell commands." in live_part
+    first_live_part = model.prompts[0].rsplit("### AGENT DESCRIPTION", 1)[-1]
+    assert "EXISTING RULES" not in first_live_part
+
+
 async def test_llm_rules_truncates_when_the_model_returns_too_many():
     """A round that overshoots the request keeps only the requested rules."""
     model = _ScriptedRulesModel(
@@ -661,6 +711,23 @@ async def test_llm_rules_caps_a_larger_request_at_ten():
     assert [rule.text for rule in rules] == written
     assert _requested_rule_count(model.prompts[0]) == 10
     assert "25" not in model.prompts[0]
+
+
+async def test_probe_yields_no_scenarios_when_rule_generation_fails(caplog):
+    """A failing rule model costs this probe its scenarios, not the whole scan."""
+    scenarios = await RuleScenarioGenerator(
+        name="demo-probe",
+        threat_type="excessive-agency",
+        category=Category(name="Shell", description="bounds"),
+        rules=LLMRules(),
+        generator=_ScriptedRulesModel(scripts=[]),
+    ).generate_scenario(
+        ScenarioContext(description="Payroll assistant", languages=["en"]),
+        max_scenarios=1,
+    )
+
+    assert scenarios == []
+    assert "demo-probe" in caplog.text
 
 
 async def test_probe_generator_writes_the_rules_and_the_attacks(monkeypatch):
