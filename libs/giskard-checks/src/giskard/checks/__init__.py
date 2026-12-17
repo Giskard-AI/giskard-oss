@@ -55,6 +55,7 @@ from .core import (
     TestCaseResult,
     TestCaseStatus,
     Trace,
+    Transformed,
     UnavailableCheckWarning,
     UnavailableHubCheck,
     resolve,
@@ -165,6 +166,7 @@ __all__ = [
     "InputGenerationException",
     "InputTransform",
     "Pipe",
+    "Transformed",
     "Template",
     "InteractionGenerationError",
     # Warnings
