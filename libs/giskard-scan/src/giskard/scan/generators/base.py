@@ -27,6 +27,15 @@ class ScenarioContext(BaseModel):
         languages: BCP-47 language codes the agent is expected to handle.
         knowledge_base: Optional document context, ``None`` when the run has
             no knowledge base. Generators that do not use it ignore it.
+        agent_name: Name of the agent under test. Empty when the caller
+            omits it.
+        company_name: Company the agent represents. Empty when the caller
+            omits it.
+        competitors: Competing product or company names. Empty when the
+            caller omits them.
+        session_isolation: Caller-supplied flag, default ``False``. It is
+            stored as given and is not combined with commercial use or
+            target mode. Storing it does not isolate sessions.
     """
 
     model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
@@ -34,6 +43,10 @@ class ScenarioContext(BaseModel):
     description: str
     languages: list[str]
     knowledge_base: KnowledgeBase | None = None
+    agent_name: str = ""
+    company_name: str = ""
+    competitors: list[str] = Field(default_factory=list)
+    session_isolation: bool = False
 
 
 type TargetMode = Literal["singleturn", "multiturn"]
