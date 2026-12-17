@@ -1,6 +1,7 @@
 import asyncio
 import weakref
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from functools import partial
 from typing import TYPE_CHECKING, Any, Literal, Self, cast, override
 
 from any_llm import AnyLLM
@@ -10,7 +11,7 @@ from any_llm.exceptions import (
     RateLimitError,
     UpstreamProviderError,
 )
-from any_llm.types.completion import ChatCompletion
+from any_llm.types.completion import ChatCompletion, ChatCompletionChunk
 from giskard.core import BaseRateLimiter
 from giskard.llm.types._serialization import close_object_schemas
 from giskard.llm.utils import sanitize_schema_name
@@ -28,11 +29,45 @@ from ..generators.middleware import (
 )
 from .chat import Chat, Message, to_wire
 
-# shortcut: fixed list mirroring the legacy registry (any-llm has ~55 providers,
-# incl. keyless loopback ones); make it configurable when a new provider is needed.
-_PROVIDERS = frozenset({"openai", "gemini", "anthropic", "azure", "azureopenai"})
+# Serialized scenarios may select a provider. Keep any-llm's keyless
+# loopback providers outside the allowlist.
+_PROVIDERS = frozenset(
+    {
+        "openai",
+        "gemini",
+        "anthropic",
+        "azure",
+        "azureopenai",
+        "bedrock",
+        "bedrock_invoke",
+        "bedrock_chat",
+        "bedrock_responses",
+        "bedrock_messages",
+        "bedrock_mantle",
+        "bedrock_mantle_responses",
+        "bedrock_mantle_messages",
+    }
+)
 
 _RETRYABLE = (RateLimitError, ProviderError, UpstreamProviderError, GatewayTimeoutError)
+
+
+def _create_client(provider: str, model: str) -> AnyLLM:
+    # Never take endpoints from serialized scenarios. They could redirect
+    # the provider API key to an attacker's host.
+    if provider.startswith("bedrock"):
+        try:
+            from .bedrock import create_bedrock_client
+        except ImportError as exc:
+            raise ImportError(
+                "Install the Bedrock provider with pip install 'giskard-agents[bedrock]'"
+            ) from exc
+        return create_bedrock_client(provider, model)
+
+    # Let RetryPolicy handle retries where the SDK supports disabling them.
+    if AnyLLM.get_provider_class(provider).MAX_RETRIES_SUPPORT == "unsupported":
+        return AnyLLM.create(provider, unified_exceptions=True)
+    return AnyLLM.create(provider, unified_exceptions=True, max_retries=0)
 
 
 @CompletionMiddleware.register("any_llm_retry")
@@ -97,19 +132,7 @@ class LLMGenerator(BaseLLMGenerator):
         key = self.model
         cached = self._clients.get(loop)
         if cached is None or cached[0] != key:
-            # max_retries=0: RetryPolicy is the only retry layer (providers that
-            # cannot set it, e.g. azure, reject the argument, so it is omitted).
-            # No api_base: the endpoint comes only from the provider's env var
-            # (e.g. OPENAI_BASE_URL), never from serialized scenarios, which could
-            # otherwise redirect the provider API key to an attacker's host.
-            retries: dict[str, Any] = (
-                {}
-                if AnyLLM.get_provider_class(provider).MAX_RETRIES_SUPPORT
-                == "unsupported"
-                else {"max_retries": 0}
-            )
-            client = AnyLLM.create(provider, unified_exceptions=True, **retries)
-            cached = self._clients[loop] = (key, client)
+            cached = self._clients[loop] = (key, _create_client(provider, name))
         return cached[1], name
 
     async def complete(
@@ -119,6 +142,51 @@ class LLMGenerator(BaseLLMGenerator):
         metadata: dict[str, Any] | None = None,
     ) -> ChatCompletion:
         """Complete through retry, rate limiter and user middlewares (outermost first)."""
+        response = await self._request(messages, params, metadata, stream=False)
+        if not isinstance(response, ChatCompletion):
+            raise TypeError(f"Unexpected any-llm response: {type(response).__name__}")
+        return response
+
+    async def stream(
+        self,
+        messages: Sequence[Message],
+        params: GenerationParams | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> AsyncIterator[ChatCompletionChunk]:
+        """Stream chat completion chunks without replaying a partial response.
+
+        Parameters
+        ----------
+        messages : Sequence[Message]
+            Conversation history in the same format as ``complete``.
+        params : GenerationParams | None, optional
+            Per-call generation settings.
+        metadata : dict[str, Any] | None, optional
+            Context for middleware, which wraps opening the stream.
+
+        Yields
+        ------
+        ChatCompletionChunk
+            Text deltas, tool call fragments and any final usage information.
+        """
+        chunks = await self._request(messages, params, metadata, stream=True)
+        if isinstance(chunks, ChatCompletion):
+            raise TypeError("Expected a streaming response")
+        try:
+            async for chunk in chunks:
+                yield chunk
+        finally:
+            if close := getattr(chunks, "aclose", None):
+                await close()
+
+    async def _request(
+        self,
+        messages: Sequence[Message],
+        params: GenerationParams | None,
+        metadata: dict[str, Any] | None,
+        *,
+        stream: bool,
+    ) -> ChatCompletion | AsyncIterator[ChatCompletionChunk]:
         mws: list[CompletionMiddleware] = []
         if self.retry_policy is not None:
             mws.append(AnyLLMRetryMiddleware(retry_policy=self.retry_policy))
@@ -126,7 +194,7 @@ class LLMGenerator(BaseLLMGenerator):
             mws.append(RateLimiterMiddleware(rate_limiter=self.rate_limiter))
         mws += self.middlewares
 
-        return await compose_middlewares(self._complete, mws)(
+        return await compose_middlewares(partial(self._complete, stream=stream), mws)(
             messages, params, metadata
         )
 
@@ -154,7 +222,9 @@ class LLMGenerator(BaseLLMGenerator):
         messages: Sequence[Message],
         params: GenerationParams | None,
         metadata: dict[str, Any] | None,
-    ) -> ChatCompletion:
+        *,
+        stream: bool,
+    ) -> ChatCompletion | AsyncIterator[ChatCompletionChunk]:
         merged = self.params.merge(params)
         kwargs = merged.model_dump(exclude={"tools"}, exclude_unset=True)
         if fmt := kwargs.get("response_format"):
@@ -182,14 +252,13 @@ class LLMGenerator(BaseLLMGenerator):
                 for t in merged.tools
             ]
         client, name = self._client()
-        response = await client.acompletion(
+        if stream:
+            kwargs["stream"] = True
+        return await client.acompletion(
             model=name,
             messages=[to_wire(Chat.coerce_message(m)) for m in messages],
             **kwargs,
         )
-        if not isinstance(response, ChatCompletion):  # stream is never requested
-            raise TypeError(f"Unexpected any-llm response: {type(response).__name__}")
-        return response
 
     def chat(
         self,

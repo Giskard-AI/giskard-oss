@@ -88,7 +88,7 @@ async def test_bad_model_string():
         LLMGenerator(model="nope")
 
 
-@pytest.mark.parametrize("model", ["llamafile/x", "vllm/x", "bedrock/x"])
+@pytest.mark.parametrize("model", ["llamafile/x", "vllm/x"])
 def test_unlisted_provider_is_rejected(model):
     from giskard.agents import LLMGenerator
 
@@ -108,6 +108,26 @@ async def test_azure_client_omits_unsupported_max_retries(fake_backend):
 
     await LLMGenerator(model="azure/m").complete([])
     assert "max_retries" not in fake_backend[0]
+
+
+async def test_bedrock_preserves_inference_profile_arn(fake_backend, monkeypatch):
+    from giskard.agents import LLMGenerator
+
+    pytest.importorskip("boto3")
+    monkeypatch.setenv("AWS_REGION", "us-east-1")
+    arn = (
+        "arn:aws:bedrock:us-east-1:123456789012:"
+        "inference-profile/us.amazon.nova-lite-v1:0"
+    )
+    await LLMGenerator(model=f"bedrock/{arn}").complete([])
+    assert fake_backend[0]["provider"] == "bedrock"
+    assert fake_backend[0]["unified_exceptions"]
+    assert (
+        fake_backend[0]["api_base"] == "https://bedrock-runtime.us-east-1.amazonaws.com"
+    )
+    assert fake_backend[0]["region_name"] == "us-east-1"
+    assert "max_retries" not in fake_backend[0]
+    assert fake_backend[1]["model"] == arn
 
 
 async def test_complete_accepts_dict_and_legacy_messages(fake_backend):
