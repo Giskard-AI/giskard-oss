@@ -160,8 +160,57 @@ async def test_failing_transform_errors_and_target_not_called():
     result = (
         await Scenario("s").interact("hi" | Boom()).run(target, return_exception=True)
     )
-    assert not result.passed
+    assert result.errored
     assert called == []
+
+
+def test_ror_with_pipe():
+    t = "x" | (Upper() | Template(template="<{text}>"))
+    assert isinstance(t, Transformed)
+    assert [type(s) for s in t.transform.steps] == [Upper, Template]  # pyright: ignore[reportAttributeAccessIssue]
+
+
+async def test_callable_and_generators_through_scenario():
+    async def gen() -> AsyncGenerator[str, None]:
+        yield "a"
+        yield "b"
+
+    @InputGenerator.register("test_t_inner_sc")
+    class Inner(InputGenerator[_Trace]):
+        @override
+        async def __call__(self, trace, input_type=None):  # pyright: ignore
+            yield "p"
+            yield "q"
+
+    async def run(inputs):
+        return await (
+            Scenario("s")
+            .interact(Transformed(inputs=inputs, transform=Upper()))
+            .run(lambda inputs: "ok")
+        )
+
+    r = await run(lambda trace: "c")
+    assert [i.inputs for i in r.final_trace.interactions] == ["C"]
+    r = await run(gen)
+    assert [i.inputs for i in r.final_trace.interactions] == ["A", "B"]
+    r = await run(Inner())
+    assert [i.inputs for i in r.final_trace.interactions] == ["P", "Q"]
+
+
+async def test_interact_typed_outputs_through_transformed():
+    result = await (
+        Scenario("s")
+        .extend(
+            Interact(
+                inputs="hi" | Upper(),
+                outputs=lambda inputs: "echo:" + inputs,  # pyright: ignore
+            )
+        )
+        .run()
+    )
+    interaction = result.final_trace.interactions[0]
+    assert interaction.inputs == "HI"
+    assert interaction.outputs == "echo:HI"
 
 
 def test_scenario_json_round_trip():

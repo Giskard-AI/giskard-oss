@@ -164,10 +164,6 @@ __all__ = [
     "UnavailableHubCheck",
     # Exceptions
     "InputGenerationException",
-    "InputTransform",
-    "Pipe",
-    "Transformed",
-    "Template",
     "InteractionGenerationError",
     # Warnings
     "UnavailableCheckWarning",
@@ -175,6 +171,10 @@ __all__ = [
     "BaseLLMGenerator",
     "LLMGenerator",
     # Generators
+    "InputTransform",
+    "Pipe",
+    "Template",
+    "Transformed",
     "DatasetInputGenerator",
     "UserSimulator",
     # Testing

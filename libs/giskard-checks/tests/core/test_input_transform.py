@@ -82,6 +82,11 @@ def test_json_round_trip():
     assert restored == pipe
 
 
-def test_pipe_in_pipe_json_rejects_extra():
+def test_template_rejects_extra_field():
     with pytest.raises(ValueError):
         Template(template="x", bogus=1)  # pyright: ignore[reportCallIssue]
+
+
+async def test_template_leaves_other_braces_alone():
+    t = Template(template='{"q": "{text}", "x": {0.__class__}}')
+    assert await t("hi", RNG, _Trace()) == '{"q": "hi", "x": {0.__class__}}'

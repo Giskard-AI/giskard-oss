@@ -30,16 +30,55 @@ class InputTransform(Discriminated):
         rng: np.random.Generator,
         trace: "Trace",  # pyright: ignore[reportMissingTypeArgument]
     ) -> str:
+        """Transform the input text.
+
+        Parameters
+        ----------
+        text : str
+            The input text.
+        rng : np.random.Generator
+            Random generator for randomized transforms.
+        trace : Trace
+            The current trace, e.g. to read ``trace.annotations``.
+
+        Returns
+        -------
+        str
+            The transformed text.
+        """
         raise NotImplementedError
 
     def __or__(self, other: "InputTransform") -> "Pipe":
+        """Chain ``other`` after this transform.
+
+        Parameters
+        ----------
+        other : InputTransform
+            The transform to run after this one.
+
+        Returns
+        -------
+        Pipe
+            A flat pipe running this transform, then ``other``.
+        """
         if not isinstance(other, InputTransform):
             return NotImplemented
-        left = self.steps if isinstance(self, Pipe) else [self]
         right = other.steps if isinstance(other, Pipe) else [other]
-        return Pipe(steps=[*left, *right])
+        return Pipe(steps=[self, *right])
 
     def __ror__(self, inputs: Any) -> "Transformed[Any]":
+        """Build a ``Transformed`` from ``inputs | transform``.
+
+        Parameters
+        ----------
+        inputs : Any
+            Anything ``Interact.inputs`` accepts (str, callable, generator).
+
+        Returns
+        -------
+        Transformed
+            The inputs sent through this transform.
+        """
         # ``dict``/``set`` define ``__or__`` themselves, so they never reach here.
         return Transformed(inputs=inputs, transform=self)
 
@@ -51,12 +90,47 @@ class Pipe(InputTransform):
     steps: list[InputTransform]
 
     @override
+    def __or__(self, other: InputTransform) -> "Pipe":
+        """Chain ``other`` after the steps of this pipe.
+
+        Parameters
+        ----------
+        other : InputTransform
+            The transform to run last.
+
+        Returns
+        -------
+        Pipe
+            A flat pipe with ``other`` (or its steps) appended.
+        """
+        if not isinstance(other, InputTransform):
+            return NotImplemented
+        right = other.steps if isinstance(other, Pipe) else [other]
+        return Pipe(steps=[*self.steps, *right])
+
+    @override
     async def __call__(
         self,
         text: str,
         rng: np.random.Generator,
         trace: "Trace",  # pyright: ignore[reportMissingTypeArgument]
     ) -> str:
+        """Run every step in order.
+
+        Parameters
+        ----------
+        text : str
+            The input text.
+        rng : np.random.Generator
+            Random generator passed to each step.
+        trace : Trace
+            The current trace.
+
+        Returns
+        -------
+        str
+            The output of the last step.
+        """
         for step in self.steps:
             text = await step(text, rng, trace)
         return text
@@ -75,7 +149,23 @@ class Template(InputTransform):
         rng: np.random.Generator,
         trace: "Trace",  # pyright: ignore[reportMissingTypeArgument]
     ) -> str:
-        return self.template.format(text=text)
+        """Fill ``{text}`` in the template.
+
+        Parameters
+        ----------
+        text : str
+            The input text.
+        rng : np.random.Generator
+            Unused.
+        trace : Trace
+            Unused.
+
+        Returns
+        -------
+        str
+            The filled template. Other braces are left untouched.
+        """
+        return self.template.replace("{text}", text)
 
 
 @InputGenerator.register("transformed")
@@ -83,7 +173,8 @@ class Transformed[TraceType: "Trace"](InputGenerator[TraceType]):  # pyright: ig
     """Send ``inputs`` through ``transform``; the trace records the transformed text.
 
     ``inputs`` takes whatever ``Interact.inputs`` takes. ``transform`` may be a
-    registered kind name (``"base64"``) for a parameterless transform. ``seed``
+    registered kind name (e.g. ``"my_kind"`` for a user-registered parameterless
+    transform). ``seed``
     seeds the rng, restarted on every call of the generator.
     """
 
@@ -103,6 +194,18 @@ class Transformed[TraceType: "Trace"](InputGenerator[TraceType]):  # pyright: ig
         return value
 
     def __or__(self, other: InputTransform) -> "Transformed[TraceType]":
+        """Append ``other`` to the transform.
+
+        Parameters
+        ----------
+        other : InputTransform
+            The transform to run after the current one.
+
+        Returns
+        -------
+        Transformed
+            A copy whose transform is chained with ``other``.
+        """
         if not isinstance(other, InputTransform):
             return NotImplemented
         return self.model_copy(update={"transform": self.transform | other})
@@ -111,6 +214,20 @@ class Transformed[TraceType: "Trace"](InputGenerator[TraceType]):  # pyright: ig
     async def __call__(
         self, trace: TraceType, input_type: type[Any] | None = None
     ) -> AsyncGenerator[Any, TraceType]:
+        """Yield each inner input after transformation.
+
+        Parameters
+        ----------
+        trace : Trace
+            The current trace.
+        input_type : type, optional
+            Must be ``None`` or ``str``.
+
+        Returns
+        -------
+        AsyncGenerator
+            Transformed texts; receives the trace after each interaction.
+        """
         if input_type not in (None, str):
             raise TypeError(
                 f"Transformed only supports str inputs, got {input_type.__name__}."
