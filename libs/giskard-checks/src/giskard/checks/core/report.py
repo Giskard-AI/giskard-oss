@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from rich.console import Console, ConsoleOptions, Group, RenderableType, RenderResult
 from rich.padding import Padding
+from rich.rule import Rule
 from rich.table import Table
 from rich.text import Text
 
@@ -103,8 +104,8 @@ class StackedBar:
         bar = Text(no_wrap=True)
         for w, style in zip(self.widths(filled), styles, strict=True):
             if w:
-                bar.append("━" * w, style=style)
-        bar.append("─" * (width - filled), style="dim")
+                bar.append("▰" * w, style=style)
+        bar.append("▰" * (width - filled), style="grey30")
         return bar
 
 
@@ -131,7 +132,12 @@ def scenario_line(result: "ScenarioResult[Any]") -> RenderableType:
     """One report line: glyph, name, detail, duration right-aligned."""
     status = result.status.value
     glyph, style = _GLYPHS[status]
-    body = Text(result.scenario_name, style=style if status != "pass" else "")
+    body = Text(
+        result.scenario_name,
+        style=style if status != "pass" else "",
+        no_wrap=True,
+        overflow="ellipsis",
+    )
     if status in ("fail", "error"):
         label, message = next(_problems(result), ("", ""))
         body.append(
@@ -152,7 +158,7 @@ def scenario_line(result: "ScenarioResult[Any]") -> RenderableType:
         )
     grid = Table.grid(expand=True, padding=(0, 1))
     grid.add_column(no_wrap=True)
-    grid.add_column(ratio=1)
+    grid.add_column(ratio=1, no_wrap=True, overflow="ellipsis")
     grid.add_column(justify="right", no_wrap=True)
     grid.add_row(
         Text(glyph, style=style),
@@ -193,9 +199,8 @@ def _step_lines(step: "TestCaseResult") -> Iterator[RenderableType]:
         if frame:
             yield Text(frame, style="dim")
     for check in step.failures_and_errors:
-        yield Text.assemble(
-            (_check_name(check), "bold"), ": ", check.message or "no message"
-        )
+        yield Text(_check_name(check), style="bold")
+        yield Padding(Text(check.message or "no message"), (0, 0, 1, 2))
 
 
 def scenario_entry(
@@ -262,16 +267,24 @@ def suite_summary(result: "SuiteResult") -> RenderableType:
     grid.add_row(
         Text("duration", style="dim"), Text(format_duration(result.duration_ms)), "", ""
     )
-    return Gutter(grid, top=1)
+    return Gutter(
+        Group(Rule(Text("Summary", style="bold"), align="left", style="dim"), grid),
+        top=1,
+    )
 
 
 def suite_header(name: str | None, count: int) -> RenderableType:
     """Header line: suite name and scenario count."""
     return Gutter(
-        Text.assemble(
-            (name or "Suite", "bold"),
-            (f"  {count:,} scenario{'' if count == 1 else 's'}", "dim"),
-        )
+        Rule(
+            Text.assemble(
+                (name or "Suite", "bold"),
+                (f"  {count:,} scenario{'' if count == 1 else 's'}", "dim"),
+            ),
+            align="left",
+            style="dim",
+        ),
+        top=1,
     )
 
 
@@ -324,10 +337,15 @@ def suite_end_section(
                 shown += status != "pass"
         if entries:
             yield Gutter(
-                Text.assemble(
-                    (title, f"bold {_GLYPHS[status][1]}"),
-                    (f"  {len(entries):,}", "dim"),
-                )
+                Rule(
+                    Text.assemble(
+                        (title, f"bold {_GLYPHS[status][1]}"),
+                        (f"  {len(entries):,}", "dim"),
+                    ),
+                    align="left",
+                    style=_GLYPHS[status][1],
+                ),
+                top=1,
             )
             yield from entries
     if hidden:

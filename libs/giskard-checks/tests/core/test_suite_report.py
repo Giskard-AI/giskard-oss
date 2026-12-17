@@ -82,7 +82,7 @@ def _report(result: SuiteResult, **kwargs: Any) -> str:
 
 
 def test_header_and_scenario_lines_in_input_order():
-    lines = _report(_suite_result()).splitlines()
+    lines = [ln for ln in _report(_suite_result()).splitlines() if ln.strip()]
     assert "my_suite" in lines[0] and "4 scenarios" in lines[0]
     scenario_lines = [ln for ln in lines if ln.lstrip()[:1] in "✓✗!○"][:4]
     assert [ln.split()[1] for ln in scenario_lines] == ["good", "bad", "boom", "skip"]
@@ -104,6 +104,34 @@ def test_end_sections_failures_and_errors():
     assert 'File "b.py"' in out and 'File "a.py"' not in out  # last frame only
     assert "Category:safety" in out and "other:x" not in out
     assert "Interaction 1" in out  # trace of failed scenarios
+
+
+def test_scenario_rows_stay_on_one_line():
+    long = "x" * 300
+    r = SuiteResult(
+        results=[_scenario("wide", [_bad(long)])],
+        duration_ms=1,
+        suite=Suite(name="s"),
+    )
+    lines = _report(r).splitlines()
+    rows = [ln for ln in lines if ln.lstrip().startswith("✗ wide") and "Eq:" in ln]
+    assert len(rows) == 1 and "…" in rows[0]  # truncated, not wrapped
+    assert long in "".join(ln.strip() for ln in lines)  # full message kept in detail
+
+
+def test_sections_have_title_rules_and_summary():
+    out = _report(_suite_result())
+    for title in ("Failures", "Errors", "Summary"):
+        row = next(ln for ln in out.splitlines() if title in ln)
+        assert "─" in row
+    assert out.index("Failures") < out.index("Errors") < out.index("Summary")
+    assert out.index("Summary") < out.index("pass rate")
+
+
+def test_check_name_and_message_on_separate_lines():
+    lines = _report(_suite_result()).splitlines()
+    i = next(i for i, ln in enumerate(lines) if ln.strip() == "Eq")
+    assert "second line" in "\n".join(lines[i + 1 : i + 4])
 
 
 def test_show_traces_values():
