@@ -1708,7 +1708,9 @@ def test_interact_dict_inputs_round_trip(inputs, escaped):
 
 def test_interact_inputs_keep_type_in_serialization_schema():
     schema = Interact.model_json_schema(mode="serialization")
-    assert "anyOf" in schema["properties"]["inputs"]
+    # The union sits behind the InputsSource alias ref.
+    ref = schema["properties"]["inputs"]["$ref"]
+    assert "anyOf" in schema["$defs"][ref.rsplit("/", 1)[-1]]
 
 
 @pytest.mark.asyncio

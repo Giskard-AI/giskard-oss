@@ -4,6 +4,8 @@ from typing import TYPE_CHECKING, Any, ClassVar, overload
 from giskard.core import Discriminated, discriminated_base
 from pydantic import BaseModel, ConfigDict
 
+from .types import GeneratorType
+
 if TYPE_CHECKING:
     from .interaction import Trace
 
@@ -41,3 +43,12 @@ class InputGenerator[TraceType: "Trace"](Discriminated):  # pyright: ignore[repo
         self, trace: TraceType, input_type: type[Any] | None = None
     ) -> AsyncGenerator[Any, TraceType]:
         raise NotImplementedError
+
+
+type InputsSource[T, TraceType: "Trace[Any, Any]"] = (
+    InputGenerator[TraceType]
+    | GeneratorType[[], T, None]
+    | GeneratorType[[TraceType], T, TraceType]
+)
+"""What ``Interact.inputs`` accepts: an input generator, a static value, or a
+(generator) callable yielding ``T``, optionally taking the trace."""
