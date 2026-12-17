@@ -2,8 +2,8 @@ from .check import Check
 from .exceptions import InputGenerationException, InteractionGenerationError
 from .extraction import resolve
 from .input_transform import (
-    InputTemplate,
     InputTransform,
+    StrInputTemplate,
     TransformedInput,
 )
 from .interaction import Interact, Interaction, InteractionSpec, Trace
@@ -35,7 +35,7 @@ __all__ = [
     "Interact",
     "InputTransform",
     "TransformedInput",
-    "InputTemplate",
+    "StrInputTemplate",
     "Interaction",
     "Check",
     "CheckResult",

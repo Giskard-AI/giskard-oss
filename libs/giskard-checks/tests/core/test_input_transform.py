@@ -2,7 +2,7 @@ from typing import Any, override
 
 import numpy as np
 import pytest
-from giskard.checks import InputTemplate, InputTransform, Trace
+from giskard.checks import InputTransform, StrInputTemplate, Trace
 from giskard.checks.core.input_transform import _OneOf, _Pipe
 from pydantic import TypeAdapter
 
@@ -58,7 +58,7 @@ def test_or_flattens_pipes():
 
 async def test_template_fills_text():
     assert (
-        await InputTemplate(template="Decode: {text}")("hi", RNG, _Trace())
+        await StrInputTemplate(template="Decode: {text}")("hi", RNG, _Trace())
         == "Decode: hi"
     )
 
@@ -77,13 +77,13 @@ async def test_transform_reads_trace_annotations():
 
 
 def test_json_round_trip():
-    pipe = Append(suffix="a") >> InputTemplate(template="T {text}")
+    pipe = Append(suffix="a") >> StrInputTemplate(template="T {text}")
     data = pipe.model_dump(mode="json")
     assert data == {
         "kind": "pipe",
         "steps": [
             {"kind": "test_append", "suffix": "a"},
-            {"kind": "input_template", "template": "T {text}"},
+            {"kind": "str_input_template", "template": "T {text}"},
         ],
     }
     restored = TypeAdapter(InputTransform).validate_python(data)
@@ -92,11 +92,11 @@ def test_json_round_trip():
 
 def test_template_rejects_extra_field():
     with pytest.raises(ValueError):
-        InputTemplate(template="x", bogus=1)  # pyright: ignore[reportCallIssue]
+        StrInputTemplate(template="x", bogus=1)  # pyright: ignore[reportCallIssue]
 
 
 async def test_template_leaves_other_braces_alone():
-    t = InputTemplate(template='{"q": "{text}", "x": {0.__class__}}')
+    t = StrInputTemplate(template='{"q": "{text}", "x": {0.__class__}}')
     assert await t("hi", RNG, _Trace()) == '{"q": "hi", "x": {0.__class__}}'
 
 
@@ -142,7 +142,7 @@ async def test_one_of_chain_is_uniform_over_all_choices():
 
 def test_template_requires_text_placeholder():
     with pytest.raises(ValueError, match="text"):
-        InputTemplate(template="Decode: {txt}")
+        StrInputTemplate(template="Decode: {txt}")
 
 
 def test_pipe_rejects_empty_steps():

@@ -5,10 +5,10 @@ from typing import Any, override
 import numpy as np
 import pytest
 from giskard.checks import (
-    InputTemplate,
     InputTransform,
     Interact,
     Scenario,
+    StrInputTemplate,
     Trace,
     TransformedInput,
     WithSpy,
@@ -64,11 +64,11 @@ async def collect(gen: AsyncGenerator[str, _Trace]) -> list[str]:
 
 
 def test_ror_builds_transformed_and_or_appends():
-    t = "x" >> Upper() >> InputTemplate(template="<{text}>")
+    t = "x" >> Upper() >> StrInputTemplate(template="<{text}>")
     assert isinstance(t, TransformedInput)
     assert t.inputs == "x"
     assert isinstance(t.transform, _Pipe)
-    assert [type(s) for s in t.transform.steps] == [Upper, InputTemplate]
+    assert [type(s) for s in t.transform.steps] == [Upper, StrInputTemplate]
 
 
 async def test_string_input():
@@ -103,18 +103,6 @@ async def test_input_generator_inner():
 
     out = await collect(TransformedInput(inputs=Inner(), transform=Upper())(_Trace()))
     assert out == ["P", "Q"]
-
-
-def test_unknown_kind_raises():
-    with pytest.raises(ValueError):
-        TransformedInput(inputs="x", transform="nope")  # pyright: ignore[reportArgumentType]
-
-
-def test_string_shorthand_resolves():
-    assert isinstance(
-        TransformedInput(inputs="x", transform="test_t_upper").transform,  # pyright: ignore[reportArgumentType]
-        Upper,
-    )
 
 
 @InputTransform.register("test_t_int_to_str")
@@ -184,7 +172,7 @@ async def test_scenario_binds_target_and_records_transformed_input():
 
     result = await (
         Scenario("s")
-        .interact("hi" >> Upper() >> InputTemplate(template="<{text}>"))
+        .interact("hi" >> Upper() >> StrInputTemplate(template="<{text}>"))
         .run(target)
     )
     assert seen == ["<HI>"]
@@ -206,9 +194,9 @@ async def test_failing_transform_errors_and_target_not_called():
 
 
 def test_ror_with_pipe():
-    t = "x" >> (Upper() >> InputTemplate(template="<{text}>"))
+    t = "x" >> (Upper() >> StrInputTemplate(template="<{text}>"))
     assert isinstance(t, TransformedInput)
-    assert [type(s) for s in t.transform.steps] == [Upper, InputTemplate]  # pyright: ignore[reportAttributeAccessIssue]
+    assert [type(s) for s in t.transform.steps] == [Upper, StrInputTemplate]  # pyright: ignore[reportAttributeAccessIssue]
 
 
 async def test_callable_and_generators_through_scenario():
@@ -258,7 +246,7 @@ def test_scenario_json_round_trip():
     s = Scenario("s").interact(
         TransformedInput(
             inputs="hi",
-            transform=Upper() >> InputTemplate(template="D: {text}"),
+            transform=Upper() >> StrInputTemplate(template="D: {text}"),
             seed=42,
         )
     )
@@ -268,7 +256,9 @@ def test_scenario_json_round_trip():
     assert step_inputs["transform"]["kind"] == "pipe"
     assert Scenario.model_validate(dumped).model_dump(mode="json") == dumped
     assert TypeAdapter(InputGenerator).validate_python(step_inputs) == TransformedInput(
-        inputs="hi", transform=Upper() >> InputTemplate(template="D: {text}"), seed=42
+        inputs="hi",
+        transform=Upper() >> StrInputTemplate(template="D: {text}"),
+        seed=42,
     )
 
 
@@ -350,3 +340,17 @@ async def test_one_of_multi_turn_picks_per_turn_and_is_seeded():
     assert set(out) == {"A", "a*"}  # both choices used across turns
     assert out == await collect(make(0)(_Trace()))  # same seed, same picks
     assert out != await collect(make(1)(_Trace()))
+
+
+@InputTransform.register("test_t_stop")
+class StopIt(InputTransform[str, str]):
+    @override
+    async def __call__(
+        self, text: str, rng: np.random.Generator, trace: Trace[Any, Any]
+    ) -> str:
+        raise StopAsyncIteration
+
+
+async def test_transform_stop_async_iteration_is_not_swallowed():
+    with pytest.raises(Exception):
+        await collect(("x" >> StopIt())(_Trace()))

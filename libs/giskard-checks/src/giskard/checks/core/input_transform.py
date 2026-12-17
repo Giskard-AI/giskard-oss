@@ -4,20 +4,12 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast, override
 import numpy as np
 from giskard.checks.utils.injectable import ValueGenerator
 from giskard.core import Discriminated, discriminated_base
-from pydantic import ConfigDict, Field, TypeAdapter, field_validator
+from pydantic import ConfigDict, Field, field_validator
 
-from .input_generator import InputGenerator
-from .types import GeneratorType
+from .input_generator import InputGenerator, InputsSource
 
 if TYPE_CHECKING:
     from .interaction import Trace
-
-
-type _Inputs[T, TraceType: "Trace[Any, Any]"] = (
-    InputGenerator[TraceType]
-    | GeneratorType[[], T, None]
-    | GeneratorType[[TraceType], T, TraceType]
-)
 
 
 @discriminated_base
@@ -103,7 +95,7 @@ class InputTransform[InT, OutT](Discriminated):
         return _OneOf(choices=[*left, *right])
 
     def __rrshift__[TraceType: "Trace[Any, Any]"](
-        self, inputs: _Inputs[InT, TraceType]
+        self, inputs: InputsSource[InT, TraceType]
     ) -> "TransformedInput[InT, OutT, TraceType]":
         """Build a ``TransformedInput`` from ``inputs >> transform``.
 
@@ -197,8 +189,8 @@ class _OneOf[InT, OutT](InputTransform[InT, OutT]):
         )
 
 
-@InputTransform.register("input_template")
-class InputTemplate(InputTransform[str, str]):
+@InputTransform.register("str_input_template")
+class StrInputTemplate(InputTransform[str, str]):
     """Fill ``{text}`` in ``template`` with the input."""
 
     template: str
@@ -243,21 +235,15 @@ class TransformedInput[InT, OutT, TraceType: "Trace[Any, Any]"](
     """Send ``inputs`` through ``transform``; the trace records the transformed value.
 
     ``inputs`` takes whatever ``Interact.inputs`` takes, yielding ``InT``.
-    ``transform`` is an ``InputTransform[InT, OutT]``, or the kind name of a
-    registered transform that takes no parameters. ``seed`` seeds the rng,
+    ``transform`` is an ``InputTransform[InT, OutT]``. ``seed`` seeds the rng,
     restarted on every call of the generator.
     """
 
-    inputs: _Inputs[InT, TraceType] = Field(..., description="The inputs to transform.")
+    inputs: InputsSource[InT, TraceType] = Field(
+        ..., description="The inputs to transform."
+    )
     transform: InputTransform[InT, OutT]
     seed: int | None = None
-
-    @field_validator("transform", mode="before")
-    @classmethod
-    def _resolve_kind_shorthand(cls, value: object) -> object:
-        if isinstance(value, str):
-            return TypeAdapter(InputTransform).validate_python({"kind": value})
-        return value
 
     def __or__(self, other: object) -> "TransformedInput[InT, OutT, TraceType]":
         """Reject ``inputs >> A | B``: ``>>`` binds tighter than ``|``.
@@ -317,11 +303,18 @@ class TransformedInput[InT, OutT, TraceType: "Trace[Any, Any]"](
             ValueGenerator(self.inputs, {"trace", "input_type"}),
         )(trace=trace, input_type=None)
         try:
-            value = await anext(generator)
+            # Only reads from the inner generator may end the loop: a
+            # StopAsyncIteration raised by the transform must surface.
+            try:
+                value = await anext(generator)
+            except StopAsyncIteration:
+                return
             while True:
-                trace = yield await self.transform(value, rng, trace)
-                value = await generator.asend(trace)
-        except StopAsyncIteration:
-            return
+                transformed = await self.transform(value, rng, trace)
+                trace = yield transformed
+                try:
+                    value = await generator.asend(trace)
+                except StopAsyncIteration:
+                    return
         finally:
             await generator.aclose()

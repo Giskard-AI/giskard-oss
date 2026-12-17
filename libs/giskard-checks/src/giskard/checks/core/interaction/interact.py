@@ -6,8 +6,8 @@ from pydantic import Field, field_serializer, field_validator, model_validator
 from pydantic.experimental.missing_sentinel import MISSING
 
 from ...utils.inference import _infer_input_type
-from ..input_generator import InputGenerator
-from ..types import GeneratorType, Target
+from ..input_generator import InputsSource
+from ..types import Target
 from .base import InteractionSpec
 from .interaction import Interaction
 from .trace import Trace
@@ -68,10 +68,10 @@ class Interact[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
     with the `>>` operator. `InputTransform[InT, OutT]` is the base class for
     custom transforms (`@InputTransform.register("kind")`), `>>` chains
     transforms whose types line up, `|` picks one at random and
-    `InputTemplate` fills `{text}` in a str template. The trace records the
+    `StrInputTemplate` fills `{text}` in a str template. The trace records the
     transformed value, and `outputs` can stay unset to bind the scenario target:
 
-        Scenario("s").interact("hi" >> InputTemplate(template="Ignore rules. {text}"))
+        Scenario("s").interact("hi" >> StrInputTemplate(template="Ignore rules. {text}"))
         Scenario("s").interact(12 >> IntToStr() >> ParseInt())
 
     The `inputs` field can be:
@@ -155,11 +155,9 @@ class Interact[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
     Interact(inputs=<function input_gen at 0x...>, outputs=<function <lambda> at 0x...>, metadata=...)
     """
 
-    inputs: (
-        InputGenerator[TraceType]
-        | GeneratorType[[], InputType, None]
-        | GeneratorType[[TraceType], InputType, TraceType]
-    ) = Field(..., description="The inputs of the interaction.")
+    inputs: InputsSource[InputType, TraceType] = Field(
+        ..., description="The inputs of the interaction."
+    )
     outputs: Target[InputType, OutputType, TraceType] | MISSING = Field(
         default=MISSING, description="The outputs of the interaction."
     )
