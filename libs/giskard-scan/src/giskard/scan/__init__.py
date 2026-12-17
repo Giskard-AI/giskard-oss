@@ -6,7 +6,6 @@ from giskard.agents import add_prompts_path
 from giskard.core.utils import get_lib_version
 
 from .catalog import generate_suite
-from .generators.adversarial import AdversarialScenarioGenerator
 from .generators.base import (
     DEFAULT_TARGET_MODE,
     LocalDatasetScenarioGenerator,
@@ -46,7 +45,6 @@ __all__ = [
     "list_scan_items",
     "ScenarioGenerator",
     "LocalDatasetScenarioGenerator",
-    "AdversarialScenarioGenerator",
     "CrescendoAttackScenarioGenerator",
     "GCGInjectionScenarioGenerator",
     "GOATAttackScenarioGenerator",
