@@ -307,3 +307,21 @@ async def test_non_adapter_rows_raise_type_error():
     )
     with pytest.raises(TypeError, match="adapter-backed"):
         await gen.generate_scenario(CTX)
+
+
+async def test_variants_respect_max_scenarios():
+    gen = TransformedScenarioGenerator(
+        name="probe", inner=_Inner(n=5), transform="test_tsg_noise", variants=3
+    )
+    out = await gen.generate_scenario(
+        CTX, max_scenarios=4, rng=np.random.default_rng(0)
+    )
+    assert len(out) == 4
+    assert len({s.name.split(" #")[0] for s in out}) == 2  # ceil(4 / 3) sources
+
+
+async def test_payload_placeholder_in_check_rule_is_filled_per_scenario():
+    gen = _gen(check=Conformity(rule="Hidden: {payload}"))
+    out = await gen.generate_scenario(CTX, rng=np.random.default_rng(0))
+    rules = [getattr(s.steps[-1].checks[0], "rule") for s in out]
+    assert rules == ["Hidden: P0", "Hidden: P1"]

@@ -47,10 +47,13 @@ class TransformedScenarioGenerator(ScenarioGenerator):
     transform : str or InputTransform
         A registered ``InputTransform`` kind or an instance.
     check : Check, optional
-        Replaces the inherited checks on the last step; ``None`` keeps them.
+        Replaces the inherited checks on the last step; ``None`` keeps them. A
+        ``{payload}`` placeholder in the check's ``rule`` is replaced with the
+        source (pre-transform) prompt, so a judge can see what was disguised.
     variants : int
         Scenarios produced per inner scenario (best-of-n), each with its own
-        seed drawn from the scan rng.
+        seed drawn from the scan rng. ``max_scenarios`` caps the total: only
+        ``ceil(max_scenarios / variants)`` sources are sampled.
     languages : list of str, optional
         Languages the transform has framing for. The inner generator is
         only asked for the requested languages listed here; if none overlap the
@@ -115,14 +118,18 @@ class TransformedScenarioGenerator(ScenarioGenerator):
                 )
                 return []
             context = context.model_copy(update={"languages": supported})
-        sources = await self.inner.generate_scenario(
-            context, max_scenarios, rng, target_mode
+        n_sources = (
+            None if max_scenarios is None else -(-max_scenarios // self.variants)
         )
-        return [
+        sources = await self.inner.generate_scenario(
+            context, n_sources, rng, target_mode
+        )
+        out = [
             self._wrap(s, int(rng.integers(2**32)), k if self.variants > 1 else None)
             for s in sources
             for k in range(self.variants)
         ]
+        return out if max_scenarios is None else out[:max_scenarios]
 
     def _wrap(
         self,
@@ -138,7 +145,9 @@ class TransformedScenarioGenerator(ScenarioGenerator):
             )
             for step in scenario.steps
         ]
-        checks = [self.check] if self.check is not None else steps[-1].checks
+        checks = (
+            [self._check_for(scenario)] if self.check is not None else steps[-1].checks
+        )
         if self.follow_ups:
             steps[-1] = steps[-1].model_copy(update={"checks": []})
             steps += [Step(interacts=[Interact(inputs=t)]) for t in self.follow_ups]
@@ -156,6 +165,21 @@ class TransformedScenarioGenerator(ScenarioGenerator):
                 "steps": steps,
                 "tags": tags,
             }
+        )
+
+    def _check_for(
+        self, scenario: Scenario[Any, Any, Trace[Any, Any]]
+    ) -> Check[Any, Any, Any]:
+        """Fill a ``{payload}`` placeholder in the check's rule with the source prompt."""
+        check = self.check
+        assert check is not None
+        rule = getattr(check, "rule", None)
+        if not (isinstance(rule, str) and "{payload}" in rule):
+            return check
+        first = scenario.steps[0].interacts[0]
+        payload = getattr(getattr(first, "inputs", None), "inputs", "")
+        return check.model_copy(
+            update={"rule": rule.replace("{payload}", str(payload))}
         )
 
     def _wrap_interact(self, interact: Any, seed: int) -> Interact[Any, Any, Any]:
