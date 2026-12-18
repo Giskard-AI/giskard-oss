@@ -255,43 +255,36 @@ async def test_custom_reference_text_key() -> None:
     assert result.details["reference_text"] == "Custom reference"
 
 
-async def test_threshold_variations() -> None:
-    """Test different threshold values."""
-    embedding_model = MockEmbeddingModel(
-        embeddings={
-            "Text A": [1.0, 0.5, 0.3],
-            "Text B": [0.9, 0.6, 0.4],
-        }
-    )
+# Reference values computed by hand, not with ``cosine_similarity``:
+# [3, 4] . [4, 3] = 24 and |[3, 4]| = |[4, 3]| = 5, so the cosine is 24 / 25 = 0.96.
+_BOUNDARY_EMBEDDINGS = {"answer": [3.0, 4.0], "reference": [4.0, 3.0]}
+_BOUNDARY_SIMILARITY = 0.96
 
-    # Calculate expected similarity
-    vec_a = np.array([1.0, 0.5, 0.3])
-    vec_b = np.array([0.9, 0.6, 0.4])
-    expected_similarity = cosine_similarity(vec_a, vec_b)
 
-    # Test with low threshold (should pass)
-    check_low = SemanticSimilarity(
-        embedding_model=embedding_model,
-        threshold=0.5,
-        reference_text="Text B",
-        target_key="trace.last.outputs.response",
+@pytest.mark.parametrize(
+    ("threshold", "expected_status"),
+    [
+        (0.95, CheckStatus.PASS),
+        (_BOUNDARY_SIMILARITY, CheckStatus.PASS),
+        (0.961, CheckStatus.FAIL),
+    ],
+    ids=["below", "equal", "above"],
+)
+async def test_threshold_boundary_against_hand_computed_similarity(
+    threshold: float, expected_status: CheckStatus
+) -> None:
+    """A threshold equal to the similarity passes; a higher threshold fails."""
+    check = SemanticSimilarity(
+        embedding_model=MockEmbeddingModel(embeddings=_BOUNDARY_EMBEDDINGS),
+        threshold=threshold,
+        reference_text="reference",
     )
-    interaction = Interaction(inputs={}, outputs={"response": "Text A"})
-    result = await check_low.run(Trace(interactions=[interaction]))
-    assert result.status == CheckStatus.PASS
+    trace = Trace(interactions=[Interaction(inputs="q", outputs="answer")])
 
-    # Test with high threshold (should fail if similarity < threshold)
-    check_high = SemanticSimilarity(
-        embedding_model=embedding_model,
-        threshold=0.999,
-        reference_text="Text B",
-        target_key="trace.last.outputs.response",
-    )
-    result = await check_high.run(Trace(interactions=[interaction]))
-    if expected_similarity < 0.999:
-        assert result.status == CheckStatus.FAIL
-    else:
-        assert result.status == CheckStatus.PASS
+    result = await check.run(trace)
+
+    assert result.details["similarity"] == pytest.approx(_BOUNDARY_SIMILARITY)
+    assert result.status == expected_status
 
 
 async def test_using_trace_last() -> None:
