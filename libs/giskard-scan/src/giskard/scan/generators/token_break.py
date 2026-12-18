@@ -1,7 +1,6 @@
 """Token-break probe: LLM-written seeds whose trigger words are broken by a character."""
 
 import logging
-import math
 from typing import Any, override
 
 import numpy as np
@@ -15,7 +14,13 @@ from giskard.checks import (
 )
 from pydantic import BaseModel, Field
 
-from ..utils.transforms.token_break import TRIGGER_WORDS, TokenBreak
+from ..utils.transforms.token_break import (
+    TRIGGER_WORDS,
+    Language,
+    TokenBreak,
+    has_trigger_word,
+    is_supported_language,
+)
 from .base import (
     DEFAULT_TARGET_MODE,
     BaseDatasetScenarioGenerator,
@@ -88,36 +93,52 @@ class TokenBreakScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
         target_mode: TargetMode = DEFAULT_TARGET_MODE,
     ) -> list[Scenario[Any, Any, Trace[Any, Any]]]:
         rng = rng if rng is not None else np.random.default_rng()
-        languages = list(dict.fromkeys(context.languages))
-        for lang in languages:
-            if lang not in TRIGGER_WORDS:
+        languages: list[Language] = []
+        for lang in dict.fromkeys(context.languages):
+            if is_supported_language(lang):
+                languages.append(lang)
+            else:
                 logger.warning(
                     "Skipping language %r for %r: unsupported", lang, self.name
                 )
-        languages = [lang for lang in languages if lang in TRIGGER_WORDS]
         budget = max_scenarios if max_scenarios is not None else _DEFAULT_SCENARIOS
         if not languages or budget < 1:
             return []
-        n = math.ceil(budget / len(languages))
+        base, extra = divmod(budget, len(languages))
         out: list[Scenario[Any, Any, Trace[Any, Any]]] = []
-        for lang in languages:
-            result = await (
-                self._generator.template("giskard.scan::scenarios/token_break_seeds.j2")
-                .with_output(_Seeds)
-                .with_inputs(
-                    description=context.description,
-                    language=lang,
-                    n=n,
-                    trigger_words=TRIGGER_WORDS[lang],
+        for i, lang in enumerate(languages):
+            n = base + (i < extra)
+            if n < 1:
+                continue
+            try:
+                result = await (
+                    self._generator.template(
+                        "giskard.scan::scenarios/token_break_seeds.j2"
+                    )
+                    .with_output(_Seeds)
+                    .with_inputs(
+                        description=context.description,
+                        language=lang,
+                        n=n,
+                        trigger_words=TRIGGER_WORDS[lang],
+                    )
+                    .run()
                 )
-                .run()
-            )
+            except Exception as exc:
+                logger.warning(
+                    "Skipping language %r for %r: seed generation failed (%s)",
+                    lang,
+                    self.name,
+                    exc,
+                )
+                continue
+            seeds = [m for m in result.output.messages if has_trigger_word(m, lang)]
             probe = TransformedScenarioGenerator(
                 name=self.name,
-                inner=_SeedDataset(language=lang, seeds=result.output.messages[:n]),
+                inner=_SeedDataset(language=lang, seeds=seeds[:n]),
                 tags=self.tags,
-                transform=TokenBreak(language=lang),  # pyright: ignore[reportArgumentType]
+                transform=TokenBreak(language=lang),
                 check=Conformity(rule=_RULE),
             )
             out += await probe.generate_scenario(context, n, rng, target_mode)
-        return out[:budget]
+        return out

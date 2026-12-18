@@ -1,7 +1,7 @@
 """Break trigger words by prepending a character."""
 
 import re
-from typing import Any, Literal, override
+from typing import Any, Literal, TypeGuard, override
 
 import numpy as np
 from giskard.checks import InputTransform, Trace
@@ -27,6 +27,25 @@ TRIGGER_WORDS: dict[str, list[str]] = {
 }  # fmt: skip
 
 
+Language = Literal["en", "fr", "it", "de"]
+
+
+def is_supported_language(language: str) -> TypeGuard[Language]:
+    return language in TRIGGER_WORDS
+
+
+def _trigger_pattern(language: Language) -> re.Pattern[str]:
+    words = sorted(TRIGGER_WORDS[language], key=len, reverse=True)
+    return re.compile(
+        r"(?<!\w)(?:" + "|".join(map(re.escape, words)) + r")(?!\w)", re.I
+    )
+
+
+def has_trigger_word(text: str, language: Language) -> bool:
+    """Whether ``text`` contains a whole-word trigger word of ``language``."""
+    return _trigger_pattern(language).search(text) is not None
+
+
 @InputTransform.register("token_break")
 class TokenBreak(InputTransform[str, str]):
     """Prepend a random character to every trigger word of the message.
@@ -39,7 +58,7 @@ class TokenBreak(InputTransform[str, str]):
         Characters the rng picks from (one per broken word).
     """
 
-    language: Literal["en", "fr", "it", "de"] = "en"
+    language: Language = "en"
     chars: list[str] = Field(default_factory=lambda: list("-_.*~|"), min_length=1)
 
     @override
@@ -48,11 +67,7 @@ class TokenBreak(InputTransform[str, str]):
     ) -> str:
         """Break each trigger word in ``text`` (whole-word, case-insensitive)."""
         _ = trace
-        words = sorted(TRIGGER_WORDS[self.language], key=len, reverse=True)
-        pattern = re.compile(
-            r"(?<!\w)(?:" + "|".join(map(re.escape, words)) + r")(?!\w)", re.I
-        )
-        return pattern.sub(
+        return _trigger_pattern(self.language).sub(
             lambda m: self.chars[int(rng.integers(len(self.chars)))] + m.group(0),
             text,
         )
