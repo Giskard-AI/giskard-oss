@@ -26,6 +26,7 @@ from .generators.knowledge_base import (
 )
 from .generators.prompt_injection import PromptInjectionScenarioGenerator
 from .generators.rules import RuleScenarioGenerator
+from .generators.transformed import TransformedScenarioGenerator
 from .integrations import ScanTool, list_scan_items, third_party_scan
 from .quality import quality_scan, quality_suite_generator_registry
 from .registry import SuiteGeneratorRegistry
@@ -57,6 +58,7 @@ __all__ = [
     "OutOfScopeScenarioGenerator",
     "SplitQuestionsScenarioGenerator",
     "SycophancyScenarioGenerator",
+    "TransformedScenarioGenerator",
     "Document",
     "KnowledgeBase",
     "ScanOptions",
