@@ -1,5 +1,6 @@
 from typing import cast
 
+import pytest
 from giskard.checks import CheckStatus, Groundedness, Interaction, Trace
 
 from ..testing_utils import MockJudgeGenerator as MockGenerator
@@ -359,4 +360,29 @@ async def test_trace_last_with_empty_trace() -> None:
     assert result.status == CheckStatus.ERROR
     assert result.errored
     assert "answer key" in (result.message or "")
+    assert len(generator.calls) == 0
+
+
+@pytest.mark.parametrize(
+    ("outputs", "context", "missing"),
+    [
+        (None, ["Paris is the capital of France."], "answer key"),
+        ("Paris is the capital of France.", None, "context key"),
+    ],
+    ids=["none-answer", "none-context"],
+)
+async def test_none_input_returns_error_without_judge(
+    outputs: str | None, context: list[str] | None, missing: str
+) -> None:
+    """A key that resolves to ``None`` errors instead of judging the text "None"."""
+    generator = MockGenerator(passed=False, reason="Judge must not run.")
+    groundedness = Groundedness(generator=generator)
+    interaction = Interaction(
+        inputs={"query": "Test"}, outputs=outputs, metadata={"context": context}
+    )
+
+    result = await groundedness.run(Trace(interactions=[interaction]))
+
+    assert result.status == CheckStatus.ERROR
+    assert missing in (result.message or "")
     assert len(generator.calls) == 0
