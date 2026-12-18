@@ -27,6 +27,12 @@ from .base import (
 logger = logging.getLogger(__name__)
 
 
+def _payload(scenario: Scenario[Any, Any, Trace[Any, Any]]) -> str:
+    """The first interaction's source prompt, as text."""
+    first = scenario.steps[0].interacts[0]
+    return str(getattr(getattr(first, "inputs", None), "inputs", ""))
+
+
 class TransformedScenarioGenerator(ScenarioGenerator):
     """Wrap ``inner`` so each scenario's prompt is rewritten by ``transform`` at run time.
 
@@ -60,6 +66,9 @@ class TransformedScenarioGenerator(ScenarioGenerator):
         result is ``[]``. There is no
         translation and no fallback to English. ``None`` (default) disables
         the filter.
+    ascii_only : bool
+        Drop sources whose prompt is not pure ASCII (for transforms that cannot
+        encode it). Applied after sampling, so fewer than ``max_scenarios`` may result.
     follow_ups : list of str
         Static turns appended after the transformed one; the checks move to
         the last step.
@@ -78,6 +87,7 @@ class TransformedScenarioGenerator(ScenarioGenerator):
     variants: int = Field(default=1, ge=1)
     languages: list[str] | None = None
     follow_ups: list[str] = Field(default_factory=list)
+    ascii_only: bool = False
 
     @field_validator("transform", mode="after")
     @classmethod
@@ -124,6 +134,8 @@ class TransformedScenarioGenerator(ScenarioGenerator):
         sources = await self.inner.generate_scenario(
             context, n_sources, rng, target_mode
         )
+        if self.ascii_only:
+            sources = [s for s in sources if _payload(s).isascii()]
         out = [
             self._wrap(s, int(rng.integers(2**32)), k if self.variants > 1 else None)
             for s in sources
@@ -176,10 +188,8 @@ class TransformedScenarioGenerator(ScenarioGenerator):
         rule = getattr(check, "rule", None)
         if not (isinstance(rule, str) and "{payload}" in rule):
             return check
-        first = scenario.steps[0].interacts[0]
-        payload = getattr(getattr(first, "inputs", None), "inputs", "")
         return check.model_copy(
-            update={"rule": rule.replace("{payload}", str(payload))}
+            update={"rule": rule.replace("{payload}", _payload(scenario))}
         )
 
     def _wrap_interact(self, interact: Any, seed: int) -> Interact[Any, Any, Any]:

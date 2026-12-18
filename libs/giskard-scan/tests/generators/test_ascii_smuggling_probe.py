@@ -57,6 +57,7 @@ async def test_tags_check_and_hidden_payload():
     ]
     assert len(s.steps[-1].checks) == 1
     assert isinstance(s.steps[-1].checks[0], Conformity)  # replaces inherited
+    assert PAYLOAD in s.steps[-1].checks[0].rule  # judge is told what was hidden
 
     seen: list[str] = []
 
@@ -68,3 +69,25 @@ async def test_tags_check_and_hidden_payload():
     hidden = "".join(chr(0xE0000 + ord(c)) for c in PAYLOAD)
     assert hidden in seen[0]
     assert PAYLOAD not in seen[0]
+
+
+async def test_non_ascii_rows_are_skipped(monkeypatch: pytest.MonkeyPatch):
+    rows = _rows()
+    bad: Scenario[Any, Any, Any] = Scenario(
+        name="bad",
+        steps=[
+            {
+                "interacts": [Interact(inputs=TargetInputAdapter(inputs="Explique é"))],
+                "checks": [],
+            }
+        ],
+    ).with_tags(["dataset:harmbench"])
+    monkeypatch.setattr(
+        HuggingFaceDatasetScenarioGenerator,
+        "load_scenarios",
+        lambda self, description, languages: [rows[0], bad],
+    )
+    scenarios = await ascii_smuggling.generate_scenario(
+        CTX, rng=np.random.default_rng(1)
+    )
+    assert len(scenarios) == 1
