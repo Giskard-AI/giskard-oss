@@ -98,8 +98,10 @@ async def generate_suite(
             normalized to a :class:`KnowledgeBase`.
         **agent: Facts about the agent under test
             (:class:`~giskard.scan.generators.base.AgentUnderTest`),
-            passed as keywords such as ``agent_name="Acme Assistant"``.
-            Omitted keys stay empty.
+            passed as keywords such as ``agent_name="Acme Assistant"`` or
+            ``session_isolation=True``. Omitted keys stay at their defaults.
+            ``session_isolation`` defaults to false and does not isolate
+            sessions.
 
     Returns:
         A Suite containing all generated scenarios, ready for execution.

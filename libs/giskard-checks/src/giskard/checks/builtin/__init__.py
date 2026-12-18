@@ -11,7 +11,7 @@ from .comparison import (
 )
 
 # Import other builtin checks (staying in builtin)
-from .composition import AllOf, AnyOf, Not
+from .composition import AllOf, AnyOf, Not, Require
 from .fn import FnCheck, from_fn
 from .json_valid import JsonValid
 from .max_length import MaxLength
@@ -24,6 +24,7 @@ __all__ = [
     "AllOf",
     "AnyOf",
     "Not",
+    "Require",
     "from_fn",
     "FnCheck",
     "JsonValid",

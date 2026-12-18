@@ -5,6 +5,7 @@ This module provides checks for text matching:
 - RegexMatching: Regular expression pattern matching
 """
 
+import json
 from abc import ABC, abstractmethod
 from typing import Any, Self, override
 
@@ -39,6 +40,10 @@ class TextBasedCheck[InputType, OutputType, TraceType: Trace](  # pyright: ignor
         JSONPath expression to extract the text from the trace. Defaults to
         "trace.last.outputs" which extracts the last interaction's outputs.
     """
+
+    def _coerce_text(self, text: Any) -> Any:
+        """Return the subject text. Subclasses may stringify non-strings."""
+        return text
 
     text: str | MISSING = Field(
         default=MISSING,
@@ -85,6 +90,8 @@ class TextBasedCheck[InputType, OutputType, TraceType: Trace](  # pyright: ignor
             key=matcher_key,
             value=matcher_value,
         )
+        if not isinstance(text, NoMatch):
+            text = self._coerce_text(text)
 
         details = {"text": text, matcher_name: matcher}
 
@@ -180,6 +187,10 @@ class StringMatching[InputType, OutputType, TraceType: Trace](  # pyright: ignor
     case_sensitive : bool
         If True, matching is case-sensitive. If False, both text and keyword
         are converted to lowercase before comparison. Defaults to True.
+    search_serialized : bool
+        When True, a non-string subject is searched as JSON. Use it to scan a
+        whole session, including nested tool arguments and results. When
+        False, a non-string subject is an error. Defaults to False.
 
     Examples
     --------
@@ -222,6 +233,20 @@ class StringMatching[InputType, OutputType, TraceType: Trace](  # pyright: ignor
         default=True,
         description="If True, matching is case-sensitive. If False, both strings are lowercased before comparison.",
     )
+    search_serialized: bool = Field(
+        default=False,
+        description=(
+            "When True, search the JSON form of a non-string subject so nested "
+            "tool arguments and results are included. When False, a non-string "
+            "subject is an error."
+        ),
+    )
+
+    @override
+    def _coerce_text(self, text: Any) -> Any:
+        if not self.search_serialized or isinstance(text, str):
+            return text
+        return json.dumps(text, default=str, ensure_ascii=False, sort_keys=True)
 
     @model_validator(mode="after")
     def validate_keyword_or_keyword_key(self) -> Self:
