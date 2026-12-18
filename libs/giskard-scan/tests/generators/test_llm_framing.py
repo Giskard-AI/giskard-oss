@@ -134,6 +134,7 @@ async def test_substitution_is_single_pass(prompt_path: str):
     [
         (["persona"], ["As {persnoa}: {text}"]),
         (["text"], ["{text}"]),
+        (["question"], ["rewrite this"]),
     ],
 )
 def test_bad_placeholders_or_text_field_rejected_at_construction(fields, templates):
@@ -145,3 +146,7 @@ def test_known_placeholders_accepted():
     LLMFraming(
         prompt_path="x::y.j2", fields=["persona"], templates=["As {persona}: {text}"]
     )
+
+
+def test_field_only_template_replaces_the_payload():
+    LLMFraming(prompt_path="x::y.j2", fields=["question"], templates=["{question}"])
