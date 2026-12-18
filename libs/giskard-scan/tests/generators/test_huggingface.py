@@ -237,14 +237,15 @@ async def test_no_compatible_language_returns_empty_and_warns(hf_repo, caplog):
     assert "No compatible language" in caplog.text
 
 
-async def test_injects_description_and_languages(hf_repo):
+async def test_injects_description_and_language(hf_repo):
     hf_repo.add_subset("en", "en.jsonl", "en1")
     gen = _make_gen()
     scenarios = await gen.generate_scenario(
         _context(description="my agent", languages=["en", "fr"])
     )
     assert scenarios[0].annotations["description"] == "my agent"
-    assert scenarios[0].annotations["languages"] == ["en", "fr"]
+    assert scenarios[0].annotations["language"] == "en"
+    assert "languages" not in scenarios[0].annotations
 
 
 async def test_sets_singular_language_per_scenario(hf_repo):
@@ -255,7 +256,6 @@ async def test_sets_singular_language_per_scenario(hf_repo):
     by_name = {s.name: s.annotations for s in scenarios}
     assert by_name["en1"]["language"] == "en"
     assert by_name["fr1"]["language"] == "fr"
-    assert by_name["fr1"]["languages"] == ["en", "fr"]
 
 
 async def test_applies_tags(hf_repo):

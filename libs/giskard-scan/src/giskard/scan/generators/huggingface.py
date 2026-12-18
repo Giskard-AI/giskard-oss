@@ -98,7 +98,7 @@ class HuggingFaceDatasetScenarioGenerator(BaseDatasetScenarioGenerator):
     """Scenario generator backed by a Hugging Face dataset.
 
     Loads scenarios from a Hugging Face dataset repository and annotates them
-    with the caller-supplied ``description`` and ``languages``.
+    with the caller-supplied ``description`` and the subset's ``language``.
 
     The dataset must declare one *subset* (config) per language in its dataset
     card, named by the BCP-47 language code (e.g. a ``"en"`` config). Available
@@ -159,7 +159,6 @@ class HuggingFaceDatasetScenarioGenerator(BaseDatasetScenarioGenerator):
                             self._parse_scenarios(
                                 f,
                                 description=description,
-                                languages=languages,
                                 source=f"{self.repo_id}/{repo_file}",
                                 language=language,
                             )
