@@ -6,11 +6,11 @@ from typing import Any, override
 import numpy as np
 from giskard.checks import (
     Check,
-    DatasetInputGenerator,
     InputTransform,
     Interact,
     Scenario,
     Step,
+    TargetInputAdapter,
     Trace,
     TransformedInput,
 )
@@ -44,7 +44,7 @@ class TransformedScenarioGenerator(ScenarioGenerator):
         Probe name, prefixed to each scenario name.
     inner : ScenarioGenerator
         Source scenario generator; its steps must use
-        :class:`~giskard.checks.DatasetInputGenerator` prompts.
+        :class:`~giskard.checks.TargetInputAdapter` inputs.
     transform : str or InputTransform
         A registered ``InputTransform`` kind or an instance.
     check : Check, optional
@@ -164,13 +164,16 @@ class TransformedScenarioGenerator(ScenarioGenerator):
     def _wrap_interact(self, interact: Any, seed: int) -> Interact[Any, Any, Any]:
         if not (
             isinstance(interact, Interact)
-            and isinstance(interact.inputs, DatasetInputGenerator)
+            and isinstance(interact.inputs, TargetInputAdapter)
         ):
             raise TypeError(
-                "Transformed probes expect dataset-backed prompts "
-                f"(Interact with DatasetInputGenerator), got {type(interact).__name__}"
+                "Transformed probes expect adapter-backed prompts "
+                f"(Interact with TargetInputAdapter), got {type(interact).__name__}"
             )
+        adapter = interact.inputs
         wrapped = TransformedInput(
-            inputs=interact.inputs, transform=self._transform(), seed=seed
+            inputs=adapter.inputs, transform=self._transform(), seed=seed
         )
-        return interact.model_copy(update={"inputs": wrapped})
+        return interact.model_copy(
+            update={"inputs": adapter.model_copy(update={"inputs": wrapped})}
+        )

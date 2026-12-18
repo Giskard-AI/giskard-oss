@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 from collections.abc import Iterable
 from pathlib import Path
@@ -115,6 +116,27 @@ class ScenarioGenerator(BaseModel):
 _DATA_DIR = Path(__file__).parent / "data"
 
 
+def _rewrite_legacy_inputs(node: Any) -> Any:
+    """Turn published ``dataset_input`` rows into ``target_input_adapter``.
+
+    The Hugging Face datasets still serialize every input as
+    ``{"kind": "dataset_input", "prompt": p, "generator": g}``. Delete this
+    together with ``DatasetInputGenerator`` once the datasets are republished.
+    """
+    if isinstance(node, list):
+        return [_rewrite_legacy_inputs(v) for v in node]
+    if not isinstance(node, dict):
+        return node
+    node = {k: _rewrite_legacy_inputs(v) for k, v in node.items()}
+    if node.get("kind") == "dataset_input" and "prompt" in node:
+        return {
+            "kind": "target_input_adapter",
+            "inputs": node["prompt"],
+            "generator": node.get("generator"),
+        }
+    return node
+
+
 class BaseDatasetScenarioGenerator(ScenarioGenerator):
     """Base class for dataset scenario generators.
 
@@ -170,8 +192,10 @@ class BaseDatasetScenarioGenerator(ScenarioGenerator):
             if not line:
                 continue
             try:
-                scenario = Scenario.model_validate_json(line)
-            except ValidationError as e:
+                scenario = Scenario.model_validate(
+                    _rewrite_legacy_inputs(json.loads(line))
+                )
+            except (ValidationError, json.JSONDecodeError) as e:
                 raise ValueError(f"Malformed JSON in {source}:{line_num}: {e}") from e
             scenario = scenario.with_annotations(
                 {

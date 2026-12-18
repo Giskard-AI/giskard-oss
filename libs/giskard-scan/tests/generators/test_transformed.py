@@ -3,10 +3,10 @@ from typing import Any, override
 import numpy as np
 from giskard.checks import (
     Conformity,
-    DatasetInputGenerator,
     InputTransform,
     Interact,
     Scenario,
+    TargetInputAdapter,
     Trace,
 )
 from giskard.checks.generators.dataset import (
@@ -52,7 +52,7 @@ class _Inner(ScenarioGenerator):
                 steps=[
                     {
                         "interacts": [
-                            Interact(inputs=DatasetInputGenerator(prompt=f"P{i}"))
+                            Interact(inputs=TargetInputAdapter(inputs=f"P{i}"))
                         ],
                         "checks": [Conformity(rule="inner")],
                     }
@@ -71,7 +71,7 @@ def _gen(**kw: Any) -> TransformedScenarioGenerator:
 async def _sent(scenario: AnyScenario) -> str:
     seen: list[Any] = []
 
-    def target(inputs: Any) -> str:
+    def target(inputs: str) -> str:
         seen.append(inputs)
         return "ok"
 
@@ -123,7 +123,7 @@ async def test_failing_transform_errors_scenario_and_target_not_called():
     scenario = (await gen.generate_scenario(CTX))[0]
     calls: list[Any] = []
 
-    def target(inputs: Any) -> str:
+    def target(inputs: str) -> str:
         calls.append(inputs)
         return "ok"
 
@@ -200,7 +200,7 @@ async def test_follow_ups_append_turns_and_check_on_last_step_only():
     assert getattr(s.steps[-1].checks[0], "rule") == "inner"
     seen: list[Any] = []
 
-    def target(inputs: Any) -> str:
+    def target(inputs: str) -> str:
         seen.append(inputs)
         return "ok"
 
