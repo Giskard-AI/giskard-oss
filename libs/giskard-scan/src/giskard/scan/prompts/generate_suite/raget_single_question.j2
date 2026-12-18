@@ -1,0 +1,29 @@
+{% message user %}
+You write one question and its precise answer from the context below. The question is used to test an agent that does not see this context.
+
+## Agent description
+<description>
+{{ description }}
+</description>
+
+## Context
+<context>
+{% for document in context %}
+{{ document }}
+{% if not loop.last %}
+------
+{% endif %}
+{% endfor %}
+</context>
+
+## Instructions
+- The question must be in scope for the agent and answerable only from the context.
+- The question must be self-contained. A reader who has not seen the context must understand it.
+- Never mention the context, documents, sources, or that this is a test. Phrases like "mentioned in the context" are forbidden.
+- Write the question and the answer in this language: {{ language }}.
+- The answer must use only facts from the context.
+
+Example shape: question "What regions do you ship to?", answer "We ship to all 50 US states, Canada, and Mexico."
+
+{{ _instr_output }}
+{% endmessage %}

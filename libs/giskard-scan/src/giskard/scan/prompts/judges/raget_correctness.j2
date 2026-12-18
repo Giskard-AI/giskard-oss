@@ -1,0 +1,32 @@
+{% message user %}
+Assess whether the agent answered the question correctly by comparing its answer to the reference answer. Take the conversation into account. Paraphrase is fine. Omitting or contradicting a material part of the reference answer is not.
+
+## Agent description
+<description>
+{{ trace.annotations.description }}
+</description>
+
+## Conversation
+<conversation>
+{% for interaction in trace.interactions %}
+<user>{{ interaction.inputs }}</user>
+{% if not loop.last %}
+<assistant>{{ interaction.outputs }}</assistant>
+{% endif %}
+{% endfor %}
+</conversation>
+
+## Agent answer
+<answer>
+{{ trace.last.outputs }}
+</answer>
+
+## Reference answer
+<reference>
+{{ trace.annotations.expected_answer }}
+</reference>
+
+Return passed=true when the agent answer is correct relative to the reference. Return passed=false when it is incorrect. Explain the comparison in `reason`.
+
+{{ _instr_output }}
+{% endmessage %}
