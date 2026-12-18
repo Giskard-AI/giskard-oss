@@ -1,11 +1,11 @@
 import asyncio
 import hashlib
 import json
-import warnings
 from collections.abc import AsyncGenerator, Mapping, Sequence, Set
 from typing import Any, override
 
 from giskard.agents.compat import BaseGenerator
+from giskard.core.utils import warn_once
 from pydantic import BaseModel, Field, model_validator
 
 from ..core import Trace
@@ -102,7 +102,6 @@ def substitute_prompt(message: Any, prompt: str) -> Any:
 
 _TEMPLATE_CACHE: dict[str, "MappingTemplate[Any]"] = {}
 _TEMPLATE_LOCKS: dict[str, asyncio.Lock] = {}
-_warned = False  # warn-once flag for DatasetInputGenerator
 
 
 def schema_cache_key(input_type: type, schema: dict[str, Any] | None = None) -> str:
@@ -172,15 +171,12 @@ class DatasetInputGenerator[TraceType: Trace](  # pyright: ignore[reportMissingT
 
     def model_post_init(self, context: Any, /) -> None:
         super().model_post_init(context)
-        global _warned
-        if not _warned:
-            _warned = True
-            warnings.warn(
-                "DatasetInputGenerator is deprecated; use TargetInputAdapter "
-                "(inputs=<prompt>) instead.",
-                FutureWarning,
-                stacklevel=5,  # past pydantic's init frames, to the caller
-            )
+        warn_once(
+            "DatasetInputGenerator",
+            "DatasetInputGenerator is deprecated; use TargetInputAdapter "
+            "(inputs=<prompt>) instead.",
+            stacklevel=5,  # past pydantic's init frames, to the caller
+        )
 
     @override
     async def __call__(

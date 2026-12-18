@@ -289,7 +289,7 @@ def test_dataset_input_round_trips_from_jsonl():
 
 
 def test_construction_warns_once_per_process(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr("giskard.checks.generators.dataset._warned", False)
+    monkeypatch.setattr("giskard.core.utils._warned", set())
     with pytest.warns(FutureWarning, match="TargetInputAdapter"):
         DatasetInputGenerator(prompt="a")
     with warnings.catch_warnings():
