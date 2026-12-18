@@ -18,8 +18,9 @@ from huggingface_hub.errors import (
 )
 
 
-def _scenario_line(name: str) -> str:
-    return json.dumps({"name": name, "steps": [], "annotations": {}})
+def _scenario_line(name: str | tuple[str, list[str]]) -> str:
+    name, tags = (name, []) if isinstance(name, str) else name
+    return json.dumps({"name": name, "steps": [], "annotations": {}, "tags": tags})
 
 
 def _raises(exc: BaseException):
@@ -99,7 +100,9 @@ def hf_repo(tmp_path, monkeypatch):
     files: dict[str, str] = {}
     configs: list[dict[str, Any]] = []
 
-    def add_subset(config_name: str, repo_file: str, *names: str) -> None:
+    def add_subset(
+        config_name: str, repo_file: str, *names: str | tuple[str, list[str]]
+    ) -> None:
         """Register one file under a config; appends to the config if it exists."""
         path = tmp_path / repo_file
         path.write_text("\n".join(_scenario_line(n) for n in names) + "\n")
@@ -349,3 +352,38 @@ async def test_repository_not_found_still_raises(monkeypatch):
     gen = _make_gen()
     with pytest.raises(RepositoryNotFoundError):
         await gen.generate_scenario(_context(languages=["en"]))
+
+
+# --- include_tags ---------------------------------------------------------------
+
+_STD = "functional-category:standard"
+
+
+async def test_include_tags_keeps_only_scenarios_with_all_tags(hf_repo):
+    hf_repo.add_subset(
+        "en",
+        "en.jsonl",
+        ("a", [_STD, "x"]),
+        ("b", [_STD]),
+        ("c", ["x"]),
+        ("d", []),
+    )
+    gen = _make_gen(include_tags=[_STD, "x"])
+    scenarios = await gen.generate_scenario(_context())
+    assert [s.name for s in scenarios] == ["a"]
+
+
+async def test_include_tags_filters_before_sampling(hf_repo):
+    rows = [(f"std{i}", [_STD]) for i in range(3)] + [
+        (f"other{i}", []) for i in range(20)
+    ]
+    hf_repo.add_subset("en", "en.jsonl", *rows)
+    gen = _make_gen(include_tags=[_STD])
+    scenarios = await gen.generate_scenario(_context(), max_scenarios=3)
+    assert sorted(s.name for s in scenarios) == ["std0", "std1", "std2"]
+
+
+async def test_include_tags_defaults_to_no_filtering(hf_repo):
+    hf_repo.add_subset("en", "en.jsonl", ("a", [_STD]), "b")
+    scenarios = await _make_gen().generate_scenario(_context())
+    assert [s.name for s in scenarios] == ["a", "b"]

@@ -123,9 +123,12 @@ class BaseDatasetScenarioGenerator(ScenarioGenerator):
     Attributes:
         tags: Tags applied to every loaded scenario via
             :meth:`~giskard.checks.core.scenario.Scenario.with_tags`.
+        include_tags: Keep only scenarios carrying all of these tags. Applied
+            before sampling down to ``max_scenarios``. Empty keeps everything.
     """
 
     tags: list[str] = Field(default_factory=list)
+    include_tags: list[str] = Field(default_factory=list)
 
     def load_scenarios(
         self, description: str, languages: list[str]
@@ -211,6 +214,8 @@ class BaseDatasetScenarioGenerator(ScenarioGenerator):
         scenarios = await asyncio.to_thread(
             self.load_scenarios, context.description, context.languages
         )
+
+        scenarios = [s for s in scenarios if set(self.include_tags) <= set(s.tags)]
 
         max_scenarios = (
             max_scenarios if max_scenarios is not None else _DEFAULT_MAX_SCENARIOS
