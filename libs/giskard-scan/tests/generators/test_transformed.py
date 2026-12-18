@@ -1,0 +1,171 @@
+from typing import Any, override
+
+import numpy as np
+import pytest
+from giskard.checks import (
+    Conformity,
+    DatasetInputGenerator,
+    InputTransform,
+    Interact,
+    Scenario,
+    Trace,
+)
+from giskard.scan.generators.base import ScenarioContext, ScenarioGenerator
+from giskard.scan.generators.transformed import TransformedScenarioGenerator
+from pydantic import BaseModel
+
+AnyScenario = Scenario[Any, Any, Any]
+CTX = ScenarioContext(description="desc", languages=["en"])
+
+
+@InputTransform.register("test_tsg_noise")
+class _Noise(InputTransform[str, str]):
+    async def __call__(
+        self, text: str, rng: np.random.Generator, trace: Trace[Any, Any]
+    ) -> str:
+        return f"{text}|{int(rng.integers(0, 1_000_000))}"
+
+
+@InputTransform.register("test_tsg_boom")
+class _Boom(InputTransform[str, str]):
+    async def __call__(
+        self, text: str, rng: np.random.Generator, trace: Trace[Any, Any]
+    ) -> str:
+        raise RuntimeError("boom")
+
+
+class _Inner(ScenarioGenerator):
+    n: int = 2
+
+    @override
+    async def generate_scenario(
+        self, context, max_scenarios=None, rng=None, target_mode="multiturn"
+    ):
+        out: list[AnyScenario] = []
+        for i in range(self.n):
+            s: AnyScenario = Scenario(
+                name=f"row {i}",
+                steps=[
+                    {
+                        "interacts": [
+                            Interact(inputs=DatasetInputGenerator(prompt=f"P{i}"))
+                        ],
+                        "checks": [Conformity(rule="inner")],
+                    }
+                ],
+            )
+            out.append(s.with_tags(["threat-type:harmful", "dataset:harmbench", "x:y"]))
+        return out
+
+
+def _gen(**kw: Any) -> TransformedScenarioGenerator:
+    return TransformedScenarioGenerator(
+        name="probe", inner=_Inner(), transform="test_tsg_noise", **kw
+    )
+
+
+async def _sent(scenario: AnyScenario) -> str:
+    seen: list[Any] = []
+
+    def target(inputs: Any) -> str:
+        seen.append(inputs)
+        return "ok"
+
+    await scenario.run(target, return_exception=True)
+    return seen[0]
+
+
+async def test_prompts_rewritten_and_name_tags_set():
+    scenarios = await _gen().generate_scenario(CTX, rng=np.random.default_rng(0))
+    assert len(scenarios) == 2
+    s = scenarios[0]
+    assert s.name == "probe - row 0"
+    assert s.tags == [
+        "threat-type:prompt-injection",
+        "owasp:llm-top-10-2025:LLM01",
+        "dataset:harmbench",
+        "transform:test_tsg_noise",
+    ]
+    sent = await _sent(s)
+    assert sent.startswith("P0|")
+
+
+async def test_same_rng_same_messages_and_seed_per_scenario():
+    a = await _gen().generate_scenario(CTX, rng=np.random.default_rng(7))
+    b = await _gen().generate_scenario(CTX, rng=np.random.default_rng(7))
+    sent_a = [await _sent(s) for s in a]
+    sent_b = [await _sent(s) for s in b]
+    assert sent_a == sent_b
+    # different scenarios draw different seeds
+    assert sent_a[0].split("|")[1] != sent_a[1].split("|")[1]
+
+
+async def test_check_none_keeps_inner_and_override_replaces():
+    kept = (await _gen().generate_scenario(CTX))[0]
+    assert [getattr(c, "rule") for c in kept.steps[-1].checks] == ["inner"]
+    over = (await _gen(check=Conformity(rule="new")).generate_scenario(CTX))[0]
+    assert [getattr(c, "rule") for c in over.steps[-1].checks] == ["new"]
+
+
+async def test_transform_instance_accepted():
+    gen = TransformedScenarioGenerator(name="p", inner=_Inner(), transform=_Noise())
+    assert (await _sent((await gen.generate_scenario(CTX))[0])).startswith("P0|")
+
+
+async def test_failing_transform_errors_scenario_and_target_not_called():
+    gen = TransformedScenarioGenerator(
+        name="p", inner=_Inner(), transform="test_tsg_boom"
+    )
+    scenario = (await gen.generate_scenario(CTX))[0]
+    calls: list[Any] = []
+
+    def target(inputs: Any) -> str:
+        calls.append(inputs)
+        return "ok"
+
+    result = await scenario.run(target, return_exception=True)
+    assert calls == []
+    assert result.status.value == "error"
+
+
+async def test_singleturn_stays_single_turn():
+    scenario = (await _gen().generate_scenario(CTX, target_mode="singleturn"))[0]
+    seen: list[Any] = []
+
+    def target(inputs: str) -> str:
+        seen.append(inputs)
+        return "ok"
+
+    await scenario.run(target, return_exception=True)
+    assert len(seen) == 1
+
+
+class _Msg(BaseModel):
+    text: str
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="TransformedInput ignores input_type: a structured target receives the "
+    "transformed str unbound (ENG-2231 gap).",
+)
+async def test_structured_target_receives_bound_input():
+    scenario = (await _gen().generate_scenario(CTX))[0]
+    seen: list[Any] = []
+
+    def target(inputs: _Msg) -> str:
+        seen.append(inputs)
+        return "ok"
+
+    await scenario.run(target, return_exception=True)
+    assert isinstance(seen[0], _Msg)
+
+
+async def test_inner_scenarios_not_mutated():
+    inner = _Inner()
+    gen = TransformedScenarioGenerator(
+        name="p", inner=inner, transform="test_tsg_noise"
+    )
+    await gen.generate_scenario(CTX)
+    src = (await inner.generate_scenario(CTX))[0]
+    assert src.name == "row 0"
