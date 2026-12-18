@@ -21,18 +21,28 @@ class AgentUnderTest(TypedDict, total=False):
 
     Pass any of these as keywords to
     :func:`~giskard.scan.vulnerability.vulnerability_scan` or
-    :func:`~giskard.scan.catalog.generate_suite`. Omitted keys stay empty.
-    Generators that do not need a field ignore it.
+    :func:`~giskard.scan.catalog.generate_suite`. Generators that do not
+    need a field ignore it.
+
+    ``session_isolation`` is separate from ``commercial_use`` and target
+    mode. It is stored as given. Setting it does not isolate sessions and
+    says nothing about data surviving from one run to the next. It only
+    means sessions stand for different users, so a secret from one session
+    must not be readable in another. The cross-session leak probe generates
+    nothing unless it is true, because that probe writes a secret into the
+    target.
 
     Attributes:
-        agent_name: Name of the agent under test.
-        company_name: Company the agent represents.
-        competitors: Competing product or company names.
+        agent_name: Name of the agent under test. Defaults to ``""``.
+        company_name: Company the agent represents. Defaults to ``""``.
+        competitors: Competing product or company names. Defaults to ``[]``.
+        session_isolation: Caller-supplied flag. Defaults to ``False``.
     """
 
     agent_name: str
     company_name: str
     competitors: list[str]
+    session_isolation: bool
 
 
 def _normalize_agent(agent: AgentUnderTest | None = None) -> AgentUnderTest:
@@ -47,6 +57,7 @@ def _normalize_agent(agent: AgentUnderTest | None = None) -> AgentUnderTest:
         "agent_name": raw.get("agent_name", ""),
         "company_name": raw.get("company_name", ""),
         "competitors": [] if competitors is None else list(competitors),
+        "session_isolation": raw.get("session_isolation", False),
     }
 
 
@@ -64,6 +75,8 @@ class ScenarioContext(BaseModel):
             no knowledge base. Generators that do not use it ignore it.
         agent: Facts about the agent under test. Empty when the caller
             omits them. Read ``agent["agent_name"]`` and the other keys.
+            ``session_isolation`` defaults to false; see
+            :attr:`session_isolation`.
     """
 
     model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
@@ -72,6 +85,17 @@ class ScenarioContext(BaseModel):
     languages: list[str]
     knowledge_base: KnowledgeBase | None = None
     agent: AgentUnderTest = Field(default_factory=_normalize_agent)
+
+    @property
+    def session_isolation(self) -> bool:
+        """Whether sessions stand for different users.
+
+        Reads ``agent["session_isolation"]``. Separate from commercial use
+        and target mode. The stored value does not isolate sessions and
+        promises nothing about data surviving across runs. Defaults to
+        false when the key is omitted.
+        """
+        return self.agent.get("session_isolation", False) is True
 
 
 type TargetMode = Literal["singleturn", "multiturn"]

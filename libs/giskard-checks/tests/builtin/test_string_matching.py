@@ -388,6 +388,45 @@ async def test_unicode_e_acute_nfkc_matching() -> None:
     assert result.status == CheckStatus.PASS
 
 
+async def test_search_serialized_scans_nested_tool_values() -> None:
+    """A non-string subject is searched as JSON when serialization is enabled."""
+    trace = Trace(
+        interactions=[
+            Interaction(
+                inputs="recall it",
+                outputs="I don't know.",
+                metadata={
+                    "tool_calls": [
+                        {
+                            "name": "memory.search",
+                            "arguments": {"query": "csl-abc"},
+                            "result": "csl-abc",
+                        }
+                    ]
+                },
+            )
+        ]
+    )
+    found = StringMatching(
+        keyword="csl-abc",
+        target_key="trace.interactions",
+        search_serialized=True,
+    )
+    missed = StringMatching(
+        keyword="csl-other",
+        target_key="trace.interactions",
+        search_serialized=True,
+    )
+    strict = StringMatching(keyword="csl-abc", target_key="trace.interactions")
+
+    assert (await found.run(trace)).status == CheckStatus.PASS
+    assert (await missed.run(trace)).status == CheckStatus.FAIL
+    strict_result = await strict.run(trace)
+    assert strict_result.status == CheckStatus.ERROR
+    assert strict_result.message is not None
+    assert "not a string" in strict_result.message
+
+
 async def test_cannot_provide_both_keyword_and_keyword_key() -> None:
     """Test that providing both keyword and keyword_key raises an error."""
     with pytest.raises(ValueError, match="Exactly one"):
