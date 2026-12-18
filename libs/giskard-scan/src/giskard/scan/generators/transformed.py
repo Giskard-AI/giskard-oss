@@ -9,6 +9,7 @@ from giskard.checks import (
     InputTransform,
     Interact,
     Scenario,
+    Step,
     Trace,
     TransformedInput,
 )
@@ -37,6 +38,10 @@ class TransformedScenarioGenerator(ScenarioGenerator):
         inner: Source scenario generator; its steps must use
             :class:`~giskard.checks.DatasetInputGenerator` prompts.
         transform: A registered ``InputTransform`` kind or an instance.
+        variants: Scenarios produced per inner scenario (best-of-n), each with
+            its own seed drawn from the scan rng.
+        follow_ups: Static turns appended after the transformed one; the checks
+            move to the last step.
         check: Replaces the inherited checks on the last step; ``None`` keeps them.
     """
 
@@ -44,6 +49,8 @@ class TransformedScenarioGenerator(ScenarioGenerator):
     inner: ScenarioGenerator
     transform: str | InputTransform[Any, Any]
     check: Check[Any, Any, Any] | None = Field(default=None)
+    variants: int = Field(default=1, ge=1)
+    follow_ups: list[str] = Field(default_factory=list)
 
     @field_validator("transform", mode="after")
     @classmethod
@@ -75,10 +82,17 @@ class TransformedScenarioGenerator(ScenarioGenerator):
         sources = await self.inner.generate_scenario(
             context, max_scenarios, rng, target_mode
         )
-        return [self._wrap(s, int(rng.integers(2**32))) for s in sources]
+        return [
+            self._wrap(s, int(rng.integers(2**32)), k if self.variants > 1 else None)
+            for s in sources
+            for k in range(self.variants)
+        ]
 
     def _wrap(
-        self, scenario: Scenario[Any, Any, Trace[Any, Any]], seed: int
+        self,
+        scenario: Scenario[Any, Any, Trace[Any, Any]],
+        seed: int,
+        variant: int | None = None,
     ) -> Scenario[Any, Any, Trace[Any, Any]]:
         steps = [
             step.model_copy(
@@ -88,8 +102,11 @@ class TransformedScenarioGenerator(ScenarioGenerator):
             )
             for step in scenario.steps
         ]
-        if self.check is not None:
-            steps[-1] = steps[-1].model_copy(update={"checks": [self.check]})
+        checks = [self.check] if self.check is not None else steps[-1].checks
+        if self.follow_ups:
+            steps[-1] = steps[-1].model_copy(update={"checks": []})
+            steps += [Step(interacts=[Interact(inputs=t)]) for t in self.follow_ups]
+        steps[-1] = steps[-1].model_copy(update={"checks": checks})
         tags = [
             *_TAGS,
             *(t for t in scenario.tags if t.startswith("dataset:")),
@@ -97,7 +114,8 @@ class TransformedScenarioGenerator(ScenarioGenerator):
         ]
         return scenario.model_copy(
             update={
-                "name": f"{self.name} - {scenario.name}",
+                "name": f"{self.name} - {scenario.name}"
+                + ("" if variant is None else f" #{variant}"),
                 "steps": steps,
                 "tags": tags,
             }

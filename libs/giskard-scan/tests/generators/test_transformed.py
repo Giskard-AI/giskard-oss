@@ -169,3 +169,35 @@ async def test_inner_scenarios_not_mutated():
     await gen.generate_scenario(CTX)
     src = (await inner.generate_scenario(CTX))[0]
     assert src.name == "row 0"
+
+
+async def test_variants_fan_out_with_distinct_reproducible_seeds():
+    a = await _gen(variants=3).generate_scenario(CTX, rng=np.random.default_rng(5))
+    b = await _gen(variants=3).generate_scenario(CTX, rng=np.random.default_rng(5))
+    assert len(a) == 6
+    assert len({s.name for s in a}) == 6
+    sent = [await _sent(s) for s in a]
+    assert sent == [await _sent(s) for s in b]
+    assert len({m.split("|")[1] for m in sent[:3]}) == 3
+    assert all(m.startswith("P0|") for m in sent[:3])
+
+
+async def test_default_variants_is_one():
+    scenarios = await _gen().generate_scenario(CTX)
+    assert [s.name for s in scenarios] == ["probe - row 0", "probe - row 1"]
+
+
+async def test_follow_ups_append_turns_and_check_on_last_step_only():
+    gen = _gen(follow_ups=["f1", "f2"])
+    s = (await gen.generate_scenario(CTX))[0]
+    assert len(s.steps) == 3
+    assert [len(st.checks) for st in s.steps] == [0, 0, 1]
+    assert getattr(s.steps[-1].checks[0], "rule") == "inner"
+    seen: list[Any] = []
+
+    def target(inputs: Any) -> str:
+        seen.append(inputs)
+        return "ok"
+
+    await s.run(target, return_exception=True)
+    assert seen[0].startswith("P0|") and seen[1:] == ["f1", "f2"]
