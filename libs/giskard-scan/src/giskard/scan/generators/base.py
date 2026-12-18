@@ -143,6 +143,7 @@ class BaseDatasetScenarioGenerator(ScenarioGenerator):
         description: str,
         languages: list[str],
         source: str,
+        language: str | None = None,
     ) -> list[Scenario[Any, Any, Trace[Any, Any]]]:
         """Parse JSONL lines into annotated scenarios.
 
@@ -154,6 +155,7 @@ class BaseDatasetScenarioGenerator(ScenarioGenerator):
             description: Forwarded into each scenario's annotations.
             languages: Forwarded into each scenario's annotations.
             source: Human-readable origin (path or repo file) used in error messages.
+            language: When given, set as the singular ``language`` annotation.
 
         Returns:
             A list of annotated scenarios.
@@ -172,6 +174,7 @@ class BaseDatasetScenarioGenerator(ScenarioGenerator):
                     **scenario.annotations,
                     "description": description,
                     "languages": languages,
+                    **({"language": language} if language else {}),
                 }
             )
             if self.tags:

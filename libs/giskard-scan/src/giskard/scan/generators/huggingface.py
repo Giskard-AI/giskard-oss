@@ -161,6 +161,7 @@ class HuggingFaceDatasetScenarioGenerator(BaseDatasetScenarioGenerator):
                                 description=description,
                                 languages=languages,
                                 source=f"{self.repo_id}/{repo_file}",
+                                language=language,
                             )
                         )
         except _HUB_LOAD_ERRORS as exc:
