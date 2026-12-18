@@ -171,6 +171,7 @@ class DatasetInputGenerator[TraceType: Trace](  # pyright: ignore[reportMissingT
     )
 
     def model_post_init(self, context: Any, /) -> None:
+        super().model_post_init(context)
         global _warned
         if not _warned:
             _warned = True
@@ -178,7 +179,7 @@ class DatasetInputGenerator[TraceType: Trace](  # pyright: ignore[reportMissingT
                 "DatasetInputGenerator is deprecated; use TargetInputAdapter "
                 "(inputs=<prompt>) instead.",
                 FutureWarning,
-                stacklevel=2,
+                stacklevel=5,  # past pydantic's init frames, to the caller
             )
 
     @override
