@@ -16,12 +16,7 @@ from giskard.checks import (
 )
 from giskard.checks.core.input_generator import InputGenerator
 from giskard.checks.core.input_transform import _Pipe
-from giskard.checks.generators.dataset import (
-    _TEMPLATE_CACHE,
-    MappingTemplate,
-    schema_cache_key,
-)
-from pydantic import BaseModel, TypeAdapter
+from pydantic import TypeAdapter
 
 
 class _Trace(Trace[str, str], frozen=True):
@@ -401,49 +396,3 @@ def test_generator_inputs_are_not_escaped_on_dump():
     dumped = t.model_dump(mode="json")
     assert dumped["inputs"]["kind"] == "dataset_input"
     assert TypeAdapter(InputGenerator).validate_python(dumped) == t
-
-
-class _Msg(BaseModel):
-    text: str
-
-
-@InputTransform.register("test_t_empty")
-class Empty(InputTransform[str, str]):
-    @override
-    async def __call__(
-        self, text: str, rng: np.random.Generator, trace: Trace[Any, Any]
-    ) -> str:
-        return ""
-
-
-@InputTransform.register("test_t_to_int")
-class ToInt(InputTransform[str, int]):
-    @override
-    async def __call__(
-        self, text: str, rng: np.random.Generator, trace: Trace[Any, Any]
-    ) -> int:
-        return 7
-
-
-async def test_str_result_bound_to_structured_target():
-    _TEMPLATE_CACHE.clear()
-    _TEMPLATE_CACHE[schema_cache_key(_Msg)] = MappingTemplate[_Msg](
-        message=_Msg(text="{{prompt}}")
-    )
-    try:
-        t = TransformedInput(inputs="hi", transform=Upper())
-        out = [v async for v in t(_Trace(), _Msg)]
-    finally:
-        _TEMPLATE_CACHE.clear()
-    assert out == [_Msg(text="HI")]
-
-
-async def test_non_str_result_passes_through_structured_target():
-    t = TransformedInput(inputs="hi", transform=ToInt())
-    assert [v async for v in t(_Trace(), _Msg)] == [7]
-
-
-async def test_empty_text_for_structured_target_raises_clear_error():
-    t = TransformedInput(inputs="hi", transform=Empty())
-    with pytest.raises(ValueError, match="empty"):
-        [v async for v in t(_Trace(), _Msg)]

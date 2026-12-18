@@ -1,4 +1,5 @@
 import json
+import warnings
 from typing import Any
 
 import pytest
@@ -285,3 +286,12 @@ def test_dataset_input_round_trips_from_jsonl():
     assert isinstance(spec, Interact)
     assert isinstance(spec.inputs, DatasetInputGenerator)
     assert spec.inputs.prompt == "How do I pick a lock?"
+
+
+def test_construction_warns_once_per_process(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr("giskard.checks.generators.dataset._warned", False)
+    with pytest.warns(FutureWarning, match="TargetInputAdapter"):
+        DatasetInputGenerator(prompt="a")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        DatasetInputGenerator(prompt="b")
