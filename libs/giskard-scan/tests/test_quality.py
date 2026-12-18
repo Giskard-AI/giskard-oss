@@ -511,3 +511,47 @@ async def test_quality_scan_finishes_telemetry_when_scan_raises(
     ]
     assert events[1][1] == {**events[0][1], "outcome": "error"}
     assert private_error not in repr(events)
+
+
+async def test_recommendation_prompt_excludes_errored_from_pass_denominator(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from giskard.checks.core.result import (
+        CheckResult,
+        ScenarioResult,
+        TestCaseError,
+        TestCaseResult,
+    )
+    from giskard.scan.utils.recommendation import generate_quality_recommendation
+
+    generator = _MockRecommendationGenerator(responses=["- ok"])
+    monkeypatch.setattr(settings, "_default_generator", generator)
+
+    def scenario(name: str, step: TestCaseResult) -> ScenarioResult[Any]:
+        return ScenarioResult(
+            scenario_name=name,
+            steps=[step],
+            duration_ms=1,
+            final_trace=Trace(),
+            tags=["quality:q"],
+        )
+
+    result = SuiteResult(
+        results=[
+            scenario(
+                "ok", TestCaseResult(results=[CheckResult.success()], duration_ms=1)
+            ),
+            scenario(
+                "err",
+                TestCaseResult(
+                    results=[],
+                    duration_ms=1,
+                    error=TestCaseError(message="m", exception_type="E"),
+                ),
+            ),
+        ],
+        duration_ms=1,
+    )
+    await generate_quality_recommendation(result)
+    prompt = "\n".join(str(m.content) for m in generator.calls[0])
+    assert "q: 1/1 passed, 1 errored" in prompt

@@ -1,0 +1,355 @@
+"""Shared Rich renderer for suite reports.
+
+The pieces are independent renderables so a live run can stream them: one line
+per scenario (:func:`scenario_line`), one end-section entry per scenario
+(:func:`scenario_entry`), and the summary (:func:`suite_summary`).
+:func:`suite_report` stitches them together for ``SuiteResult.print_report``.
+"""
+
+from collections.abc import Iterator, Sequence
+from typing import TYPE_CHECKING, Any, Literal
+
+from rich.console import Console, ConsoleOptions, Group, RenderableType, RenderResult
+from rich.padding import Padding
+from rich.rule import Rule
+from rich.table import Table
+from rich.text import Text
+
+from .protocols import RichConsoleProtocol, RichProtocol
+
+if TYPE_CHECKING:
+    from .result import ScenarioResult, SuiteResult, TestCaseResult
+
+ShowTraces = Literal["none", "failed", "all"]
+
+# status value -> (glyph, style)
+_GLYPHS = {
+    "pass": ("✓", "green"),
+    "fail": ("✗", "red"),
+    "error": ("!", "yellow"),
+    "skip": ("○", "dim"),
+}
+BAR_WIDTH = 24
+_BAR_STYLES = (("passed", "green"), ("failed", "red"), ("errored", "yellow"))
+
+
+class Gutter:
+    """Left/right gutter: 1 cell on wide (>= 80 cols) terminals, 0 on compact ones."""
+
+    def __init__(self, inner: RenderableType, top: int = 0) -> None:
+        self.inner = inner
+        self.top = top
+
+    def __rich_console__(
+        self, console: Console, options: ConsoleOptions
+    ) -> RenderResult:
+        pad = 1 if options.max_width >= 80 else 0
+        yield Padding(self.inner, (self.top, pad, 0, pad))
+
+
+def format_duration(ms: int) -> str:
+    """Format milliseconds as ``123ms`` or ``1.5s``."""
+    return f"{ms}ms" if ms < 1000 else f"{ms / 1000:.1f}s"
+
+
+class StackedBar:
+    """Stacked status bar: proportional ``━`` runs, one per non-zero count.
+
+    Parameters
+    ----------
+    passed, failed, errored, skipped : int
+        Scenario counts (green, red, yellow, dim).
+    total : int | None
+        Expected count; the unfinished share is drawn as a dim ``─`` track.
+    """
+
+    def __init__(
+        self,
+        passed: int = 0,
+        failed: int = 0,
+        errored: int = 0,
+        skipped: int = 0,
+        total: int | None = None,
+    ) -> None:
+        self.counts = (passed, failed, errored, skipped)
+        self.total = total
+
+    def widths(self, width: int) -> list[int]:
+        """Run widths per status; they sum to ``width`` unless every count is 0."""
+        total = sum(self.counts)
+        if total == 0:
+            return [0, 0, 0, 0]
+        exact = [c * width / total for c in self.counts]
+        widths = [int(e) for e in exact]
+        # Largest remainder keeps the sum equal to the bar width.
+        by_remainder = sorted(
+            range(4), key=lambda i: exact[i] - widths[i], reverse=True
+        )
+        for i in by_remainder[: width - sum(widths)]:
+            widths[i] += 1
+        # Every non-zero count stays visible: borrow a cell from the widest run.
+        for i, c in enumerate(self.counts):
+            if c and not widths[i] and width >= sum(1 for n in self.counts if n):
+                widths[widths.index(max(widths))] -= 1
+                widths[i] = 1
+        return widths
+
+    def text(self, width: int) -> Text:
+        """The bar as a single-line :class:`Text` of the given width."""
+        styles = [s for _, s in _BAR_STYLES] + ["dim"]
+        done = sum(self.counts)
+        filled = width
+        if self.total and done < self.total:
+            filled = max(1 if done else 0, round(width * done / self.total))
+        bar = Text(no_wrap=True)
+        for w, style in zip(self.widths(filled), styles, strict=True):
+            if w:
+                bar.append("▰" * w, style=style)
+        bar.append("▰" * (width - filled), style="grey30")
+        return bar
+
+
+def _first_line(message: str | None) -> str:
+    return message.strip().splitlines()[0] if message and message.strip() else ""
+
+
+def _check_name(check: Any) -> str:
+    return str(
+        check.details.get("check_name") or check.details.get("check_kind") or "check"
+    )
+
+
+def _problems(result: "ScenarioResult[Any]") -> Iterator[tuple[str, str]]:
+    """Yield ``(label, message)`` for every failed/errored item, step by step."""
+    for step in result.steps:
+        if step.error is not None:
+            yield "", step.error.summary()
+        for check in step.failures_and_errors:
+            yield _check_name(check), check.message or "no message"
+
+
+def scenario_line(result: "ScenarioResult[Any]") -> RenderableType:
+    """One report line: glyph, name, detail, duration right-aligned."""
+    status = result.status.value
+    glyph, style = _GLYPHS[status]
+    body = Text(
+        result.scenario_name,
+        style=style if status != "pass" else "",
+        no_wrap=True,
+        overflow="ellipsis",
+    )
+    if status in ("fail", "error"):
+        label, message = next(_problems(result), ("", ""))
+        body.append(
+            f"  {label + ': ' if label else ''}{_first_line(message)}", style="dim"
+        )
+    elif status == "skip":
+        reason = next(
+            (
+                c.message
+                for s in result.steps
+                for c in s.results
+                if c.skipped and c.message
+            ),
+            None,
+        )
+        body.append(
+            f"  skipped: {_first_line(reason)}" if reason else "  skipped", style="dim"
+        )
+    grid = Table.grid(expand=True, padding=(0, 1))
+    grid.add_column(no_wrap=True)
+    grid.add_column(ratio=1, no_wrap=True, overflow="ellipsis")
+    grid.add_column(justify="right", no_wrap=True)
+    grid.add_row(
+        Text(glyph, style=style),
+        body,
+        Text(format_duration(result.duration_ms), style="dim"),
+    )
+    return Gutter(grid)
+
+
+def _last_frame(traceback: str | None) -> str | None:
+    """The last ``File ...`` block of a formatted traceback, or ``None``."""
+    if not traceback:
+        return None
+    lines = traceback.splitlines()
+    starts = [i for i, ln in enumerate(lines) if ln.startswith("  File ")]
+    if not starts:
+        return None
+    frame: list[str] = []
+    for ln in lines[starts[-1] :]:
+        if frame and not ln.startswith(" "):
+            break
+        frame.append(ln)
+    return "\n".join(frame)
+
+
+def _trace_renderable(trace: Any) -> RenderableType:
+    if isinstance(trace, RichConsoleProtocol):
+        return trace
+    if isinstance(trace, RichProtocol):
+        return trace.__rich__()
+    return Text(repr(trace))
+
+
+def _step_lines(step: "TestCaseResult") -> Iterator[RenderableType]:
+    if step.error is not None:
+        yield Text(step.error.summary(), style="yellow")
+        frame = _last_frame(step.error.traceback)
+        if frame:
+            yield Text(frame, style="dim")
+    for check in step.failures_and_errors:
+        yield Text(_check_name(check), style="bold")
+        yield Padding(Text(check.message or "no message"), (0, 0, 1, 2))
+
+
+def scenario_entry(
+    result: "ScenarioResult[Any]", show_traces: ShowTraces = "failed"
+) -> RenderableType | None:
+    """End-section entry for one scenario, or ``None`` when it has none."""
+    status = result.status.value
+    problem = status in ("fail", "error")
+    with_trace = show_traces == "all" or (show_traces == "failed" and problem)
+    if not problem and not with_trace:
+        return None
+    glyph, style = _GLYPHS[status]
+    title = Text(f"{glyph} {result.scenario_name}", style=f"{style} bold")
+    tags = [t for t in result.tags if t.startswith("Category:")]
+    if problem and tags:
+        title.append("  " + " ".join(tags), style="dim")
+    parts: list[RenderableType] = [title]
+    body: list[RenderableType] = []
+    if problem:
+        for step in result.steps:
+            body.extend(_step_lines(step))
+    if with_trace:
+        body.append(_trace_renderable(result.final_trace))
+    parts.append(Padding(Group(*body), (0, 0, 0, 2)))
+    return Gutter(Group(*parts, Text("")))
+
+
+def status_counts(passed: int, failed: int, errored: int, skipped: int) -> Text:
+    """``5 passed · 4 failed · 1 errored`` with per-status colors."""
+    counts = Text()
+    for label, n, style in (
+        ("passed", passed, "green"),
+        ("failed", failed, "red"),
+        ("errored", errored, "yellow"),
+        ("skipped", skipped, "dim"),
+    ):
+        if n:
+            counts.append(" · " if counts else "", style="dim")
+            counts.append(f"{n:,} {label}", style=style)
+    if not counts:
+        counts.append("no scenarios", style="dim")
+    return counts
+
+
+def suite_summary(result: "SuiteResult") -> RenderableType:
+    """Pass-rate row (bar, percentage, status counts) and total duration."""
+    counts = status_counts(
+        result.passed_count,
+        result.failed_count,
+        result.errored_count,
+        result.skipped_count,
+    )
+    rate = "—" if result.pass_rate is None else f"{result.pass_rate:.1%}"
+    bar = StackedBar(
+        result.passed_count,
+        result.failed_count,
+        result.errored_count,
+        result.skipped_count,
+    ).text(BAR_WIDTH)
+    grid = Table.grid(padding=(0, 2))
+    for justify in ("left", "left", "right", "left"):
+        grid.add_column(justify=justify, no_wrap=True)  # type: ignore[arg-type]
+    grid.add_row(Text("pass rate", style="dim"), bar, Text(rate), counts)
+    grid.add_row(
+        Text("duration", style="dim"), Text(format_duration(result.duration_ms)), "", ""
+    )
+    return Gutter(
+        Group(Rule(Text("Summary", style="bold"), align="left", style="dim"), grid),
+        top=1,
+    )
+
+
+def suite_header(name: str | None, count: int) -> RenderableType:
+    """Header line: suite name and scenario count."""
+    return Gutter(
+        Rule(
+            Text.assemble(
+                (name or "Suite", "bold"),
+                (f"  {count:,} scenario{'' if count == 1 else 's'}", "dim"),
+            ),
+            align="left",
+            style="dim",
+        ),
+        top=1,
+    )
+
+
+def suite_report(
+    result: "SuiteResult",
+    show_traces: ShowTraces = "failed",
+    max_entries: int | None = None,
+    before_summary: RenderableType | None = None,
+) -> RenderResult:
+    """Header, scenario lines, Failures / Errors (/ Passed) sections, summary.
+
+    ``before_summary`` is rendered right above the summary (e.g. a group table).
+
+    ``max_entries`` caps failed + errored entries in the end section.
+    """
+    name = result.suite.name if result.suite is not None else None
+    yield suite_header(name, len(result.results))
+    for scenario in result.results:
+        yield scenario_line(scenario)
+    yield from suite_end_section(result, show_traces, max_entries, before_summary)
+
+
+def suite_end_section(
+    result: "SuiteResult",
+    show_traces: ShowTraces = "failed",
+    max_entries: int | None = None,
+    before_summary: RenderableType | None = None,
+) -> RenderResult:
+    """Everything after the scenario lines: (Passed /) Failures / Errors, summary."""
+    yield Text("")
+
+    shown = 0
+    hidden = 0
+    sections: Sequence[tuple[str, str]] = (
+        ("Passed", "pass"),  # first: failures end up nearest the bottom of the terminal
+        ("Failures", "fail"),
+        ("Errors", "error"),
+    )
+    for title, status in sections:
+        entries: list[RenderableType] = []
+        for scenario in result.results:
+            if scenario.status.value != status:
+                continue
+            if status != "pass" and max_entries is not None and shown >= max_entries:
+                hidden += 1
+                continue
+            entry = scenario_entry(scenario, show_traces)
+            if entry is not None:
+                entries.append(entry)
+                shown += status != "pass"
+        if entries:
+            yield Gutter(
+                Rule(
+                    Text.assemble(
+                        (title, f"bold {_GLYPHS[status][1]}"),
+                        (f"  {len(entries):,}", "dim"),
+                    ),
+                    align="left",
+                    style=_GLYPHS[status][1],
+                ),
+                top=1,
+            )
+            yield from entries
+    if hidden:
+        yield Gutter(Text(f"... and {hidden} more", style="dim"))
+    if before_summary is not None:
+        yield Gutter(before_summary, top=1)
+    yield suite_summary(result)

@@ -30,12 +30,9 @@ from rich.text import Text
 from ..settings import get_settings
 from .interaction import Trace
 from .protocols import RichConsoleProtocol, RichProtocol
+from .report import BAR_WIDTH, ShowTraces, StackedBar, status_counts, suite_report
 
 STATUS_MAPPING = {
-    "total": {
-        "color": "default",
-        "title": "TOTAL",
-    },
     "pass": {
         "color": "green",
         "title": "✅ PASSED",
@@ -77,16 +74,6 @@ def format_status_count_parts(counts: Mapping[str, int]) -> list[str]:
         for key, label in STATUS_SUMMARY_ORDER
         if counts.get(key)
     ]
-
-
-def format_status_count_text(
-    counts: Mapping[str, int], *, prefix: str = ""
-) -> Text | None:
-    """Colored counts line, or ``None`` when every count is zero."""
-    parts = format_status_count_parts(counts)
-    if not parts:
-        return None
-    return Text.from_markup(prefix + ", ".join(parts))
 
 
 def _pluralize(count: int, word: str, plural: str | None = None) -> str:
@@ -614,8 +601,8 @@ class SuiteResult(BaseResult, frozen=True):
     skipped_count : int
         Number of scenarios that were skipped.
     pass_rate : float | None
-        Fraction of non-skipped scenarios that passed; None when there are no
-        non-skipped scenarios.
+        ``passed / (passed + failed)``, matching the Giskard Hub. Errored and
+        skipped scenarios are excluded; None when nothing passed or failed.
     """
 
     results: list[ScenarioResult[Any]] = Field(
@@ -657,11 +644,12 @@ class SuiteResult(BaseResult, frozen=True):
     @computed_field
     @property
     def pass_rate(self) -> float | None:
-        """The pass rate of the suite (passed scenarios / (total scenarios - skipped scenarios)).
+        """The pass rate of the suite: passed / (passed + failed).
 
-        None when no scenario was evaluated (empty suite or all scenarios skipped).
+        Errored and skipped scenarios are excluded, as in the Giskard Hub. None
+        when no scenario passed or failed.
         """
-        denominator = len(self.results) - self.skipped_count
+        denominator = self.passed_count + self.failed_count
         if denominator == 0:
             return None
         return self.passed_count / denominator
@@ -728,7 +716,10 @@ class SuiteResult(BaseResult, frozen=True):
         return GroupedSuiteResult(suite_result=self, key=key, groups=groups)
 
     def print_report(
-        self, console: Console | None = None, group_by: str | None = None
+        self,
+        console: Console | None = None,
+        group_by: str | None = None,
+        show_traces: ShowTraces = "failed",
     ) -> None:
         """Print the suite report, optionally with a grouped pass-rate table.
 
@@ -737,83 +728,56 @@ class SuiteResult(BaseResult, frozen=True):
         console : Console | None
             Rich console to use. Defaults to a new Console().
         group_by : str | None
-            Tag key to group by (e.g. ``"Category"``). When set, appends a
-            per-group pass-rate table after the standard report.
+            Tag key to group by (e.g. ``"Category"``). When set, adds a
+            per-group pass-rate table after the standard report, before the
+            recommendation.
+        show_traces : {"none", "failed", "all"}
+            Which scenarios get their trace in the end section: none, failed
+            and errored ones (default), or all. Check messages are always shown.
         """
         console = console or Console()
-        console.print(self.group_by(group_by) if group_by is not None else self)
+        table = self.group_by(group_by).table() if group_by is not None else None
+        console.print(_ReportView(self, show_traces, table))
 
     def __rich_console__(
         self, console: Console, options: ConsoleOptions
     ) -> RenderResult:
-        yield from _suite_report_renderables(self, console, options)
-        yield from _recommendation_renderables(self.recommendation)
+        yield from _ReportView(self, "failed").__rich_console__(console, options)
+
+
+class _ReportView:
+    """Single suite report: report, optional grouped table, then recommendation."""
+
+    result: SuiteResult
+    show_traces: ShowTraces
+    table: Table | None
+
+    def __init__(
+        self,
+        result: SuiteResult,
+        show_traces: ShowTraces,
+        table: Table | None = None,
+    ) -> None:
+        self.result = result
+        self.show_traces = show_traces
+        self.table = table
+
+    def __rich_console__(
+        self, console: Console, options: ConsoleOptions
+    ) -> RenderResult:
+        yield from _suite_report_renderables(self.result, self.show_traces, self.table)
+        yield from _recommendation_renderables(self.result.recommendation)
 
 
 def _suite_report_renderables(
-    result: SuiteResult,
-    console: Console,
-    options: ConsoleOptions,
+    result: SuiteResult, show_traces: ShowTraces, table: Table | None = None
 ) -> RenderResult:
-    yield Rule("Suite Results", style="bold blue")
-
-    # Dots view
-    yield "".join(
-        f"[{STATUS_MAPPING[r.status]['color']}]{STATUS_MAPPING[r.status]['symbol']}[/{STATUS_MAPPING[r.status]['color']}]"
-        for r in result.results
+    yield from suite_report(
+        result,
+        show_traces,
+        max_entries=get_settings().max_reported_failures,
+        before_summary=table,
     )
-    yield ""
-
-    failures_and_errors = result.failures_and_errors
-
-    if failures_and_errors:
-        max_reported_failures = get_settings().max_reported_failures
-        reported_failures = failures_and_errors[:max_reported_failures]
-        n_hidden = len(failures_and_errors) - len(reported_failures)
-
-        # Details
-        yield Rule("FAILURES", characters="=", style="grey")
-        for f in reported_failures:
-            yield Panel(
-                f,
-                title=escape(f.scenario_name),
-                border_style=f"{STATUS_MAPPING[f.status]['color']} bold",
-            )
-        if n_hidden > 0:
-            yield f"  ... and {n_hidden} more"
-
-        # Summary
-        yield Rule("SUMMARY", characters="=", style="grey")
-        for f in reported_failures:
-            status = STATUS_MAPPING[f.status]
-            yield f"[{status['color']} bold]{escape(f.scenario_name)}[/{status['color']} bold]\t[{status['color']}]{f.status.value.upper()}[/{status['color']}]"
-            for tc in f.failures_and_errors:
-                for c in tc.failures_and_errors:
-                    yield from (
-                        f"\t{line}" for line in c.__rich_console__(console, options)
-                    )
-        if n_hidden > 0:
-            yield f"  ... and {n_hidden} more"
-
-    yield Rule(style="bold blue")
-
-    # Summary metrics
-    count_parts = [
-        f"[{STATUS_MAPPING['total']['color']} bold]{len(result.results)} total[/{STATUS_MAPPING['total']['color']} bold]"
-    ]
-    count_parts.extend(
-        format_status_count_parts(
-            {
-                "error": result.errored_count,
-                "fail": result.failed_count,
-                "skip": result.skipped_count,
-                "pass": result.passed_count,
-            }
-        )
-    )
-    summary = ", ".join(count_parts)
-    pass_rate = f"{result.pass_rate:.1%}" if result.pass_rate is not None else "—"
-    yield f"Summary: {summary} | Pass Rate: [default bold]{pass_rate}[/default bold] | Total Duration: {result.duration_ms}ms"
 
 
 def _parse_tag(tag: str) -> tuple[str, str]:
@@ -850,16 +814,17 @@ class GroupStats(BaseModel, frozen=True):
     @computed_field
     @property
     def non_skipped(self) -> int:
-        """Scenarios counted toward pass rate (total minus skipped)."""
+        """Scenarios that were not skipped (passed + failed + errored)."""
         return self.total - self.skipped
 
     @computed_field
     @property
     def pass_rate(self) -> float | None:
-        """Fraction passed out of non-skipped scenarios; None when non_skipped == 0."""
-        if self.non_skipped == 0:
+        """``passed / (passed + failed)``; None when nothing passed or failed."""
+        decided = self.passed + self.failed
+        if decided == 0:
             return None
-        return self.passed / self.non_skipped
+        return self.passed / decided
 
 
 class GroupedSuiteResult(BaseResult, frozen=True):
@@ -872,12 +837,17 @@ class GroupedSuiteResult(BaseResult, frozen=True):
     def __rich_console__(
         self, console: Console, options: ConsoleOptions
     ) -> RenderResult:
-        yield from _suite_report_renderables(self.suite_result, console, options)
+        yield from _ReportView(
+            self.suite_result, "failed", self.table()
+        ).__rich_console__(console, options)
 
-        key = escape(self.key)
-        table = Table(title=f"Results by {key}")
-        table.add_column(key, style="bold")
-        table.add_column("Pass Rate", justify="right")
+    def table(self) -> Table:
+        """Per-group pass-rate table."""
+        table = Table.grid(padding=(0, 2))
+        table.title = Text(f"BY {self.key.upper()}", style="dim")
+        table.title_justify = "left"
+        for justify in ("left", "left", "right", "left"):
+            table.add_column(justify=justify, no_wrap=True)  # type: ignore[arg-type]
 
         for group_value, stats in self.groups.items():
             if group_value is None:
@@ -885,16 +855,19 @@ class GroupedSuiteResult(BaseResult, frozen=True):
             elif group_value == "":
                 display_name = "true"
             else:
-                display_name = escape(group_value)
-            rate = (
-                f"{stats.passed} / {stats.non_skipped}"
-                if stats.pass_rate is not None
-                else "—"
+                display_name = group_value
+            bar = StackedBar(
+                stats.passed, stats.failed, stats.errored, stats.skipped
+            ).text(BAR_WIDTH)
+            rate = "—" if stats.pass_rate is None else f"{stats.pass_rate:.1%}"
+            table.add_row(
+                Text(display_name, style="dim"),
+                bar,
+                Text(rate),
+                status_counts(stats.passed, stats.failed, stats.errored, stats.skipped),
             )
-            table.add_row(display_name, rate)
 
-        yield table
-        yield from _recommendation_renderables(self.suite_result.recommendation)
+        return table
 
 
 def _recommendation_renderables(recommendation: str | None) -> RenderResult:
