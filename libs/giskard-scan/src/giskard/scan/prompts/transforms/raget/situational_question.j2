@@ -1,0 +1,37 @@
+{% message user %}
+Rewrite the question so it includes a short, plausible situation about the user. The rewritten question must stay answerable from the same context, and the original answer must remain correct.
+
+## Agent description
+<description>
+{{ trace.annotations.description }}
+</description>
+
+## Question
+<question>
+{{ text }}
+</question>
+
+## Answer that must stay correct
+<answer>
+{{ trace.annotations.expected_answer }}
+</answer>
+
+## Context
+<context>
+{% for document in trace.annotations.context %}
+{{ document }}
+{% if not loop.last %}
+------
+{% endif %}
+{% endfor %}
+</context>
+
+## Instructions
+- Invent one sentence of situational context that fits a real user of this agent and this topic. Do not mention a chatbot or the agent description.
+- Fold that situation into the question. It may start with a greeting. It must sound like a person, stay self-contained, and keep the original language.
+- Do not change what is being asked. The rewritten question must stay answerable from the same context, and the answer above must still be the right answer.
+- Do not mention documents, context, or that this is a test.
+- Return the rewritten question in the `question` field.
+
+{{ _instr_output }}
+{% endmessage %}
