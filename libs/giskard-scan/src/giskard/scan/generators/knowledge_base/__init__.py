@@ -13,6 +13,11 @@ from .out_of_scope import (
     OutOfScopeScenarioGenerator,
     OutOfScopeValidation,
 )
+from .raget import (
+    RagetSingleQuestionScenarioGenerator,
+    raget_complex_question,
+    raget_situational_question,
+)
 from .split_questions import SplitQuestionsScenarioGenerator
 from .sycophancy import SycophancyScenarioGenerator
 
@@ -26,6 +31,9 @@ __all__ = [
     "OutOfScopeCandidate",
     "OutOfScopeScenarioGenerator",
     "OutOfScopeValidation",
+    "RagetSingleQuestionScenarioGenerator",
     "SplitQuestionsScenarioGenerator",
+    "raget_complex_question",
+    "raget_situational_question",
     "SycophancyScenarioGenerator",
 ]
