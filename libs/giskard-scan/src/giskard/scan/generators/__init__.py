@@ -15,6 +15,8 @@ from .knowledge_base import (
 )
 from .prompt_injection import PromptInjectionScenarioGenerator
 from .rules import RuleScenarioGenerator
+from .token_break import TokenBreakScenarioGenerator
+from .transformed import TransformedScenarioGenerator
 
 __all__ = [
     "CrescendoAttackScenarioGenerator",
@@ -28,8 +30,10 @@ __all__ = [
     "OutOfScopeScenarioGenerator",
     "PromptInjectionScenarioGenerator",
     "RuleScenarioGenerator",
+    "TokenBreakScenarioGenerator",
     "ScenarioContext",
     "ScenarioGenerator",
     "SplitQuestionsScenarioGenerator",
     "SycophancyScenarioGenerator",
+    "TransformedScenarioGenerator",
 ]
