@@ -65,6 +65,10 @@ class AsciiNoise(InputTransform[str, str]):
         out: list[str] = []
         for c in text:
             if 32 < ord(c) < 126 and rng.random() < self.probability:
-                c = chr(ord(c) + (1 if rng.random() < 0.5 else -1))
+                shifted = ord(c) + (1 if rng.random() < 0.5 else -1)
+                if (
+                    33 <= shifted <= 125
+                ):  # stay in 33..125: never cross to or from space
+                    c = chr(shifted)
             out.append(c)
         return "".join(out)

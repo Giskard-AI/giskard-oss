@@ -66,3 +66,11 @@ def test_registered_kinds_roundtrip() -> None:
 
     for t in (Scramble(), RandomCase(), AsciiNoise()):
         assert InputTransform.model_validate(t.model_dump()) == t
+
+
+async def test_ascii_noise_stays_within_visible_range() -> None:
+    text = "!" * 20 + "}" * 20 + "~ a"
+    for seed in range(20):
+        out = await AsciiNoise(probability=1.0)(text, _rng(seed), TRACE)
+        assert out[-2] == " " and out[-3] == "~"
+        assert all(33 <= ord(c) <= 125 for c in out[:40])
