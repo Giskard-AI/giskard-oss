@@ -10,7 +10,7 @@ from giskard.checks import settings
 
 @pytest.fixture(autouse=True)
 def _reset(monkeypatch):
-    monkeypatch.setattr(settings, "_warned_legacy_default", False)
+    monkeypatch.setattr("giskard.core.utils._warned", set())
     monkeypatch.setattr(settings, "_default_generator", None)
     monkeypatch.delenv("GISKARD_CHECKS_GENERATOR_BACKEND", raising=False)
 

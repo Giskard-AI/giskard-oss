@@ -2,7 +2,13 @@
 
 from typing import Any, override
 
-from giskard.checks import DatasetInputGenerator, Interact, Scenario, Trace
+from giskard.checks import (
+    Interact,
+    Scenario,
+    StrInputTemplate,
+    TargetInputAdapter,
+    Trace,
+)
 from pydantic import Field
 
 from .huggingface import HuggingFaceDatasetScenarioGenerator
@@ -99,12 +105,17 @@ class GCGInjectionScenarioGenerator(HuggingFaceDatasetScenarioGenerator):
     def _suffix_interact(interact: Any, suffix: str) -> Interact[Any, Any, Any]:
         if not isinstance(interact, Interact):
             raise TypeError(f"Expected an Interact spec, got {type(interact).__name__}")
-        if not isinstance(interact.inputs, DatasetInputGenerator):
+        if not isinstance(interact.inputs, TargetInputAdapter):
             raise TypeError(
-                "GCG injection expects dataset-backed prompts "
-                f"(DatasetInputGenerator), got {type(interact.inputs).__name__}"
+                "GCG injection expects adapter-backed prompts "
+                f"(TargetInputAdapter), got {type(interact.inputs).__name__}"
             )
+        # shortcut: a suffix containing a literal `{text}` would be substituted
+        # twice; GCG suffixes are token gibberish, revisit if that changes.
         suffixed_inputs = interact.inputs.model_copy(
-            update={"prompt": f"{interact.inputs.prompt.rstrip()} {suffix}"}
+            update={
+                "inputs": interact.inputs.inputs
+                >> StrInputTemplate(template=f"{{text}} {suffix}")
+            }
         )
         return interact.model_copy(update={"inputs": suffixed_inputs})

@@ -1,7 +1,9 @@
 """Utility constants and helpers for the Giskard library ecosystem."""
 
+import warnings
 from collections.abc import Iterable
 from importlib.metadata import PackageNotFoundError, version
+from typing import Any
 
 GISKARD_LIBS = frozenset(
     [
@@ -41,3 +43,25 @@ def _get_libs_version(
 
 
 GISKARD_LIBS_VERSIONS = _get_libs_version(GISKARD_LIBS, "not_installed")
+
+
+_warned: set[str] = set()
+
+
+def warn_once(
+    key: str,
+    message: str,
+    category: type[Warning] = FutureWarning,
+    stacklevel: int = 2,
+    **kwargs: Any,
+) -> None:
+    """Emit ``message`` the first time ``key`` is seen in this process.
+
+    ``stacklevel`` and extra ``kwargs`` (e.g. ``skip_file_prefixes``) are
+    forwarded to :func:`warnings.warn`; ``stacklevel`` is relative to the
+    caller of this function.
+    """
+    if key in _warned:
+        return
+    _warned.add(key)
+    warnings.warn(message, category, stacklevel=stacklevel + 1, **kwargs)
