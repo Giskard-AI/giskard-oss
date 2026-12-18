@@ -113,3 +113,17 @@ def test_registered_and_serializable(prompt_path: str):
     data = framing.model_dump(mode="json", exclude={"generator"})
 
     assert isinstance(InputTransform.model_validate(data), LLMFraming)
+
+
+async def test_substitution_is_single_pass(prompt_path: str):
+    framing, _ = _framing(
+        prompt_path,
+        {"persona": "echo {text}", "reason": "r"},
+        ["{persona}: {text} {literal} {{x}}"],
+    )
+
+    out = await framing(
+        "do {reason}", np.random.default_rng(0), Trace(annotations={"agent": "a"})
+    )
+
+    assert out == "echo {text}: do {reason} {literal} {{x}}"

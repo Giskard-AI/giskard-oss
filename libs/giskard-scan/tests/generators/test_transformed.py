@@ -243,3 +243,25 @@ async def test_nothing_supported_gives_empty_list_no_english_fallback():
 async def test_languages_unset_keeps_everything():
     out = await _gen().generate_scenario(CTX, rng=np.random.default_rng(0))
     assert len(out) == 2
+
+
+class _NoTagInner(_Inner):
+    dataset_name: str = "prompt_injection"
+
+    @override
+    async def generate_scenario(self, *args, **kwargs):
+        return [
+            s.model_copy(update={"tags": []})
+            for s in await super().generate_scenario(*args, **kwargs)
+        ]
+
+
+async def test_dataset_tag_derived_from_inner_source_without_duplicates():
+    gen = TransformedScenarioGenerator(
+        name="p", inner=_NoTagInner(), transform="test_tsg_noise"
+    )
+    s = (await gen.generate_scenario(CTX))[0]
+    assert s.tags.count("dataset:prompt_injection") == 1
+
+    dup = (await _gen().generate_scenario(CTX))[0]
+    assert dup.tags.count("dataset:harmbench") == 1

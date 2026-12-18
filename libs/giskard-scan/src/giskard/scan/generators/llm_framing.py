@@ -1,5 +1,6 @@
 """LLM-written framing around a payload."""
 
+import re
 from typing import Annotated, Any, override
 
 import numpy as np
@@ -56,7 +57,8 @@ class LLMFraming(InputTransform[str, str], WithGeneratorMixin):
             .run()
         )
         template = self.templates[int(rng.integers(len(self.templates)))]
-        result = template
-        for key, value in {**response.output.model_dump(), "text": text}.items():
-            result = result.replace("{" + key + "}", value)
-        return result
+        # Single pass: values containing ``{text}`` etc. are not re-substituted.
+        values = {**response.output.model_dump(), "text": text}
+        return re.sub(
+            r"\{(\w+)\}", lambda m: values.get(m.group(1), m.group(0)), template
+        )

@@ -301,7 +301,7 @@ class TransformedInput[InT, OutT, TraceType: "Trace[Any, Any]"](
         ----------
         trace : Trace
             The current trace.
-        input_type : type, optional
+        input_type : type or None, optional
             The target's input type. The inner inputs are ``InT`` and are
             transformed unbound; a ``str`` result is then bound to a structured
             ``input_type`` the way ``DatasetInputGenerator`` does.

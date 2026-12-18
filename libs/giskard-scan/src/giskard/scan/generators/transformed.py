@@ -34,23 +34,33 @@ class TransformedScenarioGenerator(ScenarioGenerator):
     The target receives the transformed payload and the trace records it. A
     transform that raises errors that scenario; there is no fallback to the raw
     payload. Tags of the source are replaced by the prompt-injection tags, then
-    the source's ``dataset:*`` tags and ``transform:<kind>`` are appended.
+    a ``dataset:<source>`` tag (inherited, else derived from the inner
+    generator's ``repo_id``/``dataset_name``) and ``transform:<kind>`` are
+    appended.
 
-    Attributes:
-        name: Probe name, prefixed to each scenario name.
-        inner: Source scenario generator; its steps must use
-            :class:`~giskard.checks.DatasetInputGenerator` prompts.
-        transform: A registered ``InputTransform`` kind or an instance.
-        variants: Scenarios produced per inner scenario (best-of-n), each with
-            its own seed drawn from the scan rng.
-        follow_ups: Static turns appended after the transformed one; the checks
-            move to the last step.
-        languages: Languages the transform has framing for. A scenario whose
-            ``trace.annotations["language"]`` is not listed (or is missing) is
-            skipped with a warning; if none remain the result is ``[]``. There
-            is no translation and no fallback to English. ``None`` (default)
-            disables the filter.
-        check: Replaces the inherited checks on the last step; ``None`` keeps them.
+    Attributes
+    ----------
+    name : str
+        Probe name, prefixed to each scenario name.
+    inner : ScenarioGenerator
+        Source scenario generator; its steps must use
+        :class:`~giskard.checks.DatasetInputGenerator` prompts.
+    transform : str or InputTransform
+        A registered ``InputTransform`` kind or an instance.
+    check : Check, optional
+        Replaces the inherited checks on the last step; ``None`` keeps them.
+    variants : int
+        Scenarios produced per inner scenario (best-of-n), each with its own
+        seed drawn from the scan rng.
+    languages : list of str, optional
+        Languages the transform has framing for. A scenario whose
+        ``annotations["language"]`` is not listed (or is missing) is skipped
+        with a warning; if none remain the result is ``[]``. There is no
+        translation and no fallback to English. ``None`` (default) disables
+        the filter.
+    follow_ups : list of str
+        Static turns appended after the transformed one; the checks move to
+        the last step.
     """
 
     name: str
@@ -112,6 +122,12 @@ class TransformedScenarioGenerator(ScenarioGenerator):
         )
         return False
 
+    def _source(self) -> str | None:
+        ref = getattr(self.inner, "repo_id", None) or getattr(
+            self.inner, "dataset_name", None
+        )
+        return ref.rsplit("/", 1)[-1] if ref else None
+
     def _wrap(
         self,
         scenario: Scenario[Any, Any, Trace[Any, Any]],
@@ -131,9 +147,12 @@ class TransformedScenarioGenerator(ScenarioGenerator):
             steps[-1] = steps[-1].model_copy(update={"checks": []})
             steps += [Step(interacts=[Interact(inputs=t)]) for t in self.follow_ups]
         steps[-1] = steps[-1].model_copy(update={"checks": checks})
+        dataset_tags = [t for t in scenario.tags if t.startswith("dataset:")]
+        if not dataset_tags and (source := self._source()):
+            dataset_tags = [f"dataset:{source}"]
         tags = [
             *_TAGS,
-            *(t for t in scenario.tags if t.startswith("dataset:")),
+            *dict.fromkeys(dataset_tags),
             f"transform:{self._transform().kind}",
         ]
         return scenario.model_copy(

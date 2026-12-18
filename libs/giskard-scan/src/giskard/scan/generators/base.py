@@ -218,7 +218,8 @@ class BaseDatasetScenarioGenerator(ScenarioGenerator):
             self.load_scenarios, context.description, context.languages
         )
 
-        scenarios = [s for s in scenarios if set(self.include_tags) <= set(s.tags)]
+        required = set(self.include_tags)
+        scenarios = [s for s in scenarios if required <= set(s.tags)]
 
         max_scenarios = (
             max_scenarios if max_scenarios is not None else _DEFAULT_MAX_SCENARIOS
