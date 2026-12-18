@@ -302,10 +302,11 @@ class TransformedInput[InT, OutT, TraceType: "Trace[Any, Any]"](
         trace : Trace
             The current trace.
         input_type : type or None, optional
-            Ignored; required by the ``InputGenerator`` interface. Inner inputs
-            are always called with ``None`` (forwarding it would bind them to the
-            target type before the transform runs) and the transformed value is
-            yielded as is.
+            The target input type, set by ``Interact`` when used directly and
+            ``None`` when wrapped. Not used: inner inputs are always called with
+            ``None`` (forwarding it would bind them to the target type before the
+            transform runs) and the transformed value is yielded as is, so it must
+            already match the target's input type.
 
         Returns
         -------
