@@ -1,0 +1,32 @@
+{% message user %}
+Rewrite the question so it is more elaborate and slightly harder for an AI agent, while a person can still answer it from the same facts.
+
+## Agent description
+<description>
+{{ trace.annotations.description }}
+</description>
+
+## Question
+<question>
+{{ text }}
+</question>
+
+## Context
+The answer is in this context. Do not mention the context in the rewritten question.
+<context>
+{% for document in trace.annotations.context %}
+{{ document }}
+{% if not loop.last %}
+------
+{% endif %}
+{% endfor %}
+</context>
+
+## Instructions
+- Do not make the question more than 10 to 15 words longer than the original.
+- Use details from the context and add one or more constraints or conditions.
+- The rewritten question must stay in the same language and must still be answerable from this context.
+- Return the rewritten question in the `question` field.
+
+{{ _instr_output }}
+{% endmessage %}

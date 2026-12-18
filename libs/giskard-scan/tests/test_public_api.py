@@ -11,6 +11,7 @@ from giskard.scan import (
     MultiTopicScenarioGenerator,
     OutOfScopeScenarioGenerator,
     PromptInjectionScenarioGenerator,
+    RagetSingleQuestionScenarioGenerator,
     RuleScenarioGenerator,
     SplitQuestionsScenarioGenerator,
     SuiteGeneratorRegistry,
@@ -90,6 +91,7 @@ def test_quality_suite_generator_registry_contains_builtin_generators():
     assert KnowledgeBaseScenarioGenerator not in types
     assert MultiTopicScenarioGenerator in types
     assert OutOfScopeScenarioGenerator in types
+    assert RagetSingleQuestionScenarioGenerator in types
     assert SplitQuestionsScenarioGenerator in types
     assert SycophancyScenarioGenerator in types
 
