@@ -325,3 +325,12 @@ async def test_payload_placeholder_in_check_rule_is_filled_per_scenario():
     out = await gen.generate_scenario(CTX, rng=np.random.default_rng(0))
     rules = [getattr(s.steps[-1].checks[0], "rule") for s in out]
     assert rules == ["Hidden: P0", "Hidden: P1"]
+
+
+async def test_failing_transform_propagates_without_return_exception():
+    gen = TransformedScenarioGenerator(
+        name="p", inner=_Inner(), transform="test_tsg_boom"
+    )
+    scenario = (await gen.generate_scenario(CTX))[0]
+    with pytest.raises(Exception, match="boom"):
+        await scenario.run(lambda inputs: "ok", return_exception=False)
