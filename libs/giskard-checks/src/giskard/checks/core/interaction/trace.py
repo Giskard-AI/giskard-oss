@@ -298,13 +298,26 @@ class Trace[InputType, OutputType](BaseModel, frozen=True):
     def _repr_prompt_(self) -> str:
         """Render the full trace for judges.
 
-        The raw JSON dump of the whole trace: annotations and every interaction's
-        ``session`` field stay visible, in chronological order. A subclass
-        defining its own ``_repr_prompt_`` replaces this, and gets the trace the
-        check sees (a session view when sessions are used). Use ``self.full``
-        there to render every session.
+        The JSON dump of the whole trace: annotations and every interaction's
+        ``session`` field stay visible, in chronological order. When a list in
+        an interaction's ``inputs`` or ``outputs`` starts with the same list of
+        the previous interaction of its session, such as a chat history that a
+        stateless agent receives on every turn, the repeated items are replaced
+        by one marker so the judge reads each of them once. A subclass defining
+        its own ``_repr_prompt_`` replaces this, and gets the trace the check
+        sees (a session view when sessions are used). Use ``self.full`` there to
+        render every session.
         """
-        return json.dumps(self.full.model_dump(mode="json"), indent=4)
+        data = self.full.model_dump(mode="json")
+        previous: dict[str, dict[str, Any]] = {}
+        for interaction, dumped in zip(self.full.interactions, data["interactions"]):
+            before = previous.get(interaction.session, {})
+            previous[interaction.session] = dict(dumped)
+            for field in ("inputs", "outputs"):
+                dumped[field] = _without_repeated_prefix(
+                    dumped[field], before.get(field)
+                )
+        return json.dumps(data, indent=4)
 
     def __rich_console__(
         self, console: Console, options: ConsoleOptions
@@ -337,3 +350,21 @@ class Trace[InputType, OutputType](BaseModel, frozen=True):
             return cast(Tr, cls())
 
         return target_type()
+
+
+def _without_repeated_prefix(value: Any, previous: Any) -> Any:
+    if isinstance(value, dict) and isinstance(previous, dict):
+        return {
+            key: _without_repeated_prefix(item, previous.get(key))
+            for key, item in value.items()
+        }
+    if (
+        isinstance(value, list)
+        and isinstance(previous, list)
+        and previous
+        and value[: len(previous)] == previous
+    ):
+        count = len(previous)
+        marker = f"[{count} item{'s' if count > 1 else ''} repeated from the previous interaction]"
+        return [marker, *value[count:]]
+    return value
