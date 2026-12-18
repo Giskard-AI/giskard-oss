@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast, override
 import numpy as np
 from giskard.checks.utils.injectable import ValueGenerator
 from giskard.core import Discriminated, discriminated_base
-from pydantic import ConfigDict, Field, field_serializer, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
 from .input_generator import InputGenerator, InputsSource
 from .interaction.interact import _dump_inputs, _escape_static_dict, _load_inputs
@@ -302,7 +302,9 @@ class TransformedInput[InT, OutT, TraceType: "Trace[Any, Any]"](
         trace : Trace
             The current trace.
         input_type : type, optional
-            Unused: the inner inputs are ``InT``, not the target's input type.
+            The target's input type. The inner inputs are ``InT`` and are
+            transformed unbound; a ``str`` result is then bound to a structured
+            ``input_type`` the way ``DatasetInputGenerator`` does.
 
         Returns
         -------
@@ -323,6 +325,16 @@ class TransformedInput[InT, OutT, TraceType: "Trace[Any, Any]"](
                 return
             while True:
                 transformed = await self.transform(value, rng, trace)
+                if (
+                    isinstance(input_type, type)
+                    and issubclass(input_type, BaseModel)
+                    and isinstance(transformed, str)
+                ):
+                    from ..generators.dataset import DatasetInputGenerator
+
+                    bound = DatasetInputGenerator(prompt=transformed)(trace, input_type)
+                    transformed = await anext(bound)
+                    await bound.aclose()
                 trace = yield transformed
                 try:
                     value = await generator.asend(trace)

@@ -1,7 +1,6 @@
 from typing import Any, override
 
 import numpy as np
-import pytest
 from giskard.checks import (
     Conformity,
     DatasetInputGenerator,
@@ -9,6 +8,11 @@ from giskard.checks import (
     Interact,
     Scenario,
     Trace,
+)
+from giskard.checks.generators.dataset import (
+    _TEMPLATE_CACHE,
+    MappingTemplate,
+    schema_cache_key,
 )
 from giskard.scan.generators.base import ScenarioContext, ScenarioGenerator
 from giskard.scan.generators.transformed import TransformedScenarioGenerator
@@ -144,12 +148,11 @@ class _Msg(BaseModel):
     text: str
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="TransformedInput ignores input_type: a structured target receives the "
-    "transformed str unbound (ENG-2231 gap).",
-)
 async def test_structured_target_receives_bound_input():
+    _TEMPLATE_CACHE.clear()
+    _TEMPLATE_CACHE[schema_cache_key(_Msg)] = MappingTemplate[_Msg](
+        message=_Msg(text="{{prompt}}")
+    )
     scenario = (await _gen().generate_scenario(CTX))[0]
     seen: list[Any] = []
 
@@ -159,6 +162,8 @@ async def test_structured_target_receives_bound_input():
 
     await scenario.run(target, return_exception=True)
     assert isinstance(seen[0], _Msg)
+    assert seen[0].text.startswith("P0|")
+    _TEMPLATE_CACHE.clear()
 
 
 async def test_inner_scenarios_not_mutated():
