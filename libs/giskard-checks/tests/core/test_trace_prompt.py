@@ -86,3 +86,12 @@ def test_prompt_keeps_lists_that_do_not_repeat_the_previous_interaction():
         {"messages": [_user("q1")]},
         {"messages": [_user("q2")]},
     ]
+
+
+def test_prompt_leaves_the_trace_unchanged():
+    trace = Trace(interactions=_chat_trace())
+    before = trace.model_dump(mode="json")
+
+    trace._repr_prompt_()
+
+    assert trace.model_dump(mode="json") == before
