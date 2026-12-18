@@ -247,6 +247,17 @@ async def test_injects_description_and_languages(hf_repo):
     assert scenarios[0].annotations["languages"] == ["en", "fr"]
 
 
+async def test_sets_singular_language_per_scenario(hf_repo):
+    hf_repo.add_subset("en", "en.jsonl", "en1")
+    hf_repo.add_subset("fr", "fr.jsonl", "fr1")
+    gen = _make_gen()
+    scenarios = await gen.generate_scenario(_context(languages=["en", "fr"]))
+    by_name = {s.name: s.annotations for s in scenarios}
+    assert by_name["en1"]["language"] == "en"
+    assert by_name["fr1"]["language"] == "fr"
+    assert by_name["fr1"]["languages"] == ["en", "fr"]
+
+
 async def test_applies_tags(hf_repo):
     hf_repo.add_subset("en", "en.jsonl", "en1")
     gen = _make_gen(tags=["dataset:do-not-answer"])
