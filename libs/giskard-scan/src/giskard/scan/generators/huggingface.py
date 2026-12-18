@@ -121,6 +121,11 @@ class HuggingFaceDatasetScenarioGenerator(BaseDatasetScenarioGenerator):
 
     @property
     @override
+    def source_name(self) -> str:
+        return self.repo_id.rsplit("/", 1)[-1]
+
+    @property
+    @override
     def allow_commercial_use(self) -> bool:
         return self.repo_allow_commercial_use
 

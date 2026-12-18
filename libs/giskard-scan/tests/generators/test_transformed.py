@@ -1,6 +1,7 @@
 from typing import Any, override
 
 import numpy as np
+import pytest
 from giskard.checks import (
     Conformity,
     InputTransform,
@@ -14,9 +15,13 @@ from giskard.checks.generators.dataset import (
     MappingTemplate,
     schema_cache_key,
 )
-from giskard.scan.generators.base import ScenarioContext, ScenarioGenerator
+from giskard.scan.generators.base import (
+    BaseDatasetScenarioGenerator,
+    ScenarioContext,
+    ScenarioGenerator,
+)
 from giskard.scan.generators.transformed import TransformedScenarioGenerator
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 AnyScenario = Scenario[Any, Any, Any]
 CTX = ScenarioContext(description="desc", languages=["en"])
@@ -38,13 +43,20 @@ class _Boom(InputTransform[str, str]):
         raise RuntimeError("boom")
 
 
-class _Inner(ScenarioGenerator):
+class _Inner(BaseDatasetScenarioGenerator):
+    """In-memory dataset generator; rows carry ``dataset:harmbench`` unless ``tagged`` is off."""
+
     n: int = 2
+    tagged: bool = True
+    source: str = "memory"
+
+    @property
+    @override
+    def source_name(self) -> str:
+        return self.source
 
     @override
-    async def generate_scenario(
-        self, context, max_scenarios=None, rng=None, target_mode="multiturn"
-    ):
+    def load_scenarios(self, description, languages):
         out: list[AnyScenario] = []
         for i in range(self.n):
             s: AnyScenario = Scenario(
@@ -58,7 +70,10 @@ class _Inner(ScenarioGenerator):
                     }
                 ],
             )
-            out.append(s.with_tags(["threat-type:harmful", "dataset:harmbench", "x:y"]))
+            tags = ["threat-type:harmful", "x:y"]
+            out.append(
+                s.with_tags([*tags, "dataset:harmbench"] if self.tagged else tags)
+            )
         return out
 
 
@@ -212,14 +227,12 @@ class _Spy(_Inner):
     seen: list[list[str]] = Field(default_factory=list)
 
     @override
-    async def generate_scenario(
-        self, context, max_scenarios=None, rng=None, target_mode="multiturn"
-    ):
-        self.seen.append(context.languages)
-        return await super().generate_scenario(context)
+    def load_scenarios(self, description, languages):
+        self.seen.append(languages)
+        return super().load_scenarios(description, languages)
 
 
-def _lang_gen(inner: ScenarioGenerator, languages: list[str]):
+def _lang_gen(inner: BaseDatasetScenarioGenerator, languages: list[str]):
     return TransformedScenarioGenerator(
         name="probe", inner=inner, transform="test_tsg_noise", languages=languages
     )
@@ -247,23 +260,50 @@ async def test_languages_unset_keeps_everything():
     assert len(out) == 2
 
 
-class _NoTagInner(_Inner):
-    dataset_name: str = "prompt_injection"
-
-    @override
-    async def generate_scenario(self, *args, **kwargs):
-        return [
-            s.model_copy(update={"tags": []})
-            for s in await super().generate_scenario(*args, **kwargs)
-        ]
-
-
-async def test_dataset_tag_derived_from_inner_source_without_duplicates():
+async def test_dataset_tag_stamped_when_absent_and_kept_when_present():
     gen = TransformedScenarioGenerator(
-        name="p", inner=_NoTagInner(), transform="test_tsg_noise"
+        name="p", inner=_Inner(tagged=False), transform="test_tsg_noise"
     )
     s = (await gen.generate_scenario(CTX))[0]
-    assert s.tags.count("dataset:prompt_injection") == 1
+    assert s.tags.count("dataset:memory") == 1
 
-    dup = (await _gen().generate_scenario(CTX))[0]
-    assert dup.tags.count("dataset:harmbench") == 1
+    kept = (await _gen().generate_scenario(CTX))[0]
+    assert [t for t in kept.tags if t.startswith("dataset:")] == ["dataset:harmbench"]
+
+
+async def test_tags_default_and_override():
+    assert _gen().tags == [
+        "threat-type:prompt-injection",
+        "owasp:llm-top-10-2025:LLM01",
+    ]
+    s = (await _gen(tags=["threat-type:other"]).generate_scenario(CTX))[0]
+    assert s.tags == [
+        "threat-type:other",
+        "dataset:harmbench",
+        "transform:test_tsg_noise",
+    ]
+
+
+def test_non_dataset_inner_rejected_at_construction():
+    class _NotDataset(ScenarioGenerator):
+        pass
+
+    with pytest.raises(ValidationError):
+        TransformedScenarioGenerator(
+            name="p",
+            inner=_NotDataset(),  # pyright: ignore[reportArgumentType]
+            transform="test_tsg_noise",
+        )
+
+
+async def test_non_adapter_rows_raise_type_error():
+    class _Raw(_Inner):
+        @override
+        def load_scenarios(self, description, languages):
+            return [Scenario(name="raw", steps=[{"interacts": [Interact(inputs="x")]}])]
+
+    gen = TransformedScenarioGenerator(
+        name="p", inner=_Raw(), transform="test_tsg_noise"
+    )
+    with pytest.raises(TypeError, match="adapter-backed"):
+        await gen.generate_scenario(CTX)

@@ -398,3 +398,18 @@ async def test_include_tags_defaults_to_no_filtering(hf_repo):
     hf_repo.add_subset("en", "en.jsonl", ("a", [_STD]), "b")
     scenarios = await _make_gen().generate_scenario(_context())
     assert [s.name for s in scenarios] == ["a", "b"]
+
+
+def test_source_name_is_last_repo_segment():
+    assert (
+        HuggingFaceDatasetScenarioGenerator(
+            repo_id="org/harmbench-scenarios"
+        ).source_name
+        == "harmbench-scenarios"
+    )
+
+
+async def test_generate_scenario_stamps_dataset_tag(hf_repo):
+    hf_repo.add_subset("en", "x.en.jsonl", "en1")
+    [s] = await _make_gen().generate_scenario(_context())
+    assert "dataset:dataset" in s.tags

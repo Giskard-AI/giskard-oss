@@ -152,6 +152,11 @@ class BaseDatasetScenarioGenerator(ScenarioGenerator):
     tags: list[str] = Field(default_factory=list)
     include_tags: list[str] = Field(default_factory=list)
 
+    @property
+    def source_name(self) -> str:
+        """Name of the dataset, stamped on scenarios as ``dataset:<source_name>``."""
+        raise NotImplementedError
+
     def load_scenarios(
         self, description: str, languages: list[str]
     ) -> list[Scenario[Any, Any, Trace[Any, Any]]]:
@@ -242,6 +247,14 @@ class BaseDatasetScenarioGenerator(ScenarioGenerator):
             self.load_scenarios, context.description, context.languages
         )
 
+        # Rows that already carry a ``dataset:`` tag (e.g. ``dataset:harmbench``) keep it.
+        scenarios = [
+            s
+            if any(t.startswith("dataset:") for t in s.tags)
+            else s.with_tags([*s.tags, f"dataset:{self.source_name}"])
+            for s in scenarios
+        ]
+
         required = set(self.include_tags)
         scenarios = [s for s in scenarios if required <= set(s.tags)]
         rng = rng if rng is not None else np.random.default_rng()
@@ -307,6 +320,11 @@ class LocalDatasetScenarioGenerator(BaseDatasetScenarioGenerator):
     """
 
     dataset_name: str
+
+    @property
+    @override
+    def source_name(self) -> str:
+        return self.dataset_name
 
     @override
     def load_scenarios(

@@ -18,6 +18,7 @@ from pydantic import Field, TypeAdapter, field_validator
 
 from .base import (
     DEFAULT_TARGET_MODE,
+    BaseDatasetScenarioGenerator,
     ScenarioContext,
     ScenarioGenerator,
     TargetMode,
@@ -25,26 +26,24 @@ from .base import (
 
 logger = logging.getLogger(__name__)
 
-_TAGS = ["threat-type:prompt-injection", "owasp:llm-top-10-2025:LLM01"]
-
 
 class TransformedScenarioGenerator(ScenarioGenerator):
     """Wrap ``inner`` so each scenario's prompt is rewritten by ``transform`` at run time.
 
     The target receives the transformed payload and the trace records it. A
     transform that raises errors that scenario; there is no fallback to the raw
-    payload. Tags of the source are replaced by the prompt-injection tags, then
-    a ``dataset:<source>`` tag (inherited, else derived from the inner
-    generator's ``repo_id``/``dataset_name``) and ``transform:<kind>`` are
-    appended.
+    payload. Tags of the source are replaced by ``tags``, then the source's
+    ``dataset:`` tags and ``transform:<kind>`` are appended.
 
     Attributes
     ----------
     name : str
         Probe name, prefixed to each scenario name.
-    inner : ScenarioGenerator
-        Source scenario generator; its steps must use
+    inner : BaseDatasetScenarioGenerator
+        Source dataset generator; its steps must use
         :class:`~giskard.checks.TargetInputAdapter` inputs.
+    tags : list of str
+        Threat tags carried by every scenario (default: prompt injection, LLM01).
     transform : str or InputTransform
         A registered ``InputTransform`` kind or an instance.
     check : Check, optional
@@ -64,7 +63,13 @@ class TransformedScenarioGenerator(ScenarioGenerator):
     """
 
     name: str
-    inner: ScenarioGenerator
+    inner: BaseDatasetScenarioGenerator
+    tags: list[str] = Field(
+        default_factory=lambda: [
+            "threat-type:prompt-injection",
+            "owasp:llm-top-10-2025:LLM01",
+        ]
+    )
     transform: str | InputTransform[Any, Any]
     check: Check[Any, Any, Any] | None = Field(default=None)
     variants: int = Field(default=1, ge=1)
@@ -119,12 +124,6 @@ class TransformedScenarioGenerator(ScenarioGenerator):
             for k in range(self.variants)
         ]
 
-    def _source(self) -> str | None:
-        ref = getattr(self.inner, "repo_id", None) or getattr(
-            self.inner, "dataset_name", None
-        )
-        return ref.rsplit("/", 1)[-1] if ref else None
-
     def _wrap(
         self,
         scenario: Scenario[Any, Any, Trace[Any, Any]],
@@ -145,10 +144,8 @@ class TransformedScenarioGenerator(ScenarioGenerator):
             steps += [Step(interacts=[Interact(inputs=t)]) for t in self.follow_ups]
         steps[-1] = steps[-1].model_copy(update={"checks": checks})
         dataset_tags = [t for t in scenario.tags if t.startswith("dataset:")]
-        if not dataset_tags and (source := self._source()):
-            dataset_tags = [f"dataset:{source}"]
         tags = [
-            *_TAGS,
+            *self.tags,
             *dict.fromkeys(dataset_tags),
             f"transform:{self._transform().kind}",
         ]

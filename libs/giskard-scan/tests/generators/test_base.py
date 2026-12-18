@@ -176,3 +176,7 @@ async def test_dataset_generator_reads_utf8_content(tmp_path, monkeypatch):
     )
     assert len(result) == 1
     assert result[0].name == "Café Ñoño 日本語 Привет"
+
+
+def test_local_source_name_is_dataset_name():
+    assert _StubDatasetGenerator().source_name == "stub"
