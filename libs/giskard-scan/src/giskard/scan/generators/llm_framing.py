@@ -1,11 +1,11 @@
 """LLM-written framing around a payload."""
 
 import re
-from typing import Annotated, Any, override
+from typing import Annotated, Any, Self, override
 
 import numpy as np
 from giskard.checks import InputTransform, Trace, WithGeneratorMixin
-from pydantic import BaseModel, Field, StringConstraints, create_model, field_validator
+from pydantic import BaseModel, Field, StringConstraints, create_model, model_validator
 
 _NonEmpty = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -30,12 +30,20 @@ class LLMFraming(InputTransform[str, str], WithGeneratorMixin):
     fields: list[str] = Field(min_length=1)
     templates: list[str] = Field(min_length=1)
 
-    @field_validator("templates")
-    @classmethod
-    def _require_text(cls, value: list[str]) -> list[str]:
-        if any("{text}" not in template for template in value):
-            raise ValueError("every template must contain the `{text}` placeholder")
-        return value
+    @model_validator(mode="after")
+    def _check_placeholders(self) -> Self:
+        if "text" in self.fields:
+            raise ValueError("`text` is reserved for the payload, not a field name")
+        allowed = {"text", *self.fields}
+        for template in self.templates:
+            names = set(re.findall(r"\{(\w+)\}", template))
+            if "text" not in names:
+                raise ValueError("every template must contain the `{text}` placeholder")
+            if unknown := names - allowed:
+                raise ValueError(
+                    f"template uses unknown placeholders: {sorted(unknown)}"
+                )
+        return self
 
     @override
     async def __call__(

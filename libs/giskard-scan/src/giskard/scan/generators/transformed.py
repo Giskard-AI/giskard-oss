@@ -53,9 +53,9 @@ class TransformedScenarioGenerator(ScenarioGenerator):
         Scenarios produced per inner scenario (best-of-n), each with its own
         seed drawn from the scan rng.
     languages : list of str, optional
-        Languages the transform has framing for. A scenario whose
-        ``annotations["language"]`` is not listed (or is missing) is skipped
-        with a warning; if none remain the result is ``[]``. There is no
+        Languages the transform has framing for. The inner generator is
+        only asked for the requested languages listed here; if none overlap the
+        result is ``[]``. There is no
         translation and no fallback to English. ``None`` (default) disables
         the filter.
     follow_ups : list of str
@@ -98,29 +98,26 @@ class TransformedScenarioGenerator(ScenarioGenerator):
         target_mode: TargetMode = DEFAULT_TARGET_MODE,
     ) -> list[Scenario[Any, Any, Trace[Any, Any]]]:
         rng = rng if rng is not None else np.random.default_rng()
+        if self.languages is not None:
+            # Narrow before sampling so max_scenarios counts only usable scenarios.
+            supported = [lang for lang in context.languages if lang in self.languages]
+            if not supported:
+                logger.warning(
+                    "No requested language %s is supported by %r (%s); no scenarios.",
+                    context.languages,
+                    self.name,
+                    self.languages,
+                )
+                return []
+            context = context.model_copy(update={"languages": supported})
         sources = await self.inner.generate_scenario(
             context, max_scenarios, rng, target_mode
         )
         return [
             self._wrap(s, int(rng.integers(2**32)), k if self.variants > 1 else None)
             for s in sources
-            if self._supported(s)
             for k in range(self.variants)
         ]
-
-    def _supported(self, scenario: Scenario[Any, Any, Trace[Any, Any]]) -> bool:
-        if self.languages is None:
-            return True
-        language = scenario.annotations.get("language")
-        if language in self.languages:
-            return True
-        logger.warning(
-            "Skipping scenario %r: language %r not in supported %s",
-            scenario.name,
-            language,
-            self.languages,
-        )
-        return False
 
     def _source(self) -> str | None:
         ref = getattr(self.inner, "repo_id", None) or getattr(

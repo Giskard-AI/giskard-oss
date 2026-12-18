@@ -332,6 +332,11 @@ class TransformedInput[InT, OutT, TraceType: "Trace[Any, Any]"](
                 ):
                     from ..generators.dataset import DatasetInputGenerator
 
+                    if not transformed:
+                        raise ValueError(
+                            "Transform returned empty text; cannot bind it to "
+                            f"{input_type.__qualname__}"
+                        )
                     bound = DatasetInputGenerator(prompt=transformed)(trace, input_type)
                     transformed = await anext(bound)
                     await bound.aclose()

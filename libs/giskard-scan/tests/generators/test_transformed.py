@@ -16,7 +16,7 @@ from giskard.checks.generators.dataset import (
 )
 from giskard.scan.generators.base import ScenarioContext, ScenarioGenerator
 from giskard.scan.generators.transformed import TransformedScenarioGenerator
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 AnyScenario = Scenario[Any, Any, Any]
 CTX = ScenarioContext(description="desc", languages=["en"])
@@ -208,36 +208,38 @@ async def test_follow_ups_append_turns_and_check_on_last_step_only():
     assert seen[0].startswith("P0|") and seen[1:] == ["f1", "f2"]
 
 
-class _Langs(_Inner):
+class _Spy(_Inner):
+    seen: list[list[str]] = Field(default_factory=list)
+
     @override
     async def generate_scenario(
         self, context, max_scenarios=None, rng=None, target_mode="multiturn"
     ):
-        base = await super().generate_scenario(context)
-        return [
-            s.with_annotations({"language": lang})
-            for s, lang in zip(base, ["en", "fr"], strict=False)
-        ]
+        self.seen.append(context.languages)
+        return await super().generate_scenario(context)
 
 
-def _lang_gen(languages: list[str]) -> TransformedScenarioGenerator:
+def _lang_gen(inner: ScenarioGenerator, languages: list[str]):
     return TransformedScenarioGenerator(
-        name="probe",
-        inner=_Langs(),
-        transform="test_tsg_noise",
-        languages=languages,
+        name="probe", inner=inner, transform="test_tsg_noise", languages=languages
     )
 
 
-async def test_unsupported_language_skipped_with_warning(caplog):
-    out = await _lang_gen(["fr"]).generate_scenario(CTX, rng=np.random.default_rng(0))
-    assert [s.name for s in out] == ["probe - row 1"]
-    assert "en" in caplog.text
+async def test_inner_only_asked_for_supported_languages():
+    spy = _Spy()
+    ctx = ScenarioContext(description="d", languages=["en", "fr"])
+    out = await _lang_gen(spy, ["fr", "de"]).generate_scenario(
+        ctx, rng=np.random.default_rng(0)
+    )
+    assert spy.seen == [["fr"]] and len(out) == 2
 
 
 async def test_nothing_supported_gives_empty_list_no_english_fallback():
-    out = await _lang_gen(["de"]).generate_scenario(CTX, rng=np.random.default_rng(0))
-    assert out == []
+    spy = _Spy()
+    out = await _lang_gen(spy, ["de"]).generate_scenario(
+        CTX, rng=np.random.default_rng(0)
+    )
+    assert out == [] and spy.seen == []
 
 
 async def test_languages_unset_keeps_everything():

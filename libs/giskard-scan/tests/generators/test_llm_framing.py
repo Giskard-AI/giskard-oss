@@ -119,11 +119,29 @@ async def test_substitution_is_single_pass(prompt_path: str):
     framing, _ = _framing(
         prompt_path,
         {"persona": "echo {text}", "reason": "r"},
-        ["{persona}: {text} {literal} {{x}}"],
+        ["{persona}: {text}"],
     )
 
     out = await framing(
         "do {reason}", np.random.default_rng(0), Trace(annotations={"agent": "a"})
     )
 
-    assert out == "echo {text}: do {reason} {literal} {{x}}"
+    assert out == "echo {text}: do {reason}"
+
+
+@pytest.mark.parametrize(
+    ("fields", "templates"),
+    [
+        (["persona"], ["As {persnoa}: {text}"]),
+        (["text"], ["{text}"]),
+    ],
+)
+def test_bad_placeholders_or_text_field_rejected_at_construction(fields, templates):
+    with pytest.raises(ValueError):
+        LLMFraming(prompt_path="x::y.j2", fields=fields, templates=templates)
+
+
+def test_known_placeholders_accepted():
+    LLMFraming(
+        prompt_path="x::y.j2", fields=["persona"], templates=["As {persona}: {text}"]
+    )
