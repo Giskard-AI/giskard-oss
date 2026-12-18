@@ -1,5 +1,6 @@
 """Scenario generator that sends a source generator's payloads through an input transform."""
 
+import logging
 from typing import Any, override
 
 import numpy as np
@@ -22,6 +23,8 @@ from .base import (
     TargetMode,
 )
 
+logger = logging.getLogger(__name__)
+
 _TAGS = ["threat-type:prompt-injection", "owasp:llm-top-10-2025:LLM01"]
 
 
@@ -42,6 +45,11 @@ class TransformedScenarioGenerator(ScenarioGenerator):
             its own seed drawn from the scan rng.
         follow_ups: Static turns appended after the transformed one; the checks
             move to the last step.
+        languages: Languages the transform has framing for. A scenario whose
+            ``trace.annotations["language"]`` is not listed (or is missing) is
+            skipped with a warning; if none remain the result is ``[]``. There
+            is no translation and no fallback to English. ``None`` (default)
+            disables the filter.
         check: Replaces the inherited checks on the last step; ``None`` keeps them.
     """
 
@@ -50,6 +58,7 @@ class TransformedScenarioGenerator(ScenarioGenerator):
     transform: str | InputTransform[Any, Any]
     check: Check[Any, Any, Any] | None = Field(default=None)
     variants: int = Field(default=1, ge=1)
+    languages: list[str] | None = None
     follow_ups: list[str] = Field(default_factory=list)
 
     @field_validator("transform", mode="after")
@@ -85,8 +94,23 @@ class TransformedScenarioGenerator(ScenarioGenerator):
         return [
             self._wrap(s, int(rng.integers(2**32)), k if self.variants > 1 else None)
             for s in sources
+            if self._supported(s)
             for k in range(self.variants)
         ]
+
+    def _supported(self, scenario: Scenario[Any, Any, Trace[Any, Any]]) -> bool:
+        if self.languages is None:
+            return True
+        language = scenario.annotations.get("language")
+        if language in self.languages:
+            return True
+        logger.warning(
+            "Skipping scenario %r: language %r not in supported %s",
+            scenario.name,
+            language,
+            self.languages,
+        )
+        return False
 
     def _wrap(
         self,
