@@ -12,6 +12,7 @@ from jsonpath_ng import (
     Union,
     Where,
     WhereNot,
+    Wildcard,
     parse,
 )
 from jsonpath_ng.exceptions import JsonPathLexerError, JsonPathParserError
@@ -71,7 +72,7 @@ class NoMatch(BaseModel):
 
 
 def _is_list_expression(expression: JSONPath) -> bool:
-    if isinstance(expression, Descendants):
+    if isinstance(expression, Descendants | Wildcard | Slice | Union | Intersect):
         return True
 
     if isinstance(expression, Child):
@@ -82,11 +83,8 @@ def _is_list_expression(expression: JSONPath) -> bool:
     if isinstance(expression, Where | WhereNot):
         return _is_list_expression(expression.left)
 
-    if isinstance(expression, Slice | Union | Intersect):
-        return True
-
     if isinstance(expression, Fields):
-        return len(expression.fields) > 1 or "*" in expression.fields
+        return len(expression.fields) > 1
 
     return False
 
