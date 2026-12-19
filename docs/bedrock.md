@@ -127,9 +127,7 @@ def lookup(color: str) -> str:
 
 async def ask_about_image(png: bytes):
     image = base64.b64encode(png).decode("ascii")
-    generator = LLMGenerator(
-        model="bedrock_mantle_messages/anthropic.claude-haiku-4-5"
-    )
+    generator = LLMGenerator(model="bedrock_mantle_messages/anthropic.claude-haiku-4-5")
     content = [
         {"type": "text", "text": "Use lookup for the main color in this image."},
         {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{image}"}},
