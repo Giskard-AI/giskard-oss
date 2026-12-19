@@ -34,6 +34,7 @@ class AllOf[InputType, OutputType, TraceType: Trace](  # pyright: ignore[reportM
 
     checks: list[Check[InputType, OutputType, TraceType]] = Field(
         ...,
+        min_length=1,
         description="Ordered list of checks to evaluate. All must pass.",
     )
 
@@ -113,6 +114,7 @@ class AnyOf[InputType, OutputType, TraceType: Trace](  # pyright: ignore[reportM
 
     checks: list[Check[InputType, OutputType, TraceType]] = Field(
         ...,
+        min_length=1,
         description="Ordered list of checks to evaluate. At least one must pass.",
     )
 
