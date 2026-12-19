@@ -254,6 +254,12 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/9b/04/f62f97d2bb546f2f8c7210aae7be041288515e9b438902f694d929dd36c8/anthropic-2.19.0-py3-none-any.whl", hash = "sha256:b17f45259afcfe1ae0332833c48769ad793487ace46404fb18718bb8ecd98014", size = 3035431, upload-time = "2026-12-09T18:49:56.033Z" },
 ]
 
+[package.optional-dependencies]
+bedrock = [
+    { name = "boto3" },
+    { name = "botocore" },
+]
+
 [[package]]
 name = "any-llm-sdk"
 version = "1.58.0"
@@ -270,6 +276,11 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/d8/8f/8cb56253412f347042efa572cdc63228459c8290737cc2f22db16731b457/any_llm_sdk-1.58.0.tar.gz", hash = "sha256:a44501d77a040c9156f38495976c653619c91e447021a3ad082ec6a7a8beb0fd", size = 379324, upload-time = "2026-12-08T21:55:24.415Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/34/96/07bcaa99eae96ca51da509afc456e693dbe067b80b4fecdbd73314a8491b/any_llm_sdk-1.58.0-py3-none-any.whl", hash = "sha256:49507c94b2dd71ab32548aa14673da1a980100351bbae6b26527dd443db7ffb9", size = 453940, upload-time = "2026-12-08T21:55:22.808Z" },
+]
+
+[package.optional-dependencies]
+bedrock = [
+    { name = "boto3" },
 ]
 
 [[package]]
@@ -1607,6 +1618,14 @@ any-llm = [
 azure = [
     { name = "any-llm-sdk" },
 ]
+bedrock = [
+    { name = "anthropic", extra = ["bedrock"] },
+    { name = "any-llm-sdk", extra = ["bedrock"] },
+    { name = "boto3" },
+    { name = "botocore" },
+    { name = "httpx2" },
+    { name = "openai", extra = ["bedrock"] },
+]
 google = [
     { name = "giskard-llm", extra = ["google"] },
 ]
@@ -1619,8 +1638,12 @@ openai = [
 
 [package.metadata]
 requires-dist = [
+    { name = "anthropic", extras = ["bedrock"], marker = "extra == 'bedrock'", specifier = ">=2.8.0,<3" },
     { name = "any-llm-sdk", marker = "extra == 'any-llm'", specifier = ">=1.54.0,<2" },
     { name = "any-llm-sdk", extras = ["azureopenai"], marker = "extra == 'azure'", specifier = ">=1.54.0,<2" },
+    { name = "any-llm-sdk", extras = ["bedrock"], marker = "extra == 'bedrock'", specifier = ">=1.54.0,<2" },
+    { name = "boto3", marker = "extra == 'bedrock'", specifier = ">=1.40.0,<2" },
+    { name = "botocore", marker = "extra == 'bedrock'", specifier = ">=1.40.0,<2" },
     { name = "giskard-core", editable = "libs/giskard-core" },
     { name = "giskard-llm", editable = "libs/giskard-llm" },
     { name = "giskard-llm", extras = ["all"], marker = "extra == 'all'", editable = "libs/giskard-llm" },
@@ -1629,14 +1652,16 @@ requires-dist = [
     { name = "giskard-llm", extras = ["openai"], marker = "extra == 'openai'", editable = "libs/giskard-llm" },
     { name = "griffe", specifier = ">=1.7.0,<3" },
     { name = "httpx", specifier = ">=0.28.1,<1" },
+    { name = "httpx2", marker = "extra == 'bedrock'", specifier = ">=2.12.0,<3" },
     { name = "jinja2", specifier = ">=3.1.6,<4" },
     { name = "litellm", marker = "extra == 'litellm'", specifier = ">=1.95.0,!=1.107.0,<2" },
     { name = "logfire-api", specifier = ">=3.22.0,<6" },
     { name = "numpy", specifier = ">=2.4.1,<3" },
+    { name = "openai", extras = ["bedrock"], marker = "extra == 'bedrock'", specifier = ">=2.54.0,<3" },
     { name = "pydantic", specifier = ">=2.11.0,<3" },
     { name = "tenacity", specifier = ">=9.1.0,<10" },
 ]
-provides-extras = ["openai", "google", "anthropic", "any-llm", "azure", "litellm", "all"]
+provides-extras = ["openai", "google", "anthropic", "any-llm", "azure", "bedrock", "litellm", "all"]
 
 [[package]]
 name = "giskard-checks"
@@ -3452,6 +3477,11 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/50/9a/8c75e8c8a5b407a0586faeb2afac91674ff955c191ecc1d6d3b6669f6788/openai-2.54.0.tar.gz", hash = "sha256:e3e6f8bc1ba30ddf381ace1a14340eed381cb984a1a59bd0f34b5be3b5d49cfa", size = 1100285, upload-time = "2026-08-11T18:46:59.035Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/64/a8/bb76c7356de8ad57f59d5ff993d434df0607f07f08bcc9c9a5c275e399c0/openai-2.54.0-py3-none-any.whl", hash = "sha256:89089789197ccdb87f173a03145ed1598d00795220c93e96cf712b1cbf5e5f2b", size = 1660351, upload-time = "2026-08-11T18:46:56.684Z" },
+]
+
+[package.optional-dependencies]
+bedrock = [
+    { name = "botocore" },
 ]
 
 [[package]]

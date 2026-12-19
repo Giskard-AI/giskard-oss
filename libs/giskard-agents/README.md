@@ -22,6 +22,14 @@ For development, install with dev dependencies:
 uv add giskard-agents --dev
 ```
 
+### Amazon Bedrock
+
+Run `uv add 'giskard-agents[bedrock]'` to use `LLMGenerator` with Bedrock
+Runtime or Mantle. Use AWS credentials or a Bedrock API key. The
+[Bedrock guide](../../docs/bedrock.md) lists all eight provider prefixes
+and shows how to stream text, use tools, send images and configure
+Giskard Checks.
+
 ## Telemetry
 
 This package depends on `giskard-core`, which may send **optional usage analytics** when imported or when downstream libraries record events. See **[Telemetry](../giskard-core/README.md#telemetry)** in the `giskard-core` README for details and how to opt out.
