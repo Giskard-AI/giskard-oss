@@ -4,11 +4,18 @@ from typing import TYPE_CHECKING, Any
 from giskard.core.utils import get_lib_version
 
 if TYPE_CHECKING:
-    from .chat import Chat
+    from ._v2 import LLMGenerator
+    from .chat import Chat, LegacyChat
     from .context import RunContext
     from .embeddings import BaseEmbeddingModel, EmbeddingModel
     from .errors import Error, ModelRefusalError, WorkflowError
-    from .generators import BaseGenerator, GenerationParams, Generator
+    from .generators import (
+        BaseGenerator,
+        GenerationParams,
+        Generator,
+        LegacyBaseGenerator,
+        LegacyGenerator,
+    )
     from .som import BaseSOM, SOMResponse, resolve_som
     from .templates import (
         MessageTemplate,
@@ -23,7 +30,9 @@ if TYPE_CHECKING:
     from .workflow import ChatWorkflow, ErrorPolicy, StepType, TemplateReference
 
 _LAZY: dict[str, str] = {
+    "LLMGenerator": "._v2",
     "Chat": ".chat",
+    "LegacyChat": ".chat",
     "RunContext": ".context",
     "BaseEmbeddingModel": ".embeddings",
     "EmbeddingModel": ".embeddings",
@@ -33,6 +42,8 @@ _LAZY: dict[str, str] = {
     "BaseGenerator": ".generators",
     "GenerationParams": ".generators",
     "Generator": ".generators",
+    "LegacyBaseGenerator": ".generators",
+    "LegacyGenerator": ".generators",
     "BaseSOM": ".som",
     "SOMResponse": ".som",
     "resolve_som": ".som",
@@ -52,7 +63,9 @@ _LAZY: dict[str, str] = {
 }
 
 # Submodules reachable as attributes: every export's module, plus ``pipeline``.
-_SUBMODULES = frozenset({module[1:] for module in _LAZY.values()} | {"pipeline"})
+_SUBMODULES = frozenset(
+    {module[1:] for module in _LAZY.values()} | {"pipeline", "compat"}
+)
 
 __version__ = get_lib_version("giskard-agents")
 
@@ -67,6 +80,10 @@ __all__ = [
     "ChatWorkflow",
     "TemplateReference",
     "Chat",
+    "LegacyChat",
+    "LegacyBaseGenerator",
+    "LegacyGenerator",
+    "LLMGenerator",
     "Tool",
     "tool",
     "MessageTemplate",

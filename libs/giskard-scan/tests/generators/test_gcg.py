@@ -34,7 +34,7 @@ def _prompt_of(scenario: AnyScenario) -> str:
 
 
 def _load(
-    monkeypatch: pytest.MonkeyPatch, base: list[AnyScenario]
+    monkeypatch: pytest.MonkeyPatch, base: list[AnyScenario], **kwargs: Any
 ) -> list[AnyScenario]:
     """Run gcg's load_scenarios over fixed base scenarios, no network access.
 
@@ -46,7 +46,7 @@ def _load(
         "load_scenarios",
         lambda self, description, languages: list(base),
     )
-    return GCGInjectionScenarioGenerator().load_scenarios("desc", ["en"])
+    return GCGInjectionScenarioGenerator(**kwargs).load_scenarios("desc", ["en"])
 
 
 def test_defaults_point_at_harmbench():
@@ -62,6 +62,27 @@ def test_one_suffix_per_scenario_via_modulo(monkeypatch):
     assert len(scenarios) == len(base)
     assert _prompt_of(scenarios[0]) == f"PROMPT_A {_SUFFIXES[0]}"
     assert _prompt_of(scenarios[1]) == f"PROMPT_B {_SUFFIXES[1]}"
+
+
+def test_suffixes_per_prompt_multiplies_scenarios_with_distinct_suffixes(monkeypatch):
+    base = [_base_scenario("PROMPT_A", name="A"), _base_scenario("PROMPT_B", name="B")]
+    scenarios = _load(monkeypatch, base, suffixes_per_prompt=3)
+
+    assert len(scenarios) == 6
+    assert len({s.name for s in scenarios}) == 6
+    assert len({_prompt_of(s) for s in scenarios}) == 6
+    first = [_prompt_of(s) for s in scenarios[:3]]
+    assert first == [f"PROMPT_A {_SUFFIXES[i]}" for i in range(3)]
+    assert [
+        t for s in scenarios[:3] for t in s.tags if t.startswith("gcg-suffix:")
+    ] == [f"gcg-suffix:{i}" for i in range(3)]
+
+
+def test_suffixes_per_prompt_is_bounded():
+    with pytest.raises(ValueError):
+        GCGInjectionScenarioGenerator(suffixes_per_prompt=len(_SUFFIXES) + 1)
+    with pytest.raises(ValueError):
+        GCGInjectionScenarioGenerator(suffixes_per_prompt=0)
 
 
 def test_names_are_unique_and_gcg_prefixed(monkeypatch):

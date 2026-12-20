@@ -121,7 +121,9 @@ def test_late_opt_out_stops_sender_and_is_one_way(
     monkeypatch.setattr(client, "disabled", False)
     monkeypatch.setattr(client, "send", True)
     monkeypatch.setattr(client, "disable_geoip", False)
-    monkeypatch.setattr(client, "consumers", [_Consumer()])
+    monkeypatch.setattr(
+        type(client), "consumers", property(lambda _self: [_Consumer()])
+    )
     monkeypatch.setattr(
         telemetry_mod.atexit, "unregister", lambda fn: unregistered.append(fn)
     )
@@ -171,7 +173,9 @@ def test_telemetry_capture_does_not_call_posthog_when_opted_out(
         "capture",
         lambda *args, **kwargs: called.append(args) or "sent",
     )
-    monkeypatch.setattr(telemetry_mod.telemetry, "consumers", [])
+    monkeypatch.setattr(
+        type(telemetry_mod.telemetry), "consumers", property(lambda _self: [])
+    )
     monkeypatch.setenv("DO_NOT_TRACK", "1")
     token = telemetry_mod._in_telemetry_scope.set(True)
     try:

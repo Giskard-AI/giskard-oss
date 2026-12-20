@@ -1,3 +1,4 @@
+from functools import lru_cache
 from typing import Annotated, Any, override
 
 from jsonpath_ng import (
@@ -11,13 +12,14 @@ from jsonpath_ng import (
     Union,
     Where,
     WhereNot,
+    Wildcard,
     parse,
 )
 from jsonpath_ng.exceptions import JsonPathLexerError, JsonPathParserError
 from pydantic import AfterValidator, BaseModel, Field
 from pydantic.experimental.missing_sentinel import MISSING
 
-from .interaction import Trace
+from .interaction.trace import SELECT_CONTEXT, Trace
 
 
 class _JSONPathStrMarker:
@@ -27,13 +29,18 @@ class _JSONPathStrMarker:
 _REQUIRED_JSONPATH_PREFIX = "trace."
 
 
+@lru_cache(maxsize=1024)
+def _parse(key: str) -> JSONPath:
+    return parse(key)
+
+
 def _validate_jsonpath_syntax(v: str) -> str:
     if not v.startswith(_REQUIRED_JSONPATH_PREFIX):
         raise ValueError(
             f"Invalid JSONPath expression {v!r}: path must start with 'trace.'"
         )
     try:
-        parse(v)
+        _parse(v)
         return v
     except (JsonPathLexerError, JsonPathParserError) as e:
         raise ValueError(f"Invalid JSONPath expression {v!r}: {e}") from e
@@ -65,7 +72,7 @@ class NoMatch(BaseModel):
 
 
 def _is_list_expression(expression: JSONPath) -> bool:
-    if isinstance(expression, Descendants):
+    if isinstance(expression, Descendants | Wildcard | Slice | Union | Intersect):
         return True
 
     if isinstance(expression, Child):
@@ -76,18 +83,22 @@ def _is_list_expression(expression: JSONPath) -> bool:
     if isinstance(expression, Where | WhereNot):
         return _is_list_expression(expression.left)
 
-    if isinstance(expression, Slice | Union | Intersect):
-        return True
-
     if isinstance(expression, Fields):
-        return len(expression.fields) > 1 or "*" in expression.fields
+        return len(expression.fields) > 1
 
     return False
 
 
 def resolve[TraceType: Trace](trace: TraceType, key: str) -> Any:  # pyright: ignore[reportMissingTypeArgument]
-    expression: JSONPath = parse(key)
-    matches: list[DatumInContext] = expression.find({"trace": trace.model_dump()})
+    expression: JSONPath = _parse(key)
+    data = trace.model_dump(context=SELECT_CONTEXT)
+    # `sessions` is a property, not a field: inject it, only when the path starts with
+    # it, so descendant queries (`trace..x`) do not match every session twice.
+    if key.startswith("trace.sessions"):
+        data["sessions"] = {
+            n: v.model_dump(context=SELECT_CONTEXT) for n, v in trace.sessions.items()
+        }
+    matches: list[DatumInContext] = expression.find({"trace": data})
 
     if len(matches) > 1 or _is_list_expression(expression):
         return [m.value for m in matches]

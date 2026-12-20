@@ -78,6 +78,9 @@ test-functional: ## Run functional tests only (requires API keys), optional PACK
 install-no-providers: ## Install giskard-llm without provider SDKs (for no_providers tests)
 	uv sync --package giskard-llm
 
+install-any-llm: ## Install with the any-llm extra (so any-llm tests and import guards run)
+	uv sync --all-packages --extra any-llm
+
 install-minimal: ## Install with test group only (no provider SDKs, all packages)
 	uv sync --only-group test
 
