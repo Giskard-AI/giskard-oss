@@ -64,6 +64,9 @@ in-place upgrade of the v2 API.
 
 ### Fixed
 
+- `SemanticSimilarity` returns ERROR for collection-valued answers or
+  references, so `Not` preserves the error instead of passing without
+  computing similarity.
 - `Interact.generate()` now uses the live `inputs`/`outputs` fields after
   `model_copy(update=...)`. GCG scans previously sent the unsuffixed HarmBench
   prompt because the copied Interact kept a stale input provider.
