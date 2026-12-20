@@ -413,3 +413,20 @@ async def test_unicode_e_acute_no_normalization_fails() -> None:
     result = await check.run(Trace())
     # Without normalization, they should not match
     assert result.status == CheckStatus.FAIL
+
+
+@pytest.mark.parametrize(
+    ("text", "keyword"),
+    [
+        ("Die Adresse lautet HAUPTSTRASSE 5.", "Hauptstraße"),
+        ("Die Adresse lautet Hauptstraße 5.", "HAUPTSTRASSE"),
+        ("HELLO WORLD", "hello"),
+    ],
+)
+async def test_case_insensitive_matching_uses_case_folding(
+    text: str, keyword: str
+) -> None:
+    """Test that case-insensitive matching uses full case folding ('ß' == 'SS')."""
+    check = StringMatching(text=text, keyword=keyword, case_sensitive=False)
+    result = await check.run(Trace())
+    assert result.status == CheckStatus.PASS

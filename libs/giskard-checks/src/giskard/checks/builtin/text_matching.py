@@ -179,7 +179,7 @@ class StringMatching[InputType, OutputType, TraceType: Trace](  # pyright: ignor
         If None, no normalization is applied. Defaults to "NFKC".
     case_sensitive : bool
         If True, matching is case-sensitive. If False, both text and keyword
-        are converted to lowercase before comparison. Defaults to True.
+        are case-folded (``str.casefold``) before comparison. Defaults to True.
 
     Examples
     --------
@@ -220,7 +220,7 @@ class StringMatching[InputType, OutputType, TraceType: Trace](  # pyright: ignor
     )
     case_sensitive: bool = Field(
         default=True,
-        description="If True, matching is case-sensitive. If False, both strings are lowercased before comparison.",
+        description="If True, matching is case-sensitive. If False, both strings are case-folded before comparison.",
     )
 
     @model_validator(mode="after")
@@ -249,7 +249,7 @@ class StringMatching[InputType, OutputType, TraceType: Trace](  # pyright: ignor
 
         This method:
         1. Applies Unicode normalization if specified
-        2. Converts to lowercase if case-insensitive matching is enabled
+        2. Case-folds if case-insensitive matching is enabled
         3. Normalizes whitespace (collapses multiple spaces to single space, trims)
 
         Parameters
@@ -265,7 +265,8 @@ class StringMatching[InputType, OutputType, TraceType: Trace](  # pyright: ignor
         value = normalize_string(value, self.normalization_form)
 
         if not self.case_sensitive:
-            value = value.lower()
+            # Case folding can produce unnormalized sequences, so normalize again.
+            value = normalize_string(value.casefold(), self.normalization_form)
 
         return value
 

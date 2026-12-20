@@ -64,6 +64,8 @@ in-place upgrade of the v2 API.
 
 ### Fixed
 
+- `StringMatching(case_sensitive=False)` case-folds both strings instead of
+  lowercasing them, so `"STRASSE"` and `"Straße"` now match.
 - `SemanticSimilarity` returns ERROR for collection-valued answers or
   references, so `Not` preserves the error instead of passing without
   computing similarity.
