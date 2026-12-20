@@ -27,6 +27,11 @@ deepteam = [
     "deepteam>=1.0.7,<2",
     # deepteam imports stdlib nntplib, removed in 3.13+ (PEP 594)
     "standard-nntplib>=3.13,<4; python_version >= '3.13'",  # stdlib shim; version tracks Python, <4 for next major
+    # deepteam 1.0.10 imports sentry_sdk at import time (even with telemetry opted out)
+    # but does not declare it, and deepeval no longer does either. Its sentry_sdk.init()
+    # passes profiles_sample_rate, removed in sentry-sdk 3. Remove once deepteam declares
+    # it or stops importing it (confident-ai/deepteam#263, confident-ai/deepteam#300).
+    "sentry-sdk>=2,<3",
     # Imported directly in the deepteam integration (_judge_generator); shipped
     # transitively by deepteam, declared explicitly in this extra so the direct
     # import is not a hidden transitive coupling.
@@ -55,6 +60,7 @@ known_first_party = ["giskard"]  # giskard.* is a PEP 420 namespace shared by al
     "giskard-agents",  # workspace sibling; imported as giskard.agents (first-party), not as the dist name
     "giskard-checks",  # workspace sibling; imported as giskard.checks (first-party), not as the dist name
     "standard-nntplib",  # py3.13 nntplib shim for deepteam; imported by deepteam at runtime, never statically by giskard-scan
+    "sentry-sdk",  # undeclared deepteam dependency; imported by deepteam at runtime, never statically by giskard-scan
 ]
 
 [tool.hatch.build.targets.wheel]
