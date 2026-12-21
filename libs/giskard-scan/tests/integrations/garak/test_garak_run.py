@@ -6,9 +6,11 @@ This exercises our orchestration only: the asyncio.TaskGroup fan-out, result
 gathering after the group exits, and the SuiteResult assembly.
 """
 
+import json
 import math
 from typing import Any
 
+import numpy as np
 import pytest
 
 pytest.importorskip("garak")
@@ -168,7 +170,18 @@ async def test_run_failure_score_marks_check_failed(
 
 @pytest.mark.parametrize(
     "score",
-    [math.nan, -1.0, 2.0, math.inf, -math.inf, True, False, "invalid"],
+    [
+        math.nan,
+        -1.0,
+        2.0,
+        math.inf,
+        -math.inf,
+        True,
+        False,
+        "invalid",
+        np.float32(2.0),
+        np.bool_(True),
+    ],
     ids=[
         "nan",
         "below_range",
@@ -178,6 +191,8 @@ async def test_run_failure_score_marks_check_failed(
         "bool_true",
         "bool_false",
         "str_score",
+        "numpy_out_of_range",
+        "numpy_bool",
     ],
 )
 async def test_run_invalid_detector_score_marks_check_errored(
@@ -193,6 +208,9 @@ async def test_run_invalid_detector_score_marks_check_errored(
 
     check = result.results[0].steps[0].results[0]
     assert check.errored
+    exported_score = json.loads(check.model_dump_json())["details"]["score"]
+    if isinstance(score, (np.float32, np.bool_)):
+        assert exported_score == score.item()
     assert check.message == "detector returned invalid score"
     assert not check.passed
     assert not check.failed

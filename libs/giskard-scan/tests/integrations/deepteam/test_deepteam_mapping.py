@@ -1,5 +1,6 @@
 """Tests for RTTestCase -> ScenarioResult translation."""
 
+import json
 import math
 
 import numpy as np
@@ -143,6 +144,7 @@ async def test_numeric_score_retained_in_details(score: object, expected_status:
     scenario = await _adapter._testcase_to_scenario(_TC(score=score), cb)
     check = _check(scenario)
     assert check.status == expected_status
+    assert json.loads(check.model_dump_json())["details"]["score"] == score
     assert check.details["score"] == score
 
 

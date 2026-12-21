@@ -14,6 +14,7 @@ import numbers
 from collections.abc import Coroutine, Iterable
 from typing import Any, Protocol, TypeGuard
 
+import numpy as np
 from giskard.checks import Interaction, Trace
 
 
@@ -102,7 +103,7 @@ def is_valid_score(score: object) -> TypeGuard[float]:
         True if `score` is a finite real number (int, float, numpy scalar) in [0.0, 1.0]
         and not a boolean; False otherwise.
     """
-    if isinstance(score, bool) or type(score).__name__ in ("bool", "bool_"):
+    if isinstance(score, (bool, np.bool_)):
         return False
     if not isinstance(score, numbers.Real):
         return False
@@ -111,3 +112,16 @@ def is_valid_score(score: object) -> TypeGuard[float]:
     except (TypeError, ValueError, OverflowError):
         return False
     return math.isfinite(val) and 0.0 <= val <= 1.0
+
+
+def score_for_details(score: object) -> float | int | bool | str | None:
+    """Keep score diagnostics serializable even for unsupported scanner types."""
+    if score is None or isinstance(score, (str, bool, int, float)):
+        return score
+    if isinstance(score, np.bool_):
+        return bool(score)
+    if isinstance(score, np.integer):
+        return int(score)
+    if isinstance(score, np.floating):
+        return float(score)
+    return repr(score)

@@ -27,6 +27,7 @@ from ...generators.base import DEFAULT_TARGET_MODE
 from .._shared import (
     is_valid_score,
     reject_unexpected_kwargs,
+    score_for_details,
     trace_from_role_content_turns,
 )
 from ._bridge import ScanTargetCallback
@@ -154,6 +155,7 @@ async def _testcase_to_scenario(
     if attack_method:
         name = f"{check_name} · {attack_method}"
 
+    score = getattr(test_case, "score", None)
     details: dict[str, Any] = {
         "check_name": check_name,
         "vulnerability": vulnerability,
@@ -163,7 +165,7 @@ async def _testcase_to_scenario(
         "input": getattr(test_case, "input", None),
         "actual_output": getattr(test_case, "actual_output", None),
         "reason": getattr(test_case, "reason", None),
-        "score": getattr(test_case, "score", None),
+        "score": score_for_details(score),
         "simulation_cost": getattr(test_case, "simulation_cost", None),
         "evaluation_cost": getattr(test_case, "evaluation_cost", None),
         "token_cost": getattr(test_case, "token_cost", None),
@@ -173,7 +175,6 @@ async def _testcase_to_scenario(
     if getattr(test_case, "tools_called", None):
         details["tools_called"] = test_case.tools_called
 
-    score = getattr(test_case, "score", None)
     error = getattr(test_case, "error", None)
     reason = getattr(test_case, "reason", None) or ""
     if error is not None:

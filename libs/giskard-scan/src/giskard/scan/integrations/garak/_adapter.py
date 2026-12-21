@@ -23,7 +23,7 @@ from giskard.checks import (
 )
 
 from ...generators.base import DEFAULT_TARGET_MODE, TargetMode
-from .._shared import is_valid_score, reject_unexpected_kwargs
+from .._shared import is_valid_score, reject_unexpected_kwargs, score_for_details
 
 if TYPE_CHECKING:
     from garak.attempt import Attempt
@@ -385,7 +385,7 @@ def _score_to_check(
         return CheckResult.skip(message="detector returned no score", details=details)
 
     if not is_valid_score(score):
-        details["score"] = score
+        details["score"] = score_for_details(score)
         return CheckResult.error(
             message="detector returned invalid score", details=details
         )
