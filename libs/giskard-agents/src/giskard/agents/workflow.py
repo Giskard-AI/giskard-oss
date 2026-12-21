@@ -179,7 +179,14 @@ class _StepRunner:
         if not chat.messages:
             return
 
-        for tool_call in tool_calls(chat.last):
+        # Validate the whole batch before the first tool can have side effects.
+        calls = tool_calls(chat.last)
+        seen: set[str] = set()
+        pending: list[tuple[str, Tool, dict[str, Any] | BaseModel]] = []
+        for tool_call in calls:
+            if not tool_call.id or not tool_call.id.strip() or tool_call.id in seen:
+                raise ValueError("Tool call IDs must be nonempty and unique.")
+            seen.add(tool_call.id)
             tool_name = tool_call.function.name or "<missing>"
             if tool_name not in self._workflow.tools:
                 registered_tools = ", ".join(sorted(self._workflow.tools)) or "<none>"
@@ -201,13 +208,21 @@ class _StepRunner:
                 if not isinstance(arguments, dict):
                     raise ValueError("Tool arguments must be a JSON object.")
             except (ValueError, RecursionError) as err:
-                # Report to the model rather than abort the run, so it can retry.
-                tool_content = f"Error: {err}"
-            else:
-                tool_content = await tool.run(arguments, ctx=chat.context)
-            yield self._workflow._chat_type().build_tool_message(
-                tool_call.id, tool_content
+                if len(calls) > 1:
+                    raise
+                # A single malformed call can still be corrected by the model.
+                yield self._workflow._chat_type().build_tool_message(
+                    tool_call.id, f"Error: {err}"
+                )
+                return
+            prepared = (
+                tool.prepare_arguments(arguments) if len(calls) > 1 else arguments
             )
+            pending.append((tool_call.id, tool, prepared))
+
+        for call_id, tool, prepared in pending:
+            tool_content = await tool.run(prepared, ctx=chat.context)
+            yield self._workflow._chat_type().build_tool_message(call_id, tool_content)
 
     async def _run_completion(self, chat: "Chat[Any]") -> "ChatMessage":
         # Determine if strict output parsing is enabled
@@ -225,35 +240,39 @@ class _StepRunner:
                 output_model=chat.output_model,
             )
 
-        # Simple completion without output validation
+        return await self._complete_turn(chat)
+
+    async def _complete_turn(self, chat: "Chat[Any]") -> "ChatMessage":
+        """Check the terminal state before passing a turn to tools or a judge."""
         response = await self._workflow.generator.complete(chat.messages, self._params)
 
         if not response.choices:
             raise RuntimeError("Provider returned an empty choices list.")
 
-        return response.choices[0].message
+        choice = response.choices[0]
+        require_complete = getattr(
+            self._workflow.generator, "_requires_complete_turn", False
+        )
+        if require_complete or (
+            chat.output_model and self._workflow.output_model_strict
+        ):
+            if choice.finish_reason == "refusal" or is_refusal(choice.message):
+                raise ModelRefusalError(refusal=judged_text(choice.message))
+        if require_complete:
+            expected = "tool_calls" if tool_calls(choice.message) else "stop"
+            if choice.finish_reason != expected:
+                raise RuntimeError(
+                    f"Expected finish reason {expected!r}, got {choice.finish_reason!r}."
+                )
+        return choice.message
 
     async def _run_completion_with_output_validation(
         self, chat: "Chat[OutputType]", output_model: type[OutputType]
     ) -> "ChatMessage":
-        response = await self._workflow.generator.complete(chat.messages, self._params)
-
-        if not response.choices:
-            raise RuntimeError("Provider returned an empty choices list.")
-
-        # If the assistant produced tool calls, defer parsing to after tools are run
-        if tool_calls(response.choices[0].message):
-            return response.choices[0].message
-
-        # If the model refused to generate content, raise a ModelRefusalError
-        choice = response.choices[0]
-        if choice.finish_reason == "refusal" or is_refusal(choice.message):
-            raise ModelRefusalError(refusal=judged_text(choice.message))
-
-        # Attempt the parsing to raise ValidationError if output is not compatible
-        output_model.model_validate_json(content_text(choice.message.content) or "")
-
-        return choice.message
+        message = await self._complete_turn(chat)
+        if not tool_calls(message):
+            output_model.model_validate_json(content_text(message.content) or "")
+        return message
 
 
 class ChatWorkflow(BaseModel, Generic[OutputType]):

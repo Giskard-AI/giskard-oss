@@ -115,7 +115,17 @@ class LLMGenerator(BaseLLMGenerator):
             raise ValueError(
                 f"Provider {provider!r} is not allowed; use one of {sorted(_PROVIDERS)}"
             )
+        if provider == "bedrock_responses" and name.startswith("openai.gpt-oss-"):
+            raise ValueError(
+                "GPT-OSS does not support Bedrock Runtime Responses. "
+                "Use bedrock_chat/ or bedrock_mantle_responses/ with its Mantle ID."
+            )
         return provider, name
+
+    @property
+    def _requires_complete_turn(self) -> bool:
+        """Require a successful model stop before executing tools or scoring."""
+        return self._split_model(self.model)[0].startswith("bedrock")
 
     @field_validator("model")
     @classmethod

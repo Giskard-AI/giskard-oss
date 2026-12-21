@@ -98,6 +98,9 @@ jobs:
           enable-cache: false
           python-version: "3.12"
       - run: make install-any-llm
+      - name: Install the optional Bedrock SDKs for offline agent tests
+        if: matrix.package == 'giskard-agents'
+        run: uv sync --locked --all-packages --extra any-llm --extra bedrock
       - run: make test-unit PACKAGE=$PACKAGE
 
   test-minimal:

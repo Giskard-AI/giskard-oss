@@ -137,9 +137,28 @@ class Tool(BaseModel):
         """
         return self.fn(*args, **kwargs)
 
+    def prepare_arguments(
+        self, arguments: dict[str, Any] | BaseModel
+    ) -> dict[str, Any] | BaseModel:
+        """Validate tool inputs without executing the callable.
+
+        Parameters
+        ----------
+        arguments : dict or BaseModel
+            Raw arguments or an already validated argument model.
+
+        Returns
+        -------
+        dict or BaseModel
+            Inputs for ``run``, preserving typed values across batch validation.
+        """
+        if self._params_model is None:
+            return arguments
+        return self._params_model.model_validate(arguments)
+
     @logfire.instrument("tool.run")
     async def run(
-        self, arguments: dict[str, Any], ctx: RunContext | None = None
+        self, arguments: dict[str, Any] | BaseModel, ctx: RunContext | None = None
     ) -> str:
         """Run the tool's function and return a serialized string result.
 
@@ -160,8 +179,8 @@ class Tool(BaseModel):
 
         Parameters
         ----------
-        arguments : dict[str, Any]
-            Arguments to pass to the function.
+        arguments : dict[str, Any] or BaseModel
+            Raw arguments or the result of ``prepare_arguments``.
         ctx : RunContext | None, optional
             The run context to inject if the tool expects it.
 
@@ -174,14 +193,16 @@ class Tool(BaseModel):
         try:
             # Coerce dict arguments into typed objects via the Pydantic params model.
             # Extra keys not in model_fields are dropped (Pydantic extra='ignore').
-            if self._params_model is not None:
-                validated = self._params_model.model_validate(arguments)
+            validated = self.prepare_arguments(arguments)
+            if isinstance(validated, BaseModel):
                 # Pydantic resolves input aliases to the callable's parameter names.
                 arguments = {
                     name: getattr(validated, name)
-                    for name in self._params_model.model_fields
+                    for name in type(validated).model_fields
                     if name in validated.model_fields_set
                 }
+            else:
+                arguments = validated
 
             if ctx and self.run_context_param:
                 arguments = arguments.copy()

@@ -1641,7 +1641,7 @@ requires-dist = [
     { name = "anthropic", extras = ["bedrock"], marker = "extra == 'bedrock'", specifier = ">=2.8.0,<3" },
     { name = "any-llm-sdk", marker = "extra == 'any-llm'", specifier = ">=1.54.0,<2" },
     { name = "any-llm-sdk", extras = ["azureopenai"], marker = "extra == 'azure'", specifier = ">=1.54.0,<2" },
-    { name = "any-llm-sdk", extras = ["bedrock"], marker = "extra == 'bedrock'", specifier = ">=1.54.0,<2" },
+    { name = "any-llm-sdk", extras = ["bedrock"], marker = "extra == 'bedrock'", specifier = ">=1.58.0,<2" },
     { name = "boto3", marker = "extra == 'bedrock'", specifier = ">=1.40.0,<2" },
     { name = "botocore", marker = "extra == 'bedrock'", specifier = ">=1.40.0,<2" },
     { name = "giskard-core", editable = "libs/giskard-core" },

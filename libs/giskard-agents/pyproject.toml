@@ -26,7 +26,7 @@ any-llm = ["any-llm-sdk>=1.54.0,<2"]
 # Azure goes through any-llm; anthropic is still via giskard-llm but is planned to move to any-llm.
 azure = ["any-llm-sdk[azureopenai]>=1.54.0,<2"]
 bedrock = [
-    "any-llm-sdk[bedrock]>=1.54.0,<2",
+    "any-llm-sdk[bedrock]>=1.58.0,<2",
     "anthropic[bedrock]>=2.8.0,<3",
     "boto3>=1.40.0,<2",
     "botocore>=1.40.0,<2",

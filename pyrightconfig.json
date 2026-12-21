@@ -32,6 +32,7 @@
         "reportMissingImports": "none"
       },
       { "root": "libs/giskard-agents/src" },
+      { "root": "libs/giskard-agents/tests" },
       { "root": "libs/giskard-checks/src" },
       {
         "root": "libs/giskard-scan/src/giskard/scan/integrations/garak",

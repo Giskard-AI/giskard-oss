@@ -8,10 +8,12 @@ from collections.abc import AsyncIterator, Callable
 from typing import Any, override
 
 import boto3
+import botocore.session
 import httpx
 import httpx2
 from anthropic import AsyncAnthropic, AsyncAnthropicBedrock, AsyncAnthropicBedrockMantle
 from any_llm import AnyLLM
+from any_llm.exceptions import ProviderError
 from any_llm.providers.anthropic import BaseAnthropicProvider
 from any_llm.providers.bedrock import BedrockProvider
 from any_llm.providers.openai import BaseOpenAIProvider
@@ -27,6 +29,7 @@ from botocore.exceptions import NoCredentialsError
 from openai import AsyncOpenAI
 from openai.providers import bedrock
 
+from .bedrock_native import ClaudeMixin, ConverseProvider
 from .bedrock_responses import responses_completion
 
 
@@ -67,7 +70,9 @@ def _mantle_url(region: str, model: str) -> str:
     if url not in {f"{host}/v1", f"{host}/openai/v1"}:
         raise ValueError(f"AWS_BEDROCK_BASE_URL must be {host}/v1 or {host}/openai/v1")
     # Hosted GPT models (including Daybreak) and GPT OSS have different paths.
-    if model.startswith("openai.gpt-") and not model.startswith("openai.gpt-oss-"):
+    if model.startswith("openai.gpt-oss-"):
+        return f"{host}/v1"
+    if model.startswith("openai.gpt-"):
         return f"{host}/openai/v1"
     return url
 
@@ -92,12 +97,22 @@ def create_bedrock_client(provider: str, model: str) -> AnyLLM:
     runtime = f"https://bedrock-runtime.{region}.amazonaws.com"
     token = os.getenv(BedrockProvider.ENV_API_KEY_NAME) or None
     if provider == "bedrock":
-        return AnyLLM.create(
-            "bedrock",
+        # Use a session-local profile source in key mode. A missing ambient
+        # AWS_PROFILE must not trigger IAM resolution or affect other clients.
+        session = (
+            botocore.session.Session(session_vars={"profile": (None, None, None, None)})
+            if token
+            else None
+        )
+        return _Converse(
+            botocore_session=session,
             unified_exceptions=True,
             region_name=region,
             api_base=runtime,
-            config=Config(retries={"total_max_attempts": 1}),
+            # any-llm also creates a control client for GetInferenceProfile.
+            config=Config(
+                retries={"total_max_attempts": 1}, ignore_configured_endpoint_urls=True
+            ),
         )
 
     # The Anthropic and OpenAI SDKs natively sign Mantle and InvokeModel.
@@ -156,6 +171,9 @@ def create_bedrock_client(provider: str, model: str) -> AnyLLM:
                 http_client=httpx.AsyncClient(event_hooks=hooks),
                 max_retries=0,
             )
+            # The SDK reads OPENAI_PROJECT_ID and OPENAI_ORG_ID when these
+            # are omitted. Runtime interprets OpenAI-Project as an AWS project.
+            client.project = client.organization = None
         adapter = _Responses if provider.endswith("_responses") else _Chat
         return adapter(client=client, unified_exceptions=True)
     return _Claude(client=claude, unified_exceptions=True)
@@ -179,7 +197,7 @@ class _BoundClient(AnyLLM, ABC):
         self.client = kwargs["client"]
 
 
-class _Claude(_BoundClient, BaseAnthropicProvider):
+class _Claude(_BoundClient, ClaudeMixin):
     """Translate chat messages, tools and images for Claude on AWS."""
 
 
@@ -203,29 +221,49 @@ class _Responses(_BoundClient, BaseOpenAIProvider):
         return await responses_completion(self.client, params, **kwargs)
 
 
+class _Converse(ConverseProvider):
+    @override
+    async def _acompletion(
+        self, params: CompletionParams, **kwargs: Any
+    ) -> ChatCompletion | AsyncIterator[ChatCompletionChunk]:
+        reply = await super()._acompletion(params, **kwargs)
+        if "amazon.nova-" in params.model_id:
+            return _visible_answer(reply, "thinking")
+        return reply
+
+
 class _Chat(_BoundClient, BaseOpenAIProvider):
     @override
     async def _acompletion(
         self, params: CompletionParams, **kwargs: Any
     ) -> ChatCompletion | AsyncIterator[ChatCompletionChunk]:
         reply = await super()._acompletion(params, **kwargs)
-        if not params.model_id.startswith("openai.gpt-oss-"):
-            return reply
-        # Runtime can prefix GPT OSS answers with a complete reasoning block.
-        if isinstance(reply, ChatCompletion):
-            for choice in reply.choices:
-                if choice.message.content:
-                    choice.message.content = _ReasoningPrefix().feed(
-                        choice.message.content, final=True
-                    )
-            return reply
-        return _answer_chunks(reply)
+        tag = "reasoning" if params.model_id.startswith("openai.gpt-oss-") else None
+        return _visible_answer(reply, tag)
+
+
+def _visible_answer(
+    reply: ChatCompletion | AsyncIterator[ChatCompletionChunk], tag: str | None
+) -> ChatCompletion | AsyncIterator[ChatCompletionChunk]:
+    if not isinstance(reply, ChatCompletion):
+        return _answer_chunks(reply, tag)
+    if tag:
+        for choice in reply.choices:
+            if choice.message.content:
+                choice.message.content = _ReasoningPrefix(tag).feed(
+                    choice.message.content, final=True
+                )
+    return reply
 
 
 class _ReasoningPrefix:
-    """Omit only a leading reasoning block, including tags split across chunks."""
+    """Consume consecutive leading blocks without buffering private text."""
 
-    def __init__(self):
+    def __init__(self, tag: str):
+        self.start = f"<{tag}>"
+        self.end = f"</{tag}>"
+        self.inside = False
+        self.stripped = False
         self.pending = ""
         self.done = False
 
@@ -233,31 +271,50 @@ class _ReasoningPrefix:
         if self.done:
             return text
         self.pending += text
-        candidate = self.pending.lstrip()
-        if candidate.startswith("<reasoning>"):
-            _, end, answer = candidate.partition("</reasoning>")
-            if not end or (not answer.strip() and not final):
+        while True:
+            if self.inside:
+                _, end, answer = self.pending.partition(self.end)
+                if not end:
+                    # Only a split closing tag can matter in the next chunk.
+                    self.pending = self.pending[1 - len(self.end) :]
+                    return ""
+                self.inside = False
+                self.stripped = True
+                self.pending = answer
+            candidate = self.pending.lstrip()
+            if candidate.startswith(self.start):
+                self.inside = True
+                self.pending = candidate[len(self.start) :]
+                continue
+            if not final and self.start.startswith(candidate):
                 return ""
-            self.pending = answer.lstrip()
-        elif not final and "<reasoning>".startswith(candidate):
-            return ""
-        self.done = True
-        return self.pending
+            self.done = True
+            return candidate if self.stripped else self.pending
 
 
 async def _answer_chunks(
     chunks: AsyncIterator[ChatCompletionChunk],
+    tag: str | None,
 ) -> AsyncIterator[ChatCompletionChunk]:
-    prefix = _ReasoningPrefix()
+    prefixes: dict[int, _ReasoningPrefix] = {}
+    finished = False
     try:
         async for chunk in chunks:
             for choice in chunk.choices:
+                if choice.finish_reason:
+                    finished = True
                 content = choice.delta.content
-                if content or choice.finish_reason:
-                    choice.delta.content = prefix.feed(
+                if tag and (content or choice.finish_reason):
+                    if choice.index not in prefixes:
+                        prefixes[choice.index] = _ReasoningPrefix(tag)
+                    choice.delta.content = prefixes[choice.index].feed(
                         content or "", final=bool(choice.finish_reason)
                     )
             yield chunk
+        if not finished:
+            raise ProviderError(
+                "Bedrock stream ended before a model stop", provider_name="bedrock"
+            )
     finally:
         if close := getattr(chunks, "aclose", None):
             await close()

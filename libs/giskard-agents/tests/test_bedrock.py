@@ -262,10 +262,19 @@ def _stub(monkeypatch, result, *, binary=False):
 
     def boto_send(_session, request):
         sent.append(
-            (request.url, httpx.Headers(request.headers), json.loads(request.body))
+            (
+                request.url,
+                httpx.Headers(request.headers),
+                json.loads(request.body or b"{}"),
+            )
         )
         raw = Mock()
-        raw.stream.return_value = [result]
+        if request.method == "GET":
+            raw.stream.return_value = [
+                b'{"models":[{"modelArn":"arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-lite-v1:0"}]}'
+            ]
+        else:
+            raw.stream.return_value = [result]
         return awsrequest.AWSResponse(request.url, 200, {"content-type": mime}, raw)
 
     async def send(_transport, request):
@@ -424,6 +433,8 @@ async def test_bedrock_request(
     mantle = provider.startswith("bedrock_mantle")
     monkeypatch.setenv("OPENAI_BASE_URL", "https://unrelated.example/v1")
     monkeypatch.setenv("OPENAI_API_KEY", "unrelated-key")
+    monkeypatch.setenv("OPENAI_PROJECT_ID", "unrelated-project")
+    monkeypatch.setenv("OPENAI_ORG_ID", "unrelated-org")
     monkeypatch.setenv("AWS_ENDPOINT_URL_BEDROCK_RUNTIME", "https://unrelated.example")
     binary = provider in {"bedrock", "bedrock_invoke"}
     sent = _stub(monkeypatch, _result(provider, model, stream), binary=binary)
@@ -443,6 +454,8 @@ async def test_bedrock_request(
         text = reply.choices[0].message.content
     assert text == "OK"
     ((url, headers, body),) = sent
+    assert "openai-project" not in headers
+    assert "openai-organization" not in headers
     if stream and binary:
         path += "-stream" if provider == "bedrock" else "-with-response-stream"
     assert unquote(url) == (_MANTLE if mantle else _RUNTIME) + path.format(model=model)
@@ -501,19 +514,144 @@ async def test_explicit_mantle_openai_path(monkeypatch, provider):
     assert sent[0][0] == f"{_MANTLE}/openai/v1/{path}"
 
 
-async def test_mantle_reselects_path_on_model_change(monkeypatch):
+@pytest.mark.parametrize("provider", ["bedrock_mantle", "bedrock_mantle_responses"])
+@pytest.mark.parametrize("base", ["v1", "openai/v1"])
+async def test_mantle_reselects_path_on_model_change(monkeypatch, provider, base):
     monkeypatch.setenv("AWS_REGION", "us-east-1")
     monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "test-token")
-    monkeypatch.setenv("AWS_BEDROCK_BASE_URL", f"{_MANTLE}/v1")
-    sent = _stub(monkeypatch, _result("bedrock_mantle", _GPT, False))
-    gen = LLMGenerator(model=f"bedrock_mantle/{_GPT}", retry_policy=None)
+    monkeypatch.setenv("AWS_BEDROCK_BASE_URL", f"{_MANTLE}/{base}")
+    sent = _stub(monkeypatch, _result(provider, _GPT, False))
+    gen = LLMGenerator(model=f"{provider}/{_GPT}", retry_policy=None)
     await gen.complete(_messages()[:2])
-    gen.model = "bedrock_mantle/openai.gpt-5.4"
+    gen.model = f"{provider}/openai.gpt-5.4"
     await gen.complete(_messages()[:2])
+    gen.model = f"{provider}/{_GPT}"
+    await gen.complete(_messages()[:2])
+    path = "responses" if provider.endswith("responses") else "chat/completions"
     assert [url for url, _, _ in sent] == [
-        f"{_MANTLE}/v1/chat/completions",
-        f"{_MANTLE}/openai/v1/chat/completions",
+        f"{_MANTLE}/v1/{path}",
+        f"{_MANTLE}/openai/v1/{path}",
+        f"{_MANTLE}/v1/{path}",
     ]
+
+
+async def test_runtime_responses_rejects_gpt_oss_before_dispatch(
+    monkeypatch, bedrock_auth
+):
+    sent = _stub(monkeypatch, {})
+    invalid = f"bedrock_responses/{_GPT}-1:0"
+    with pytest.raises(ValueError, match="GPT-OSS"):
+        LLMGenerator(model=invalid)
+    gen = LLMGenerator(model="bedrock_responses/us.openai.gpt-5.4", retry_policy=None)
+    gen.model = invalid
+    with pytest.raises(ValueError, match="GPT-OSS"):
+        await anext(gen.stream(_messages()[:2]))
+    assert sent == []
+
+
+async def test_bedrock_preserves_inference_profile_arn(monkeypatch, bedrock_auth):
+    arn = (
+        "arn:aws:bedrock:us-east-1:123456789012:"
+        "inference-profile/us.amazon.nova-lite-v1:0"
+    )
+    sent = _stub(monkeypatch, _result("bedrock", arn, False))
+    gen = LLMGenerator(model=f"bedrock/{arn}")
+    restored = LLMGenerator.model_validate_json(gen.model_dump_json())
+    reply = await restored.complete(_messages()[:2])
+    assert reply.choices[0].message.content == "OK"
+    ((url, _, _),) = sent
+    assert unquote(url) == f"{_RUNTIME}/model/{arn}/converse"
+
+
+async def test_converse_profile_lookup_stays_regional(monkeypatch, bedrock_auth):
+    model = "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc123def456"
+    monkeypatch.setenv("AWS_ENDPOINT_URL", "https://unrelated.example")
+    monkeypatch.setenv("AWS_ENDPOINT_URL_BEDROCK", "https://unrelated.example")
+    if bedrock_auth == "bearer":
+        monkeypatch.setenv("AWS_PROFILE", "missing")
+        monkeypatch.setenv("AWS_DEFAULT_PROFILE", "missing")
+    sent = _stub(monkeypatch, _result("bedrock", model, False))
+    gen = LLMGenerator(model=f"bedrock/{model}", retry_policy=None)
+    reply = await gen.complete(_messages()[:2], GenerationParams(timeout=10))
+    assert reply.choices[0].message.content == "OK"
+    assert [unquote(url) for url, _, _ in sent] == [
+        f"https://bedrock.us-east-1.amazonaws.com/inference-profiles/{model}",
+        f"{_RUNTIME}/model/{model}/converse",
+    ]
+    for _, headers, _ in sent:
+        if bedrock_auth == "bearer":
+            assert headers["authorization"] == "Bearer test-token"
+        else:
+            assert headers["authorization"].startswith("AWS4-HMAC-SHA256 ")
+
+
+@pytest.mark.parametrize("provider", ["bedrock_chat", "bedrock_mantle"])
+async def test_chat_requires_a_model_stop(monkeypatch, bedrock_auth, provider):
+    errors = pytest.importorskip("any_llm.exceptions")
+    _stub(monkeypatch, b"data: [DONE]\n\n")
+    model = _GPT + ("-1:0" if provider == "bedrock_chat" else "")
+    gen = LLMGenerator(model=f"{provider}/{model}", retry_policy=None)
+    with pytest.raises(errors.ProviderError, match="model stop"):
+        async for _ in gen.stream(_messages()[:2]):
+            pytest.fail("Expected an empty, incomplete stream")
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("provider", ["bedrock", "bedrock_chat", "bedrock_mantle"])
+async def test_reasoning_wrappers_on_tool_continuation(
+    monkeypatch, bedrock_auth, provider, stream
+):
+    nova = provider == "bedrock"
+    model = "us.amazon.nova-lite-v1:0" if nova else _GPT
+    if provider == "bedrock_chat":
+        model += "-1:0"
+    tag = "thinking" if nova else "reasoning"
+    answer = f"OK <{tag}>literal</{tag}>"
+    text = f" <{tag}>first</{tag}>\n<{tag}>second</{tag}> {answer}"
+    data = _result(provider, model, False)
+    assert isinstance(data, dict)
+    if stream and nova:
+        data = b"".join(
+            _frame(
+                "contentBlockDelta", {"delta": {"text": char}, "contentBlockIndex": 0}
+            )
+            for char in text
+        ) + _frame("messageStop", {"stopReason": "end_turn"})
+    elif stream:
+        chunks: list[dict[str, Any]] = [
+            {
+                "id": "c",
+                "created": 1,
+                "object": "chat.completion.chunk",
+                "model": model,
+                "choices": [
+                    {"index": 0, "delta": {"content": char}, "finish_reason": None}
+                ],
+            }
+            for char in text
+        ]
+        chunks[-1]["choices"][0]["finish_reason"] = "stop"
+        data = (
+            b"".join(f"data: {json.dumps(chunk)}\n\n".encode() for chunk in chunks)
+            + b"data: [DONE]\n\n"
+        )
+    elif nova:
+        data["output"]["message"]["content"] = [{"text": text}]
+    else:
+        data["choices"][0]["message"]["content"] = text
+    _stub(monkeypatch, data, binary=nova)
+    gen = LLMGenerator(model=f"{provider}/{model}", retry_policy=None)
+    if stream:
+        visible = "".join(
+            [
+                c.delta.content or ""
+                async for chunk in gen.stream(_messages())
+                for c in chunk.choices
+            ]
+        )
+    else:
+        visible = (await gen.complete(_messages())).choices[0].message.content
+    assert visible == answer
 
 
 @pytest.mark.parametrize(
