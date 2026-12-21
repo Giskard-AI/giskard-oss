@@ -186,11 +186,9 @@ class _BoundClient(AnyLLM, ABC):
     PROVIDER_DOCUMENTATION_URL = BedrockProvider.PROVIDER_DOCUMENTATION_URL
     ENV_API_KEY_NAME = BedrockProvider.ENV_API_KEY_NAME
 
-    @override
     def _verify_and_set_api_key(self, api_key: str | None = None) -> str | None:
         return api_key
 
-    @override
     def _init_client(
         self, api_key: str | None = None, api_base: str | None = None, **kwargs: Any
     ) -> None:
@@ -245,7 +243,7 @@ class _Chat(_BoundClient, BaseOpenAIProvider):
 def _visible_answer(
     reply: ChatCompletion | AsyncIterator[ChatCompletionChunk], tag: str | None
 ) -> ChatCompletion | AsyncIterator[ChatCompletionChunk]:
-    if not isinstance(reply, ChatCompletion):
+    if isinstance(reply, AsyncIterator):
         return _answer_chunks(reply, tag)
     if tag:
         for choice in reply.choices:

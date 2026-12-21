@@ -4,7 +4,7 @@ import base64
 import json
 from abc import ABC
 from collections.abc import AsyncIterator, Iterator
-from typing import Any, override
+from typing import Any
 
 from any_llm.exceptions import ProviderError
 from any_llm.providers.anthropic import BaseAnthropicProvider
@@ -151,7 +151,6 @@ async def _native_chunks(
 class ClaudeMixin(BaseAnthropicProvider, ABC):
     """Apply the same nested image and file conversion as for user turns."""
 
-    @override
     async def _acompletion(
         self, params: CompletionParams, **kwargs: Any
     ) -> ChatCompletion | AsyncIterator[ChatCompletionChunk]:
@@ -166,7 +165,6 @@ class ConverseProvider(BedrockProvider):
     """Adapt native Converse without replacing any-llm's transport or lifecycle."""
 
     @staticmethod
-    @override
     def _convert_completion_params(
         params: CompletionParams, **kwargs: Any
     ) -> dict[str, Any]:
@@ -220,7 +218,6 @@ class ConverseProvider(BedrockProvider):
         return result
 
     @staticmethod
-    @override
     def _convert_completion_response(response: Any) -> ChatCompletion:
         _check_stop(response.get("stopReason"))
         reply = BedrockProvider._convert_completion_response(response)
@@ -237,7 +234,6 @@ class ConverseProvider(BedrockProvider):
         return reply
 
     @staticmethod
-    @override
     def _stream_converse(event_stream: Any, model_id: str, response_id: str) -> Any:
         events = _ConverseEvents(event_stream)
         chunks = BedrockProvider._stream_converse(events, model_id, response_id)
