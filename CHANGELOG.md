@@ -64,6 +64,9 @@ in-place upgrade of the v2 API.
 
 ### Fixed
 
+- `giskard-scan[deepteam]` installs `sentry-sdk`, which `deepteam` imports at
+  module level but does not declare. Without it, `import deepteam` fails after
+  a fresh extra install (release unit tests on this extra failed the same way).
 - `StringMatching(case_sensitive=False)` case-folds both strings instead of
   lowercasing them, so `"STRASSE"` and `"Straße"` now match.
 - `SemanticSimilarity` returns ERROR for collection-valued answers or
