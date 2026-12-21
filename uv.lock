@@ -1640,7 +1640,7 @@ provides-extras = ["openai", "google", "anthropic", "any-llm", "azure", "litellm
 
 [[package]]
 name = "giskard-checks"
-version = "1.0.7"
+version = "1.1.0"
 source = { editable = "libs/giskard-checks" }
 dependencies = [
     { name = "giskard-agents" },
