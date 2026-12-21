@@ -1702,7 +1702,7 @@ requires-dist = [
 
 [[package]]
 name = "giskard-llm"
-version = "1.0.3"
+version = "1.0.4"
 source = { editable = "libs/giskard-llm" }
 dependencies = [
     { name = "giskard-core" },
