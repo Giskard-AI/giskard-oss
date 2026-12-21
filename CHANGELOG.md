@@ -64,6 +64,9 @@ in-place upgrade of the v2 API.
 
 ### Fixed
 
+- `giskard-scan[deepteam]` installs `sentry-sdk`, which `deepteam` imports at
+  module level but does not declare. Without it, `import deepteam` fails after
+  a fresh extra install (release unit tests on this extra failed the same way).
 - `SemanticSimilarity` returns ERROR for collection-valued answers or
   references, so `Not` preserves the error instead of passing without
   computing similarity.

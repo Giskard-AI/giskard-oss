@@ -31,6 +31,11 @@ deepteam = [
     # transitively by deepteam, declared explicitly in this extra so the direct
     # import is not a hidden transitive coupling.
     "deepeval>=4.0.7,<5",
+    # deepteam.telemetry imports sentry_sdk at module level but does not declare
+    # it (confident-ai/deepteam#263). deepeval 4.3+ dropped the transitive pin,
+    # so a fresh extra install cannot `import deepteam` without this. Cap at 3:
+    # deepteam 1.0.10 calls sentry_sdk.init(profiles_sample_rate=...), removed in 3.x.
+    "sentry-sdk>=2.8.0,<3",  # 2.8.0 is the last CVE fix; 2.x matches deepteam's init kwargs
 ]
 
 
@@ -55,6 +60,7 @@ known_first_party = ["giskard"]  # giskard.* is a PEP 420 namespace shared by al
     "giskard-agents",  # workspace sibling; imported as giskard.agents (first-party), not as the dist name
     "giskard-checks",  # workspace sibling; imported as giskard.checks (first-party), not as the dist name
     "standard-nntplib",  # py3.13 nntplib shim for deepteam; imported by deepteam at runtime, never statically by giskard-scan
+    "sentry-sdk",  # extra pin so deepteam.telemetry can import; never imported statically by giskard-scan
 ]
 
 [tool.hatch.build.targets.wheel]
