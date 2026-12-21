@@ -209,7 +209,7 @@ async def test_run_invalid_detector_score_marks_check_errored(
     check = result.results[0].steps[0].results[0]
     assert check.errored
     exported_score = json.loads(check.model_dump_json())["details"]["score"]
-    if isinstance(score, (np.float32, np.bool_)):
+    if isinstance(score, np.generic):
         assert exported_score == score.item()
     assert check.message == "detector returned invalid score"
     assert not check.passed
