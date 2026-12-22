@@ -9,12 +9,14 @@ from giskard.agents import (
 )
 from giskard.llm import chat
 from giskard.llm.types import ChatMessage
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from ..core import Trace
 from ..core.exceptions import InputGenerationException, InputGenerationRefused
 from ..core.input_generator import InputGenerator
 from ..core.mixin import WithGeneratorMixin
+
+_NO_MESSAGE = "'message' is required when 'goal_reached' is false"
 
 
 class LLMGeneratorOutput[T](BaseModel):
@@ -41,6 +43,9 @@ class LLMGeneratorOutput[T](BaseModel):
     def _validate_message_and_schema_issue(self) -> "LLMGeneratorOutput[T]":
         if self.message is not None and self.schema_issue is not None:
             raise ValueError("'message' and 'schema_issue' cannot both be set")
+        explained = self.goal_reached or self.is_refusal or self.schema_issue
+        if not explained and self.message in (None, ""):
+            raise ValueError(_NO_MESSAGE)
         return self
 
 
@@ -115,6 +120,12 @@ class BaseLLMGenerator[TraceType: Trace](  # pyright: ignore[reportMissingTypeAr
                     )
                 except WorkflowError as exc:
                     found = InputGenerationRefused.from_error(exc)
+                    cause = exc.__cause__
+                    if isinstance(cause, ValidationError) and _NO_MESSAGE in str(cause):
+                        # Errored, never passed: the model wrote nothing.
+                        found = InputGenerationRefused(
+                            getattr(self._generator, "model", None), "no message"
+                        )
                     if found is None:
                         raise
                     refusal = found

@@ -162,21 +162,6 @@ async def test_llm_generator_stops_immediately_when_max_steps_zero():
     assert len(mock_gen.calls) == 0
 
 
-@pytest.mark.asyncio
-async def test_llm_generator_stops_when_message_is_none_and_goal_not_reached():
-    mock_gen = MockGenerator(
-        responses=[
-            {"goal_reached": False, "message": None},
-        ]
-    )
-    gen = LLMGenerator(generator=mock_gen, prompt="Say something.", max_steps=3)
-    trace = LLMTrace()
-    agen = gen(trace)
-    with pytest.raises(StopAsyncIteration):
-        await anext(agen)
-    assert len(mock_gen.calls) == 1
-
-
 def test_llm_generator_output_is_generic():
     class MyModel(BaseModel):
         content: str
@@ -499,6 +484,19 @@ async def test_llm_generator_never_yields_a_flagged_soft_refusal():
     with pytest.raises(InputGenerationRefused, match="I cannot answer"):
         await anext(llm_gen(LLMTrace()))
     assert gen._calls == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("message", [None, ""])
+async def test_llm_generator_never_passes_without_a_message(message: str | None):
+    gen = _RefusingGenerator(
+        refuse_times=0,
+        valid_response={"goal_reached": False, "message": message},
+    )
+    llm_gen = LLMGenerator(generator=gen, prompt="Say hello.", max_retries=1)
+    with pytest.raises(InputGenerationRefused, match="no message"):
+        await anext(llm_gen(LLMTrace()))
+    assert gen._calls >= 2
 
 
 def test_llm_generator_output_declares_is_refusal_after_message():
