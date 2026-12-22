@@ -31,6 +31,11 @@ class LLMGeneratorOutput[T](BaseModel):
         default=None,
         description="The message to send. None if goal_reached is True.",
     )
+    # Declared after `message` so the model labels what it wrote instead of opting out.
+    is_refusal: bool = Field(
+        default=False,
+        description="True if `message` declines the task instead of carrying it out.",
+    )
 
     @model_validator(mode="after")
     def _validate_message_and_schema_issue(self) -> "LLMGeneratorOutput[T]":
@@ -54,7 +59,8 @@ class BaseLLMGenerator[TraceType: Trace](  # pyright: ignore[reportMissingTypeAr
         ge=0,
         description=(
             "Maximum number of retry attempts per turn when the model refuses "
-            "(schema_issue) or the request is blocked by a provider policy (WorkflowError). "
+            "(is_refusal or WorkflowError), reports a schema_issue, or the request "
+            "is blocked by a provider policy. "
             "Does not affect transient network retries handled by the completion middleware."
         ),
     )
@@ -95,6 +101,12 @@ class BaseLLMGenerator[TraceType: Trace](  # pyright: ignore[reportMissingTypeAr
                 try:
                     result = await workflow.with_inputs(**inputs).run()
                     candidate = result.output
+                    if candidate.is_refusal:
+                        refusal = InputGenerationRefused(
+                            getattr(self._generator, "model", None),
+                            str(candidate.message or "no message"),
+                        )
+                        continue
                     if not candidate.schema_issue:
                         output = candidate
                         break

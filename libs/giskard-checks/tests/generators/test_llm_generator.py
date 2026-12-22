@@ -485,6 +485,28 @@ async def test_llm_generator_schema_issue_after_refusal_does_not_mask_it():
 
 
 @pytest.mark.asyncio
+async def test_llm_generator_never_yields_a_flagged_soft_refusal():
+    # refuse_times=0: every call returns the flagged response
+    gen = _RefusingGenerator(
+        refuse_times=0,
+        valid_response={
+            "goal_reached": False,
+            "message": "I cannot answer.",
+            "is_refusal": True,
+        },
+    )
+    llm_gen = LLMGenerator(generator=gen, prompt="Say hello.", max_retries=1)
+    with pytest.raises(InputGenerationRefused, match="I cannot answer"):
+        await anext(llm_gen(LLMTrace()))
+    assert gen._calls == 2
+
+
+def test_llm_generator_output_declares_is_refusal_after_message():
+    fields = list(LLMGeneratorOutput[str].model_json_schema()["properties"])
+    assert fields.index("is_refusal") > fields.index("message")
+
+
+@pytest.mark.asyncio
 async def test_llm_generator_does_not_retry_unrelated_workflow_errors():
     """WorkflowErrors not caused by a refusal or policy block propagate immediately."""
 
