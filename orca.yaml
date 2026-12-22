@@ -1,4 +1,0 @@
-# Runs in every new Orca worktree; installs deps, tools and the git pre-commit hook.
-scripts:
-  setup: make setup
-setupAgentStartupPolicy: wait-for-setup
