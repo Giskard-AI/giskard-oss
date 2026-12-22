@@ -114,11 +114,12 @@ class _RaisingAfterYield(InteractionSpec[str, str, Trace[str, str]]):
         raise self.make_error()
 
 
-@InteractionSpec.register("refusing_component")
-class RefusingComponent(_RaisingAfterYield):
-    @override
-    def make_error(self) -> Exception:
-        return ModelRefusalError("I cannot help with that", model="stub-model")
+async def _refusing_inputs(
+    trace: Trace[str, str],
+) -> AsyncGenerator[str, Trace[str, str]]:
+    """Input generator whose model refuses, as a raw ModelRefusalError."""
+    raise ModelRefusalError("I cannot help with that", model="stub-model")
+    yield ""
 
 
 @InteractionSpec.register("type_error_component")
@@ -1027,7 +1028,7 @@ class TestScenarioErrorHandling:
 
         result = await (
             Scenario("refusal")
-            .add_interaction(RefusingComponent())
+            .interact(inputs=_refusing_inputs, outputs=lambda inputs: inputs)
             .check(check)
             .run(return_exception=False)
         )
@@ -1042,7 +1043,7 @@ class TestScenarioErrorHandling:
             == "The model stub-model refused to answer: I cannot help with that"
         )
         assert step.results[0].skipped
-        assert len(result.final_trace.interactions) == 1
+        assert len(result.final_trace.interactions) == 0
         assert type(result).model_validate_json(result.model_dump_json()).errored
 
     async def test_non_refusal_error_still_follows_return_exception(self):
@@ -1054,6 +1055,29 @@ class TestScenarioErrorHandling:
         result = await builder.run(return_exception=True)
         assert result.steps[0].error is not None
         assert result.steps[0].error.exception_type == "TypeError"
+
+    @pytest.mark.parametrize("kind", ["refusal", "policy_block"])
+    async def test_target_refusal_is_not_recorded_as_input_generation_refusal(
+        self, kind: str
+    ):
+        """Only input generator failures are refusals; the target's errors abort."""
+
+        class PolicyBlock(Exception):
+            status_code = 400
+
+        error: Exception = (
+            ModelRefusalError("no", model="m")
+            if kind == "refusal"
+            else PolicyBlock("invalid_request_error")
+        )
+
+        def target(inputs: str) -> str:
+            raise error
+
+        builder = Scenario("target").interact(inputs="hi", outputs=target)
+
+        with pytest.raises(type(error)):
+            _ = await builder.run(return_exception=False)
 
     async def test_schema_issue_input_generation_error_still_raises(self):
         builder = Scenario("schema").add_interaction(SchemaIssueComponent())

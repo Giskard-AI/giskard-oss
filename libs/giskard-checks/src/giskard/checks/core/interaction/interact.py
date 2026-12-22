@@ -1,4 +1,4 @@
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable
 from typing import Any, cast, override
 
 from giskard.checks.utils.injectable import ValueGenerator, ValueProvider
@@ -6,11 +6,26 @@ from pydantic import Field, model_validator
 from pydantic.experimental.missing_sentinel import MISSING
 
 from ...utils.inference import _infer_input_type
+from ..exceptions import InputGenerationRefused
 from ..input_generator import InputGenerator
 from ..types import GeneratorType, Target
 from .base import InteractionSpec
 from .interaction import Interaction
 from .trace import Trace
+
+
+async def _refusal_aware[T](step: Awaitable[T]) -> T:
+    """Await an input generator step, surfacing a model refusal as one error type.
+
+    Scoped to the generator so the target's own errors are never mistaken for one.
+    """
+    try:
+        return await step
+    except Exception as error:
+        refusal = InputGenerationRefused.from_error(error)
+        if refusal is None or refusal is error:
+            raise
+        raise refusal from error
 
 
 @InteractionSpec.register("interact")
@@ -233,7 +248,7 @@ class Interact[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
         )
 
         try:
-            inputs = await anext(generator)
+            inputs = await _refusal_aware(anext(generator))
             while True:
                 if self.outputs is MISSING:
                     raise ValueError(
@@ -252,8 +267,8 @@ class Interact[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
                     session,
                 )
                 # Feed the updated trace to the input generator to produce the next inputs.
-                inputs = await generator.asend(
-                    cast(TraceType, trace.full._scoped_to(session))
+                inputs = await _refusal_aware(
+                    generator.asend(cast(TraceType, trace.full._scoped_to(session)))
                 )
         except StopAsyncIteration:
             return

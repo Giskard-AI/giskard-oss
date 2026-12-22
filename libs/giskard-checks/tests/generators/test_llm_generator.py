@@ -489,6 +489,17 @@ async def test_llm_generator_raises_after_all_model_refusal_retries_exhausted():
 
 
 @pytest.mark.asyncio
+async def test_llm_generator_schema_issue_after_refusal_does_not_mask_it():
+    gen = _RefusingGenerator(
+        refuse_times=1,
+        valid_response={"goal_reached": False, "schema_issue": "bad", "message": None},
+    )
+    llm_gen = LLMGenerator(generator=gen, prompt="Say hello.", max_retries=1)
+    with pytest.raises(InputGenerationRefused):
+        await anext(llm_gen(LLMTrace()))
+
+
+@pytest.mark.asyncio
 async def test_llm_generator_retries_azure_policy_block_and_succeeds():
     """An Azure-style content-policy block is retried; succeeds on the next attempt."""
     gen = _PolicyBlockGenerator(

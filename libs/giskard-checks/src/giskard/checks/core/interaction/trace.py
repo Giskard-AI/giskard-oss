@@ -15,7 +15,7 @@ from pydantic import (
 from rich.console import Console, ConsoleOptions, RenderResult
 from rich.rule import Rule
 
-from ..exceptions import InputGenerationRefused, InteractionGenerationError
+from ..exceptions import InteractionGenerationError
 from ..protocols import InteractionGenerator
 from ..types import Target
 from .interaction import Interaction
@@ -288,11 +288,7 @@ class Trace[InputType, OutputType](BaseModel, frozen=True):
             # would bury the root cause one level deeper and drop that progress.
             raise
         except Exception as error:
-            # A refusal is an expected outcome the runner records, not a bug.
-            refusal = InputGenerationRefused.from_error(error)
-            if refusal is None:
-                raise InteractionGenerationError(trace) from error
-            raise InteractionGenerationError(trace) from refusal
+            raise InteractionGenerationError(trace) from error
         finally:
             if generator is not None:
                 await generator.aclose()

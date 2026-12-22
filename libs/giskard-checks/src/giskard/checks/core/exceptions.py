@@ -29,7 +29,7 @@ class InputGenerationRefused(InputGenerationException):
             if isinstance(cause, cls):
                 return cause
             if isinstance(cause, ModelRefusalError):
-                return cls(cause.model, str(cause))
+                return cls(getattr(cause, "model", None), str(cause))
             if getattr(cause, "status_code", None) == 400 and (
                 "invalid_request_error" in str(cause)
             ):
