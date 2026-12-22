@@ -94,7 +94,6 @@ Find a list of packages below
 |✔|rpds-py|
 |✔|s3transfer|
 |✔|setuptools|
-|✔|six|
 |✔|sniffio|
 |✔|tenacity|
 |✔|textstat|
@@ -104,6 +103,7 @@ Find a list of packages below
 |✔|truststore|
 |✔|typing-extensions|
 |✔|typing-inspection|
+|✔|tzdata|
 |✔|urllib3|
 |✔|websockets|
 |✔|yarl|
@@ -669,13 +669,6 @@ Find a list of packages below
 - License: MIT
 - Compatible: True
 
-### six
-
-- HomePage: https://github.com/benjaminp/six
-- Author: Benjamin Peterson
-- License: MIT License
-- Compatible: True
-
 ### sniffio
 
 - HomePage:
@@ -707,7 +700,7 @@ Find a list of packages below
 ### tokenizers
 
 - HomePage:
-- Author:
+- Author: Nicolas Patry
 - License: Apache Software License
 - Compatible: True
 
@@ -737,6 +730,13 @@ Find a list of packages below
 - HomePage:
 - Author: Victorien Plot
 - License: MIT
+- Compatible: True
+
+### tzdata
+
+- HomePage: https://github.com/python/tzdata
+- Author: Python Software Foundation
+- License: Apache-2.0
 - Compatible: True
 
 ### urllib3
