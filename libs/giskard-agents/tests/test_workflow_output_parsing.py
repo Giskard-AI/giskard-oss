@@ -248,6 +248,7 @@ class RefusalGenerator(BaseGenerator):
 
     refusal_text: str = "I can't help with that."
     finish_reason: str = "refusal"
+    model: str | None = None
 
     @override
     async def _call_model(
@@ -311,6 +312,28 @@ async def test_model_refusal_error_carries_refusal_text():
     assert isinstance(err, ModelRefusalError)
     assert err.refusal == refusal_msg
     assert refusal_msg in str(err)
+
+
+async def test_model_refusal_error_carries_model_name():
+    """The refusal records which model refused."""
+    workflow = agents.ChatWorkflow(generator=RefusalGenerator(model="acme/refuser-1"))
+
+    with pytest.raises(agents.errors.WorkflowError) as exc_info:
+        await (
+            workflow.chat("Generate something.", role="user")
+            .with_output(DummyOutputModel, strict=True, num_retries=0)
+            .run()
+        )
+
+    err = exc_info.value.exception
+    assert isinstance(err, ModelRefusalError)
+    assert err.model == "acme/refuser-1"
+
+
+def test_model_refusal_error_model_is_optional():
+    err = ModelRefusalError("nope")
+    assert err.model is None
+    assert err.refusal == "nope"
 
 
 def test_output_instructions_schema_is_valid_json():
