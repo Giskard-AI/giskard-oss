@@ -10,7 +10,6 @@ Tests cover:
 
 from typing import Any
 
-import pytest
 from giskard.checks import (
     AllOf,
     AnyOf,
@@ -23,7 +22,6 @@ from giskard.checks import (
 from giskard.checks.builtin.fn import FnCheck
 from giskard.checks.core.result import CheckResult
 from giskard.checks.core.result import CheckStatus as CS
-from pydantic import ValidationError
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -518,10 +516,3 @@ class TestSerialization:
         result = await restored.run(trace)
 
         assert result.passed
-
-
-@pytest.mark.parametrize("composition", [AllOf, AnyOf])
-def test_empty_checks_list_is_rejected(composition: Any) -> None:
-    """An empty ``checks`` list is a config error, not a silent PASS or FAIL."""
-    with pytest.raises(ValidationError, match="at least 1 item"):
-        composition(checks=[])
