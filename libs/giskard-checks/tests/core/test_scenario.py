@@ -122,6 +122,14 @@ async def _refusing_inputs(
     yield ""
 
 
+async def _refusing_on_second_turn(
+    trace: Trace[str, str],
+) -> AsyncGenerator[str, Trace[str, str]]:
+    """Input generator that answers turn 1, then the model refuses turn 2."""
+    _ = yield "first"
+    raise ModelRefusalError("I cannot help with that", model="stub-model")
+
+
 @InteractionSpec.register("type_error_component")
 class TypeErrorComponent(_RaisingAfterYield):
     @override
@@ -1045,6 +1053,23 @@ class TestScenarioErrorHandling:
         assert step.results[0].skipped
         assert len(result.final_trace.interactions) == 0
         assert type(result).model_validate_json(result.model_dump_json()).errored
+
+    async def test_refusal_on_later_turn_keeps_earlier_interactions(self):
+        result = await (
+            Scenario("late_refusal")
+            .interact(inputs=_refusing_on_second_turn, outputs=lambda inputs: inputs)
+            .check(MockCheck(result=CheckResult.success(message="Check")))
+            .run(return_exception=False)
+        )
+
+        assert result.errored
+        step = result.steps[0]
+        assert step.error is not None
+        assert step.error.phase == "input_generation"
+        assert step.error.exception_type == "InputGenerationRefused"
+        assert len(result.final_trace.interactions) == 1
+        assert result.final_trace.interactions[0].inputs == "first"
+        assert step.last_interaction_index == 0
 
     async def test_non_refusal_error_still_follows_return_exception(self):
         builder = Scenario("bug").add_interaction(TypeErrorComponent())

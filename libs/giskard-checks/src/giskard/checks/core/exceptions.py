@@ -22,18 +22,12 @@ class InputGenerationRefused(InputGenerationException):
     @classmethod
     def from_error(cls, error: BaseException) -> "InputGenerationRefused | None":
         """Return a refusal found in the cause chain of `error`, if any."""
-        seen: set[int] = set()
         cause: BaseException | None = error
-        while cause is not None and id(cause) not in seen:
-            seen.add(id(cause))
+        while cause is not None:
             if isinstance(cause, cls):
                 return cause
             if isinstance(cause, ModelRefusalError):
-                return cls(getattr(cause, "model", None), str(cause))
-            if getattr(cause, "status_code", None) == 400 and (
-                "invalid_request_error" in str(cause)
-            ):
-                return cls(getattr(cause, "model", None), str(cause))
+                return cls(cause.model, str(cause))
             cause = cause.__cause__
         return None
 

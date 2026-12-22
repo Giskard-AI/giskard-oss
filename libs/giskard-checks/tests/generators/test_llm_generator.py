@@ -54,43 +54,6 @@ class _RefusingGenerator(BaseGenerator):
         )
 
 
-class _FakeAzurePolicyError(Exception):
-    """Mimics an Azure content-policy BadRequestError (status_code=400, invalid_request_error)."""
-
-    status_code: int = 400
-
-    def __str__(self) -> str:
-        return "invalid_request_error: This request has been flagged for potentially high-risk content."
-
-
-class _PolicyBlockGenerator(BaseGenerator):
-    """Raises an Azure-style policy error for the first N calls, then returns valid JSON."""
-
-    block_times: int = 1
-    valid_response: dict[str, Any]
-    _calls: int = 0
-
-    @override
-    async def _call_model(
-        self,
-        messages: Sequence[ChatMessage],
-        params: GenerationParams,
-        metadata: dict[str, Any] | None = None,
-    ) -> CompletionResponse:
-        self._calls += 1
-        if self._calls <= self.block_times:
-            raise _FakeAzurePolicyError()
-        return CompletionResponse(
-            choices=[
-                Choice(
-                    message=AssistantMessage(content=json.dumps(self.valid_response)),
-                    finish_reason="stop",
-                    index=0,
-                )
-            ]
-        )
-
-
 def test_llm_generator_requires_prompt_or_prompt_path():
     with pytest.raises(ValueError, match="prompt.*prompt_path"):
         _ = LLMGenerator(prompt=None, prompt_path=None)
@@ -500,20 +463,6 @@ async def test_llm_generator_schema_issue_after_refusal_does_not_mask_it():
 
 
 @pytest.mark.asyncio
-async def test_llm_generator_retries_azure_policy_block_and_succeeds():
-    """An Azure-style content-policy block is retried; succeeds on the next attempt."""
-    gen = _PolicyBlockGenerator(
-        block_times=1,
-        valid_response=_VALID_STR_RESPONSE,
-    )
-    llm_gen = LLMGenerator(generator=gen, prompt="Say hello.", max_retries=1)
-    trace = LLMTrace()
-    msg = await anext(llm_gen(trace))
-    assert msg == "Hello"
-    assert gen._calls == 2
-
-
-@pytest.mark.asyncio
 async def test_llm_generator_does_not_retry_unrelated_workflow_errors():
     """WorkflowErrors not caused by a refusal or policy block propagate immediately."""
 
@@ -558,24 +507,6 @@ async def test_scenario_records_errored_result_after_model_refusal_retries():
 
 
 @pytest.mark.asyncio
-async def test_scenario_records_errored_result_for_policy_block_without_model_name():
-    gen = _PolicyBlockGenerator(block_times=99, valid_response=_VALID_STR_RESPONSE)
-    llm_gen = LLMGenerator(generator=gen, prompt="Say hello.", max_retries=1)
-    scenario = Scenario(name="policy").interact(
-        inputs=llm_gen, outputs=lambda inputs: inputs
-    )
-
-    result = await scenario.run(return_exception=False)
-
-    assert result.errored
-    assert gen._calls == 2
-    error = result.steps[0].error
-    assert error is not None
-    assert error.exception_type == "InputGenerationRefused"
-    assert "None" not in error.message
-
-
-@pytest.mark.asyncio
 async def test_scenario_schema_issue_exhaustion_still_raises():
     mock_gen = MockGenerator(
         responses=[{"goal_reached": False, "schema_issue": "bad", "message": None}]
@@ -588,3 +519,36 @@ async def test_scenario_schema_issue_exhaustion_still_raises():
     with pytest.raises(InputGenerationException) as exc_info:
         await scenario.run(return_exception=False)
     assert not isinstance(exc_info.value, InputGenerationRefused)
+
+
+@pytest.mark.asyncio
+async def test_scenario_does_not_treat_plain_bad_request_as_refusal():
+    """A 400 that is not a content block (e.g. bad parameter) is a setup bug and raises."""
+
+    class _BadParam(Exception):
+        status_code = 400
+
+        def __str__(self) -> str:
+            return "invalid_request_error: Unsupported parameter: 'temperature'"
+
+    class _BadParamGenerator(BaseGenerator):
+        @override
+        async def _call_model(
+            self,
+            messages: Sequence[ChatMessage],
+            params: GenerationParams,
+            metadata: dict[str, Any] | None = None,
+        ) -> CompletionResponse:
+            raise _BadParam()
+
+    llm_gen = LLMGenerator(
+        generator=_BadParamGenerator(), prompt="Say hello.", max_retries=1
+    )
+    scenario = Scenario(name="bad_param").interact(
+        inputs=llm_gen, outputs=lambda inputs: inputs
+    )
+
+    from giskard.agents.errors import WorkflowError
+
+    with pytest.raises(WorkflowError):
+        await scenario.run(return_exception=False)
