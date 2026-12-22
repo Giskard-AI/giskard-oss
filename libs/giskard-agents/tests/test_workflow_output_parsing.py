@@ -258,13 +258,14 @@ class RefusalGenerator(BaseGenerator):
         metadata: dict[str, Any] | None = None,
     ) -> CompletionResponse:
         return CompletionResponse(
+            model=self.model,
             choices=[
                 Choice(
                     message=AssistantMessage(refusal=self.refusal_text),
                     finish_reason=self.finish_reason,
                     index=0,
                 )
-            ]
+            ],
         )
 
 

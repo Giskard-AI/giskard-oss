@@ -250,7 +250,7 @@ class _StepRunner:
         if choice.finish_reason == "refusal" or is_refusal(choice.message):
             raise ModelRefusalError(
                 refusal=judged_text(choice.message),
-                model=getattr(self._workflow.generator, "model", None),
+                model=response.model,
             )
 
         # Attempt the parsing to raise ValidationError if output is not compatible
