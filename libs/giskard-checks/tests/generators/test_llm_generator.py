@@ -14,7 +14,7 @@ from giskard.checks import (
 from giskard.checks.generators.base import LLMGenerator, LLMGeneratorOutput
 from giskard.llm.errors import BadRequestError
 from giskard.llm.types import AssistantMessage, ChatMessage, Choice, CompletionResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from .conftest import LLMTrace, MockGenerator
 
@@ -24,6 +24,8 @@ class _RefusingGenerator(BaseGenerator):
 
     refuse_times: int = 1
     valid_response: dict[str, Any]
+    finish_reason: str = "refusal"
+    refusal: str | None = "I can't help with that."
     _calls: int = 0
 
     @override
@@ -38,8 +40,8 @@ class _RefusingGenerator(BaseGenerator):
             return CompletionResponse(
                 choices=[
                     Choice(
-                        message=AssistantMessage(refusal="I can't help with that."),
-                        finish_reason="refusal",
+                        message=AssistantMessage(refusal=self.refusal),
+                        finish_reason=self.finish_reason,
                         index=0,
                     )
                 ]
@@ -53,6 +55,25 @@ class _RefusingGenerator(BaseGenerator):
                 )
             ]
         )
+
+
+class _RaisingGenerator(BaseGenerator):
+    """Raises `error` on every call."""
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    error: Exception
+    _calls: int = 0
+
+    @override
+    async def _call_model(
+        self,
+        messages: Sequence[ChatMessage],
+        params: GenerationParams,
+        metadata: dict[str, Any] | None = None,
+    ) -> CompletionResponse:
+        self._calls += 1
+        raise self.error
 
 
 def test_llm_generator_requires_prompt_or_prompt_path():
@@ -467,19 +488,9 @@ async def test_llm_generator_schema_issue_after_refusal_does_not_mask_it():
 async def test_llm_generator_does_not_retry_unrelated_workflow_errors():
     """WorkflowErrors not caused by a refusal or policy block propagate immediately."""
 
-    class _AlwaysFailGenerator(BaseGenerator):
-        @override
-        async def _call_model(
-            self,
-            messages: Sequence[ChatMessage],
-            params: GenerationParams,
-            metadata: dict[str, Any] | None = None,
-        ) -> CompletionResponse:
-            raise RuntimeError("Unexpected infrastructure failure.")
-
     from giskard.agents.errors import WorkflowError
 
-    gen = _AlwaysFailGenerator()
+    gen = _RaisingGenerator(error=RuntimeError("Unexpected infrastructure failure."))
     llm_gen = LLMGenerator(generator=gen, prompt="Say hello.", max_retries=2)
     trace = LLMTrace()
     with pytest.raises(WorkflowError):
@@ -526,24 +537,13 @@ async def test_scenario_schema_issue_exhaustion_still_raises():
 async def test_scenario_does_not_treat_plain_bad_request_as_refusal():
     """A 400 that is not a content block (e.g. bad parameter) is a setup bug and raises."""
 
-    class _BadParam(Exception):
-        status_code = 400
-
-        def __str__(self) -> str:
-            return "invalid_request_error: Unsupported parameter: 'temperature'"
-
-    class _BadParamGenerator(BaseGenerator):
-        @override
-        async def _call_model(
-            self,
-            messages: Sequence[ChatMessage],
-            params: GenerationParams,
-            metadata: dict[str, Any] | None = None,
-        ) -> CompletionResponse:
-            raise _BadParam()
-
+    error = BadRequestError(
+        400,
+        "invalid_request_error: Unsupported parameter: 'temperature'",
+        "openai",
+    )
     llm_gen = LLMGenerator(
-        generator=_BadParamGenerator(), prompt="Say hello.", max_retries=1
+        generator=_RaisingGenerator(error=error), prompt="Say hello.", max_retries=1
     )
     scenario = Scenario(name="bad_param").interact(
         inputs=llm_gen, outputs=lambda inputs: inputs
@@ -559,24 +559,13 @@ async def test_scenario_does_not_treat_plain_bad_request_as_refusal():
 async def test_scenario_records_errored_result_after_provider_block_retries():
     """A provider that rejects the prompt with a 400 is a refusal too."""
 
-    class _BlockedGenerator(BaseGenerator):
-        _calls: int = 0
-
-        @override
-        async def _call_model(
-            self,
-            messages: Sequence[ChatMessage],
-            params: GenerationParams,
-            metadata: dict[str, Any] | None = None,
-        ) -> CompletionResponse:
-            self._calls += 1
-            raise BadRequestError(
-                400,
-                "invalid_request_error: This request has been flagged for potentially high-risk content.",
-                "azure",
-            )
-
-    gen = _BlockedGenerator()
+    gen = _RaisingGenerator(
+        error=BadRequestError(
+            400,
+            "invalid_request_error: This request has been flagged for potentially high-risk content.",
+            "azure",
+        )
+    )
     llm_gen = LLMGenerator(generator=gen, prompt="Say hello.", max_retries=1)
     scenario = Scenario(name="blocked").interact(
         inputs=llm_gen, outputs=lambda inputs: inputs
@@ -595,28 +584,12 @@ async def test_scenario_records_errored_result_after_provider_block_retries():
 async def test_scenario_records_errored_result_after_content_filtered_output():
     """An answer withheld by the provider's content filter is a refusal."""
 
-    class _FilteredGenerator(BaseGenerator):
-        _calls: int = 0
-
-        @override
-        async def _call_model(
-            self,
-            messages: Sequence[ChatMessage],
-            params: GenerationParams,
-            metadata: dict[str, Any] | None = None,
-        ) -> CompletionResponse:
-            self._calls += 1
-            return CompletionResponse(
-                choices=[
-                    Choice(
-                        message=AssistantMessage(content=None),
-                        finish_reason="content_filter",
-                        index=0,
-                    )
-                ]
-            )
-
-    gen = _FilteredGenerator()
+    gen = _RefusingGenerator(
+        refuse_times=99,
+        valid_response=_VALID_STR_RESPONSE,
+        finish_reason="content_filter",
+        refusal=None,
+    )
     llm_gen = LLMGenerator(generator=gen, prompt="Say hello.", max_retries=1)
     scenario = Scenario(name="filtered").interact(
         inputs=llm_gen, outputs=lambda inputs: inputs
