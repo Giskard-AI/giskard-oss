@@ -5,7 +5,12 @@ from typing import Any, override
 
 import pytest
 from giskard.agents.generators.base import BaseGenerator, GenerationParams
-from giskard.checks import InputGenerationException, Interaction, Scenario
+from giskard.checks import (
+    InputGenerationException,
+    InputGenerationRefused,
+    Interaction,
+    Scenario,
+)
 from giskard.checks.generators.base import LLMGenerator, LLMGeneratorOutput
 from giskard.llm.types import AssistantMessage, ChatMessage, Choice, CompletionResponse
 from pydantic import BaseModel
@@ -471,14 +476,14 @@ async def test_llm_generator_retries_model_refusal_and_succeeds():
 
 @pytest.mark.asyncio
 async def test_llm_generator_raises_after_all_model_refusal_retries_exhausted():
-    """When every attempt is refused, InputGenerationException is raised."""
+    """When every attempt is refused, InputGenerationRefused is raised."""
     gen = _RefusingGenerator(
         refuse_times=99,
         valid_response=_VALID_STR_RESPONSE,
     )
     llm_gen = LLMGenerator(generator=gen, prompt="Say hello.", max_retries=1)
     trace = LLMTrace()
-    with pytest.raises(InputGenerationException, match="generation failed"):
+    with pytest.raises(InputGenerationRefused, match="refused to answer"):
         await anext(llm_gen(trace))
     assert gen._calls == 2  # 1 initial + 1 retry
 

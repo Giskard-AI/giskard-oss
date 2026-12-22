@@ -13,7 +13,7 @@ from giskard.llm.types import ChatMessage
 from pydantic import BaseModel, Field, model_validator
 
 from ..core import Trace
-from ..core.exceptions import InputGenerationException
+from ..core.exceptions import InputGenerationException, InputGenerationRefused
 from ..core.input_generator import InputGenerator
 from ..core.mixin import WithGeneratorMixin
 
@@ -111,6 +111,10 @@ class BaseLLMGenerator[TraceType: Trace](  # pyright: ignore[reportMissingTypeAr
                         raise
                     last_exc = exc
             else:
+                if last_exc and (
+                    refusal := InputGenerationRefused.from_error(last_exc)
+                ):
+                    raise refusal from last_exc
                 raise InputGenerationException(
                     f"generation failed at turn {step} after {self.max_retries + 1} attempt(s)"
                 ) from last_exc

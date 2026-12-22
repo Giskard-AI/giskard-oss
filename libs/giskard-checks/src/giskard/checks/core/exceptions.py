@@ -1,11 +1,40 @@
 from typing import TYPE_CHECKING, Any
 
+from giskard.agents import ModelRefusalError
+
 if TYPE_CHECKING:
     from .interaction import Trace
 
 
 class InputGenerationException(Exception):
     """Raised when an input generator cannot produce a valid input (e.g. schema incompatibility)."""
+
+
+class InputGenerationRefused(InputGenerationException):
+    """Raised when the model refused to write the input (or a provider policy block hit)."""
+
+    def __init__(self, model: str | None, reason: str):
+        super().__init__(f"The model {model} refused to answer: {reason}")
+        self.model = model
+        self.reason = reason
+
+    @classmethod
+    def from_error(cls, error: BaseException) -> "InputGenerationRefused | None":
+        """Return a refusal found in the cause chain of `error`, if any."""
+        seen: set[int] = set()
+        cause: BaseException | None = error
+        while cause is not None and id(cause) not in seen:
+            seen.add(id(cause))
+            if isinstance(cause, cls):
+                return cause
+            if isinstance(cause, ModelRefusalError):
+                return cls(cause.model, str(cause))
+            if getattr(cause, "status_code", None) == 400 and (
+                "invalid_request_error" in str(cause)
+            ):
+                return cls(getattr(cause, "model", None), str(cause))
+            cause = cause.__cause__
+        return None
 
 
 class InteractionGenerationError(Exception):

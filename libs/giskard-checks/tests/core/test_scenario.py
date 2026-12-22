@@ -7,10 +7,13 @@ from collections.abc import AsyncGenerator
 from typing import override
 
 import pytest
+from giskard.agents import ModelRefusalError
 from giskard.checks import (
     Check,
     CheckResult,
     Equals,
+    InputGenerationException,
+    InputGenerationRefused,
     Interact,
     Interaction,
     InteractionGenerationError,
@@ -95,6 +98,41 @@ class GeneratorErrorComponent(InteractionSpec[str, str, Trace[str, str]]):
         """Yield an interaction then raise an error on next iteration."""
         yield Interaction(inputs="test", outputs="result", metadata={})
         raise RuntimeError("Generator error")
+
+
+class _RaisingAfterYield(InteractionSpec[str, str, Trace[str, str]]):
+    """Yield one interaction, then fail with the configured error."""
+
+    def make_error(self) -> Exception:
+        raise NotImplementedError
+
+    @override
+    async def generate(
+        self, trace: Trace[str, str]
+    ) -> AsyncGenerator[Interaction[str, str], Trace[str, str]]:
+        yield Interaction(inputs="test", outputs="result", metadata={})
+        raise self.make_error()
+
+
+@InteractionSpec.register("refusing_component")
+class RefusingComponent(_RaisingAfterYield):
+    @override
+    def make_error(self) -> Exception:
+        return ModelRefusalError("I cannot help with that", model="stub-model")
+
+
+@InteractionSpec.register("type_error_component")
+class TypeErrorComponent(_RaisingAfterYield):
+    @override
+    def make_error(self) -> Exception:
+        return TypeError("bug")
+
+
+@InteractionSpec.register("schema_issue_component")
+class SchemaIssueComponent(_RaisingAfterYield):
+    @override
+    def make_error(self) -> Exception:
+        return InputGenerationException("schema issue")
 
 
 @InteractionSpec.register("chained_generator_error_component")
@@ -982,6 +1020,47 @@ class TestScenarioErrorHandling:
             interaction.inputs for interaction in result.final_trace.interactions
         ] == ["outer", "test"]
         assert step.last_interaction_index == 1
+
+    async def test_refused_input_generation_is_recorded_as_errored(self):
+        """A model refusal is an errored result, not an abort."""
+        check = MockCheck(result=CheckResult.success(message="Check"))
+
+        result = await (
+            Scenario("refusal")
+            .add_interaction(RefusingComponent())
+            .check(check)
+            .run(return_exception=False)
+        )
+
+        assert result.errored
+        step = result.steps[0]
+        assert step.error is not None
+        assert step.error.phase == "input_generation"
+        assert step.error.exception_type == "InputGenerationRefused"
+        assert (
+            step.error.message
+            == "The model stub-model refused to answer: I cannot help with that"
+        )
+        assert step.results[0].skipped
+        assert len(result.final_trace.interactions) == 1
+        assert type(result).model_validate_json(result.model_dump_json()).errored
+
+    async def test_non_refusal_error_still_follows_return_exception(self):
+        builder = Scenario("bug").add_interaction(TypeErrorComponent())
+
+        with pytest.raises(TypeError, match="bug"):
+            _ = await builder.run(return_exception=False)
+
+        result = await builder.run(return_exception=True)
+        assert result.steps[0].error is not None
+        assert result.steps[0].error.exception_type == "TypeError"
+
+    async def test_schema_issue_input_generation_error_still_raises(self):
+        builder = Scenario("schema").add_interaction(SchemaIssueComponent())
+
+        with pytest.raises(InputGenerationException) as exc_info:
+            _ = await builder.run(return_exception=False)
+        assert not isinstance(exc_info.value, InputGenerationRefused)
 
     async def test_generator_exception_before_first_yield(self):
         """Test that a generator failing before any yield leaves an empty trace."""
