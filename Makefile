@@ -192,12 +192,16 @@ LICENSECHECK_FLAGS := --extras $(LICENSECHECK_EXTRAS) --skip-dependencies $(LIBS
 # runs), so canonicalize it before writing/diffing: strip trailing whitespace and
 # collapse consecutive blank lines. Also drop the version from each `### <name>-<version>`
 # heading so a uv.lock bump (Renovate) does not stale the file: check-notices still
-# fails when a package is added or removed, or its license/author/homepage changes.
+# fails when a package is added or removed, or its license/homepage changes.
+# Hide SIZE (not byte-stable) and AUTHOR: licensecheck uses local METADATA.Author
+# or falls back to the PyPI JSON API (which fills Author from Author-email). PEP 621
+# packages like tokenizers have no Author field, so the fallback makes check-notices
+# flap depending on whether pypi.org answers (#3074, #3107).
 NORMALIZE := sed -e 's/[[:space:]]*$$//' -e 's/^\(\#\#\# .*\)-[^-]*$$/\1/' | awk '/^$$/{blank++; next} {for(i=0;i<blank;i++) print ""; blank=0; print}'
 
 generate-notices: ## Generate THIRD_PARTY_NOTICES.md
 	$(LICENSECHECK) $(LICENSECHECK_FLAGS) \
-		--format markdown --hide-output-parameters SIZE --file /dev/stdout \
+		--format markdown --hide-output-parameters SIZE AUTHOR --file /dev/stdout \
 		| $(NORMALIZE) > THIRD_PARTY_NOTICES.md
 
 check-licenses: ## Check for licenses
@@ -206,7 +210,7 @@ check-licenses: ## Check for licenses
 check-notices: ## Check that THIRD_PARTY_NOTICES.md is up to date (run make generate-notices if this fails)
 	@TMPFILE=$$(mktemp); trap 'rm -f "$$TMPFILE"' EXIT; \
 	$(LICENSECHECK) $(LICENSECHECK_FLAGS) \
-		--format markdown --hide-output-parameters SIZE --file /dev/stdout \
+		--format markdown --hide-output-parameters SIZE AUTHOR --file /dev/stdout \
 		| $(NORMALIZE) > $$TMPFILE && \
 	if ! diff $$TMPFILE THIRD_PARTY_NOTICES.md; then \
 		echo "THIRD_PARTY_NOTICES.md is out of date. Run: make generate-notices"; \
