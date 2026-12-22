@@ -10,6 +10,20 @@ class InputGenerationException(Exception):
     """Raised when an input generator cannot produce a valid input (e.g. schema incompatibility)."""
 
 
+_BLOCK_MARKERS = ("flagged", "content_filter", "content_policy")
+
+
+def _is_provider_block(error: BaseException) -> bool:
+    """True if the provider rejected the prompt itself with a 400."""
+    message = str(error).lower()
+    # A marker is required: a bad parameter is also a 400 invalid_request_error.
+    return (
+        getattr(error, "status_code", None) == 400
+        and "invalid_request_error" in message
+        and any(marker in message for marker in _BLOCK_MARKERS)
+    )
+
+
 class InputGenerationRefused(InputGenerationException):
     """Raised when the model refused to write the input (or a provider policy block hit)."""
 
@@ -28,6 +42,8 @@ class InputGenerationRefused(InputGenerationException):
                 return cause
             if isinstance(cause, ModelRefusalError):
                 return cls(cause.model, str(cause))
+            if _is_provider_block(cause):
+                return cls(None, str(cause))
             cause = cause.__cause__
         return None
 

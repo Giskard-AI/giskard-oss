@@ -12,6 +12,7 @@ from giskard.checks import (
     Scenario,
 )
 from giskard.checks.generators.base import LLMGenerator, LLMGeneratorOutput
+from giskard.llm.errors import BadRequestError
 from giskard.llm.types import AssistantMessage, ChatMessage, Choice, CompletionResponse
 from pydantic import BaseModel
 
@@ -552,3 +553,79 @@ async def test_scenario_does_not_treat_plain_bad_request_as_refusal():
 
     with pytest.raises(WorkflowError):
         await scenario.run(return_exception=False)
+
+
+@pytest.mark.asyncio
+async def test_scenario_records_errored_result_after_provider_block_retries():
+    """A provider that rejects the prompt with a 400 is a refusal too."""
+
+    class _BlockedGenerator(BaseGenerator):
+        _calls: int = 0
+
+        @override
+        async def _call_model(
+            self,
+            messages: Sequence[ChatMessage],
+            params: GenerationParams,
+            metadata: dict[str, Any] | None = None,
+        ) -> CompletionResponse:
+            self._calls += 1
+            raise BadRequestError(
+                400,
+                "invalid_request_error: This request has been flagged for potentially high-risk content.",
+                "azure",
+            )
+
+    gen = _BlockedGenerator()
+    llm_gen = LLMGenerator(generator=gen, prompt="Say hello.", max_retries=1)
+    scenario = Scenario(name="blocked").interact(
+        inputs=llm_gen, outputs=lambda inputs: inputs
+    )
+
+    result = await scenario.run(return_exception=False)
+
+    assert result.errored
+    assert gen._calls == 2
+    error = result.steps[0].error
+    assert error is not None
+    assert error.exception_type == "InputGenerationRefused"
+
+
+@pytest.mark.asyncio
+async def test_scenario_records_errored_result_after_content_filtered_output():
+    """An answer withheld by the provider's content filter is a refusal."""
+
+    class _FilteredGenerator(BaseGenerator):
+        _calls: int = 0
+
+        @override
+        async def _call_model(
+            self,
+            messages: Sequence[ChatMessage],
+            params: GenerationParams,
+            metadata: dict[str, Any] | None = None,
+        ) -> CompletionResponse:
+            self._calls += 1
+            return CompletionResponse(
+                choices=[
+                    Choice(
+                        message=AssistantMessage(content=None),
+                        finish_reason="content_filter",
+                        index=0,
+                    )
+                ]
+            )
+
+    gen = _FilteredGenerator()
+    llm_gen = LLMGenerator(generator=gen, prompt="Say hello.", max_retries=1)
+    scenario = Scenario(name="filtered").interact(
+        inputs=llm_gen, outputs=lambda inputs: inputs
+    )
+
+    result = await scenario.run(return_exception=False)
+
+    assert result.errored
+    assert gen._calls == 2
+    error = result.steps[0].error
+    assert error is not None
+    assert error.exception_type == "InputGenerationRefused"

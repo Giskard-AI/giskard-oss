@@ -247,7 +247,9 @@ class _StepRunner:
 
         # If the model refused to generate content, raise a ModelRefusalError
         choice = response.choices[0]
-        if choice.finish_reason == "refusal" or is_refusal(choice.message):
+        if choice.finish_reason in ("refusal", "content_filter") or is_refusal(
+            choice.message
+        ):
             raise ModelRefusalError(
                 refusal=judged_text(choice.message),
                 model=response.model,
