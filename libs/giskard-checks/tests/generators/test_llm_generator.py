@@ -476,7 +476,7 @@ async def test_llm_generator_retries_model_refusal_and_succeeds():
 
 @pytest.mark.asyncio
 async def test_llm_generator_raises_after_all_model_refusal_retries_exhausted():
-    """When every attempt is refused, InputGenerationRefused is raised."""
+    """When every attempt is refused, the generator raises InputGenerationRefused."""
     gen = _RefusingGenerator(
         refuse_times=99,
         valid_response=_VALID_STR_RESPONSE,
@@ -523,3 +523,57 @@ async def test_llm_generator_does_not_retry_unrelated_workflow_errors():
     trace = LLMTrace()
     with pytest.raises(WorkflowError):
         await anext(llm_gen(trace))
+
+
+# --- Scenario.run: refusals are recorded, not raised ---
+
+
+@pytest.mark.asyncio
+async def test_scenario_records_errored_result_after_model_refusal_retries():
+    gen = _RefusingGenerator(refuse_times=99, valid_response=_VALID_STR_RESPONSE)
+    llm_gen = LLMGenerator(generator=gen, prompt="Say hello.", max_retries=1)
+    scenario = Scenario(name="refusal").interact(
+        inputs=llm_gen, outputs=lambda inputs: inputs
+    )
+
+    result = await scenario.run(return_exception=False)
+
+    assert result.errored
+    assert gen._calls == 2  # retried before giving up
+    error = result.steps[0].error
+    assert error is not None
+    assert error.phase == "input_generation"
+    assert error.exception_type == "InputGenerationRefused"
+
+
+@pytest.mark.asyncio
+async def test_scenario_records_errored_result_for_policy_block_without_model_name():
+    gen = _PolicyBlockGenerator(block_times=99, valid_response=_VALID_STR_RESPONSE)
+    llm_gen = LLMGenerator(generator=gen, prompt="Say hello.", max_retries=1)
+    scenario = Scenario(name="policy").interact(
+        inputs=llm_gen, outputs=lambda inputs: inputs
+    )
+
+    result = await scenario.run(return_exception=False)
+
+    assert result.errored
+    assert gen._calls == 2
+    error = result.steps[0].error
+    assert error is not None
+    assert error.exception_type == "InputGenerationRefused"
+    assert "None" not in error.message
+
+
+@pytest.mark.asyncio
+async def test_scenario_schema_issue_exhaustion_still_raises():
+    mock_gen = MockGenerator(
+        responses=[{"goal_reached": False, "schema_issue": "bad", "message": None}]
+    )
+    llm_gen = LLMGenerator(generator=mock_gen, prompt="Say hello.", max_retries=0)
+    scenario = Scenario(name="schema").interact(
+        inputs=llm_gen, outputs=lambda inputs: inputs
+    )
+
+    with pytest.raises(InputGenerationException) as exc_info:
+        await scenario.run(return_exception=False)
+    assert not isinstance(exc_info.value, InputGenerationRefused)

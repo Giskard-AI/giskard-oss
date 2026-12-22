@@ -14,7 +14,8 @@ class InputGenerationRefused(InputGenerationException):
     """Raised when the model refused to write the input (or a provider policy block hit)."""
 
     def __init__(self, model: str | None, reason: str):
-        super().__init__(f"The model {model} refused to answer: {reason}")
+        subject = f"The model {model}" if model else "The model"
+        super().__init__(f"{subject} refused to answer: {reason}")
         self.model = model
         self.reason = reason
 
