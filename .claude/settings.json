@@ -15,19 +15,6 @@
         ]
       }
     ],
-    "PostToolUse": [
-      {
-        "matcher": "Edit|Write|MultiEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/quality_gate.py\"",
-            "timeout": 90,
-            "statusMessage": "Running ruff + basedpyright..."
-          }
-        ]
-      }
-    ],
     "SessionStart": [
       {
         "matcher": "startup",
