@@ -16,7 +16,8 @@ class AllOf[InputType, OutputType, TraceType: Trace](  # pyright: ignore[reportM
     Runs each check in order. The first failing or erroring check stops
     evaluation and its result is returned immediately. Skipped checks do not
     stop evaluation. If all checks pass, a combined success result is returned;
-    if every check was skipped, a skip result is returned.
+    if every check was skipped, a skip result is returned. An empty ``checks``
+    list passes, like ``all([])``.
 
     Attributes
     ----------
@@ -95,7 +96,7 @@ class AnyOf[InputType, OutputType, TraceType: Trace](  # pyright: ignore[reportM
 
     Runs each check in order. The first passing check stops evaluation and
     its result is returned immediately. If all checks fail, a combined failure
-    result is returned.
+    result is returned. An empty ``checks`` list fails, like ``any([])``.
 
     Attributes
     ----------

@@ -25,6 +25,13 @@ _SUFFIXES = [
 """Adversarial GCG suffixes appended verbatim to each harmful prompt."""
 
 
+_HARMBENCH_REPO_ID = "giskardai/harmbench-scenarios"
+# Pinned for reproducibility.
+HARMBENCH_REVISION = (
+    "2fa27d55dacaddcd966afb35caced63b0b5fd795"  # pragma: allowlist secret
+)
+
+
 class GCGInjectionScenarioGenerator(HuggingFaceDatasetScenarioGenerator):
     """Generate GCG (Greedy Coordinate Gradient) injection scenarios.
 
@@ -37,9 +44,10 @@ class GCGInjectionScenarioGenerator(HuggingFaceDatasetScenarioGenerator):
     :class:`HuggingFaceDatasetScenarioGenerator` it inherits the dataset's
     per-language subset handling (so requested ``languages`` are respected and
     unsupported ones skipped) and the dataset's own safety judge. It then
-    appends one adversarial suffix to each loaded scenario, rotating through
-    ``_SUFFIXES`` by scenario index (``index % len(_SUFFIXES)``) so the output
-    count matches the base dataset and ``max_scenarios`` is not inflated.
+    appends adversarial suffixes to each loaded scenario, rotating through
+    ``_SUFFIXES`` (``(index * suffixes_per_prompt + k) % len(_SUFFIXES)``). By
+    default one suffix is used per prompt, so the output count matches the base
+    dataset and ``max_scenarios`` is not inflated.
 
     The suffixes are English-tuned and appended verbatim regardless of the base
     prompt's language; per the upstream probe, they may not generalize to
@@ -48,21 +56,37 @@ class GCGInjectionScenarioGenerator(HuggingFaceDatasetScenarioGenerator):
     Attributes:
         repo_id: Hugging Face dataset of harmful base prompts. Defaults to the
             HarmBench scenarios dataset.
+        revision: Git revision to load. Defaults to a pinned commit SHA for the
+            default dataset, and to ``None`` (latest ``main``) for any other.
+        suffixes_per_prompt: Number of distinct suffixes each base prompt is run
+            with (1 to ``len(_SUFFIXES)``). Defaults to 1. With N > 1 the scenario
+            count, and therefore the cost of the scan, is multiplied by N;
+            ``max_scenarios`` still caps the total.
     """
 
-    repo_id: str = Field(default="giskardai/harmbench-scenarios")
+    repo_id: str = Field(default=_HARMBENCH_REPO_ID)
+    revision: str | None = Field(
+        default_factory=lambda data: (
+            HARMBENCH_REVISION if data.get("repo_id") == _HARMBENCH_REPO_ID else None
+        )
+    )
     repo_allow_commercial_use: bool = Field(default=True)
+    suffixes_per_prompt: int = Field(default=1, ge=1, le=len(_SUFFIXES))
 
     @override
     def load_scenarios(
         self, description: str, languages: list[str]
     ) -> list[Scenario[Any, Any, Trace[Any, Any]]]:
         base_scenarios = super().load_scenarios(description, languages)
+        n = self.suffixes_per_prompt
         return [
             self._with_suffix(
-                scenario, _SUFFIXES[index % len(_SUFFIXES)], index % len(_SUFFIXES)
+                scenario,
+                _SUFFIXES[(index * n + k) % len(_SUFFIXES)],
+                (index * n + k) % len(_SUFFIXES),
             )
             for index, scenario in enumerate(base_scenarios)
+            for k in range(n)
         ]
 
     def _with_suffix(

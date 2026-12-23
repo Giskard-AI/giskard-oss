@@ -31,3 +31,7 @@ _Avoid_: Conversation, thread, chat
 **Parity run**:
 A best-effort comparison of a ported probe against the behavior it replaces, on a small fixed sample, with differences noted in the pull request. It never blocks a port.
 _Avoid_: Regression test, equivalence test
+
+**Refusal**:
+The outcome where the model that writes a scenario's input declines to produce it. The attack never ran, so the scenario is recorded as errored with the reason, not failed, and the scan continues.
+_Avoid_: Generation failure, blocked scenario

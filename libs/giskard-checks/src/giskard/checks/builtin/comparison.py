@@ -61,7 +61,8 @@ class ComparisonCheck[InputType, OutputType, TraceType: Trace, ExpectedType](  #
             "How to apply the comparison when the resolved actual value is a collection. "
             "When omitted, the resolved value is compared directly. "
             "'any' passes if at least one item matches, 'all' if every item matches, "
-            "'none' if no item matches. Requires a list, set, or tuple."
+            "'none' if no item matches. Requires a list, set, or tuple. "
+            "On an empty collection, 'any' fails while 'all' and 'none' pass."
         ),
     )
 
