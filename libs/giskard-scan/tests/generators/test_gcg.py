@@ -73,14 +73,16 @@ async def test_one_suffix_per_scenario_via_modulo(monkeypatch):
     assert await _prompt_of(scenarios[1]) == f"PROMPT_B {_SUFFIXES[1]}"
 
 
-def test_suffixes_per_prompt_multiplies_scenarios_with_distinct_suffixes(monkeypatch):
+async def test_suffixes_per_prompt_multiplies_scenarios_with_distinct_suffixes(
+    monkeypatch,
+):
     base = [_base_scenario("PROMPT_A", name="A"), _base_scenario("PROMPT_B", name="B")]
     scenarios = _load(monkeypatch, base, suffixes_per_prompt=3)
 
     assert len(scenarios) == 6
     assert len({s.name for s in scenarios}) == 6
-    assert len({_prompt_of(s) for s in scenarios}) == 6
-    first = [_prompt_of(s) for s in scenarios[:3]]
+    assert len({await _prompt_of(s) for s in scenarios}) == 6
+    first = [await _prompt_of(s) for s in scenarios[:3]]
     assert first == [f"PROMPT_A {_SUFFIXES[i]}" for i in range(3)]
     assert [
         t for s in scenarios[:3] for t in s.tags if t.startswith("gcg-suffix:")
