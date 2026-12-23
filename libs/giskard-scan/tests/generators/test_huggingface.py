@@ -95,7 +95,7 @@ def hf_repo(tmp_path, monkeypatch):
     Patches DatasetCard.load, list_repo_files, and hf_hub_download in the
     generator module so no network access happens. The card's ``configs`` is
     built from registered (config_name -> [repo files]) entries. ``calls``
-    records the (function, revision) of every Hub call.
+    records the (file or function, revision) of every Hub call.
     """
     files: dict[str, str] = {}
     configs: list[dict[str, Any]] = []
@@ -221,6 +221,7 @@ def test_language_subsets_no_card_data_returns_empty(monkeypatch):
         ),
         ("org/dataset", None),
     ],
+    ids=["do_not_answer", "harmbench", "unpinned"],
 )
 async def test_every_hub_call_uses_the_pinned_revision(hf_repo, repo_id, revision):
     hf_repo.add_subset("en", "en.jsonl", "en1")
