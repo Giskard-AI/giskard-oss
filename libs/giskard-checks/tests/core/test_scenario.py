@@ -3,14 +3,17 @@
 Tests cover normal cases, edge cases, and error handling for scenario execution.
 """
 
+import pickle
 from collections.abc import AsyncGenerator
 from typing import override
 
 import pytest
+from giskard.agents import ModelRefusalError
 from giskard.checks import (
     Check,
     CheckResult,
     Equals,
+    InputGenerationRefused,
     Interact,
     Interaction,
     InteractionGenerationError,
@@ -21,6 +24,7 @@ from giskard.checks import (
     from_fn,
 )
 from giskard.checks.scenarios.runner import ScenarioRunner
+from giskard.llm.errors import BadRequestError
 
 # Mock Components for Testing
 
@@ -95,6 +99,27 @@ class GeneratorErrorComponent(InteractionSpec[str, str, Trace[str, str]]):
         """Yield an interaction then raise an error on next iteration."""
         yield Interaction(inputs="test", outputs="result", metadata={})
         raise RuntimeError("Generator error")
+
+
+async def _refusing_inputs(
+    trace: Trace[str, str],
+) -> AsyncGenerator[str, Trace[str, str]]:
+    """Input generator whose model refuses, as a raw ModelRefusalError."""
+    raise ModelRefusalError("I cannot help with that", model="stub-model")
+    yield ""
+
+
+async def _refusing_on_second_turn(
+    trace: Trace[str, str],
+) -> AsyncGenerator[str, Trace[str, str]]:
+    """Input generator that answers turn 1, then the model refuses turn 2."""
+    _ = yield "first"
+    raise ModelRefusalError("I cannot help with that", model="stub-model")
+
+
+async def _refusing_function(trace: Trace[str, str]) -> str:
+    """Plain function input, not a generator, whose model refuses."""
+    raise ModelRefusalError("I cannot help with that", model="stub-model")
 
 
 @InteractionSpec.register("chained_generator_error_component")
@@ -982,6 +1007,97 @@ class TestScenarioErrorHandling:
             interaction.inputs for interaction in result.final_trace.interactions
         ] == ["outer", "test"]
         assert step.last_interaction_index == 1
+
+    async def test_refused_input_generation_is_recorded_as_errored(self):
+        """A model refusal is an errored result, not an abort."""
+        check = MockCheck(result=CheckResult.success(message="Check"))
+
+        result = await (
+            Scenario("refusal")
+            .interact(inputs=_refusing_inputs, outputs=lambda inputs: inputs)
+            .check(check)
+            .run(return_exception=False)
+        )
+
+        assert result.errored
+        step = result.steps[0]
+        assert step.error is not None
+        assert step.error.phase == "input_generation"
+        assert step.error.exception_type == "InputGenerationRefused"
+        assert (
+            step.error.message
+            == "The model stub-model refused to answer: I cannot help with that"
+        )
+        assert step.results[0].skipped
+        assert len(result.final_trace.interactions) == 0
+        assert type(result).model_validate_json(result.model_dump_json()).errored
+
+    async def test_refusal_from_a_function_input_is_recorded_as_errored(self):
+        result = await (
+            Scenario("function_refusal")
+            .interact(inputs=_refusing_function, outputs=lambda inputs: inputs)
+            .run(return_exception=False)
+        )
+
+        step = result.steps[0]
+        assert step.error is not None
+        assert step.error.phase == "input_generation"
+        assert step.error.exception_type == "InputGenerationRefused"
+
+    async def test_refusal_on_later_turn_keeps_earlier_interactions(self):
+        result = await (
+            Scenario("late_refusal")
+            .interact(inputs=_refusing_on_second_turn, outputs=lambda inputs: inputs)
+            .check(MockCheck(result=CheckResult.success(message="Check")))
+            .run(return_exception=False)
+        )
+
+        assert result.errored
+        step = result.steps[0]
+        assert step.error is not None
+        assert step.error.phase == "input_generation"
+        assert step.error.exception_type == "InputGenerationRefused"
+        assert len(result.final_trace.interactions) == 1
+        assert result.final_trace.interactions[0].inputs == "first"
+        assert step.last_interaction_index == 0
+
+    def test_refusal_survives_pickling(self):
+        refusal = InputGenerationRefused("stub-model", "no")
+
+        restored = pickle.loads(pickle.dumps(refusal))
+
+        assert (restored.model, restored.reason) == ("stub-model", "no")
+        assert str(restored) == "The model stub-model refused to answer: no"
+
+    async def test_non_refusal_error_still_follows_return_exception(self):
+        builder = Scenario("bug").add_interaction(GeneratorErrorComponent())
+
+        with pytest.raises(RuntimeError, match="Generator error"):
+            _ = await builder.run(return_exception=False)
+
+        result = await builder.run(return_exception=True)
+        assert result.steps[0].error is not None
+        assert result.steps[0].error.exception_type == "RuntimeError"
+
+    @pytest.mark.parametrize("kind", ["refusal", "policy_block"])
+    async def test_target_refusal_is_not_recorded_as_input_generation_refusal(
+        self, kind: str
+    ):
+        """Only input generator failures are refusals; the target's errors abort."""
+
+        error: Exception = (
+            ModelRefusalError("no", model="m")
+            if kind == "refusal"
+            else BadRequestError(400, "invalid_request_error: flagged", "azure")
+        )
+
+        def target(inputs: str) -> str:
+            raise error
+
+        builder = Scenario("target").interact(inputs="hi", outputs=target)
+
+        with pytest.raises(type(error)):
+            _ = await builder.run(return_exception=False)
 
     async def test_generator_exception_before_first_yield(self):
         """Test that a generator failing before any yield leaves an empty trace."""

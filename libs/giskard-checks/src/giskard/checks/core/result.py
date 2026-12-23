@@ -296,7 +296,7 @@ class ScenarioResult[TraceType: Trace](BaseResult, frozen=True):  # pyright: ign
     status : ScenarioStatus
         Aggregated outcome of the scenario derived from its steps.
     passed : bool
-        True when all steps passed.
+        True when all steps passed, or when there are no steps.
     failed : bool
         True when at least one step failed and none errored.
     errored : bool

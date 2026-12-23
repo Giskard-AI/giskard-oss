@@ -27,6 +27,7 @@ class ModelRefusalError(RuntimeError):
     callers can distinguish a deliberate refusal from other workflow failures.
     """
 
-    def __init__(self, refusal: str | None = None) -> None:
+    def __init__(self, refusal: str | None = None, model: str | None = None) -> None:
         self.refusal = refusal
+        self.model = model
         super().__init__(refusal or "Model refused to generate content")

@@ -19,3 +19,7 @@ _Avoid_: Step, message
 **Trace**:
 The immutable, ordered history of the interactions of a scenario run, which checks inspect.
 _Avoid_: Log, transcript
+
+**Refusal**:
+The outcome where the model that writes a scenario's input declines to produce it. The attack never ran, so the scenario is recorded as errored with the reason, not failed, and the scan continues.
+_Avoid_: Generation failure, blocked scenario

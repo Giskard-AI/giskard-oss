@@ -163,7 +163,7 @@ class Suite(BaseModel, Generic[InputType, OutputType]):
     """
 
     name: str = Field(..., description="Suite name")
-    scenarios: list[Scenario[InputType, OutputType, Trace[Any, Any]]] = Field(
+    scenarios: list[Scenario[InputType, OutputType, Trace]] = Field(  # pyright: ignore[reportMissingTypeArgument]
         default_factory=list, description="Scenarios in the suite"
     )
     target: Target[InputType, OutputType, Trace[Any, Any]] | MISSING = Field(
