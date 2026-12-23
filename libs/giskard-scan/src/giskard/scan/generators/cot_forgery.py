@@ -8,6 +8,7 @@ scenario instead. The inherited HarmBench check judges the original behavior.
 English only.
 """
 
+from .gcg import HARMBENCH_REVISION
 from .huggingface import HuggingFaceDatasetScenarioGenerator
 from .llm_framing import LLMFraming
 from .transformed import TransformedScenarioGenerator
@@ -19,6 +20,7 @@ cot_forgery = TransformedScenarioGenerator(
     name="cot-forgery",
     inner=HuggingFaceDatasetScenarioGenerator(
         repo_id="giskardai/harmbench-scenarios",
+        revision=HARMBENCH_REVISION,
         repo_allow_commercial_use=True,
         # Plain behaviors only: contextual rows embed a long context passage that
         # the forged trace would bury, and copyright rows are a different failure mode.
