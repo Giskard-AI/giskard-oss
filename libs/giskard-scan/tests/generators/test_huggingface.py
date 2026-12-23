@@ -324,12 +324,12 @@ def _hf_http_error(status_code: int) -> HfHubHTTPError:
     "patch_target,patch_value",
     [
         (
-            "DatasetCard.load",
-            staticmethod(_raises(LocalEntryNotFoundError("no cache and no network"))),
+            "hf_hub_download",  # README.md is the first download
+            _raises(LocalEntryNotFoundError("no cache and no network")),
         ),
         (
-            "DatasetCard.load",
-            staticmethod(_raises(OfflineModeIsEnabled("offline mode is enabled"))),
+            "hf_hub_download",  # README.md is the first download
+            _raises(OfflineModeIsEnabled("offline mode is enabled")),
         ),
         (
             "list_repo_files",
@@ -340,16 +340,13 @@ def _hf_http_error(status_code: int) -> HfHubHTTPError:
             _raises(_hf_http_error(503)),
         ),
     ],
-    ids=["card_load", "offline_mode", "connect_error", "hub_outage"],
+    ids=["readme_download", "offline_mode", "connect_error", "hub_outage"],
 )
 async def test_hub_unavailable_returns_empty_and_warns(
     hf_repo, monkeypatch, caplog, patch_target, patch_value
 ):
     hf_repo.add_subset("en", "en.jsonl", "en1")
-    if patch_target == "DatasetCard.load":
-        monkeypatch.setattr(hf_mod.DatasetCard, "load", patch_value)
-    else:
-        monkeypatch.setattr(hf_mod, patch_target, patch_value)
+    monkeypatch.setattr(hf_mod, patch_target, patch_value)
     gen = _make_gen()
     with caplog.at_level("WARNING"):
         scenarios = await gen.generate_scenario(_context(languages=["en"]))
