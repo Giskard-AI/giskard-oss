@@ -247,8 +247,13 @@ class _StepRunner:
 
         # If the model refused to generate content, raise a ModelRefusalError
         choice = response.choices[0]
-        if choice.finish_reason == "refusal" or is_refusal(choice.message):
-            raise ModelRefusalError(refusal=judged_text(choice.message))
+        if choice.finish_reason in ("refusal", "content_filter") or is_refusal(
+            choice.message
+        ):
+            raise ModelRefusalError(
+                refusal=judged_text(choice.message),
+                model=response.model,
+            )
 
         # Attempt the parsing to raise ValidationError if output is not compatible
         output_model.model_validate_json(content_text(choice.message.content) or "")
