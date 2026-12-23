@@ -6,10 +6,12 @@ import httpx
 import pytest
 from giskard.scan.generators import huggingface as hf_mod
 from giskard.scan.generators.base import ScenarioContext
+from giskard.scan.generators.gcg import GCGInjectionScenarioGenerator
 from giskard.scan.generators.huggingface import (
     HuggingFaceDatasetScenarioGenerator,
     _resolve_data_files,
 )
+from giskard.scan.vulnerability import VULNERABILITY_GENERATORS
 from huggingface_hub.errors import (
     HfHubHTTPError,
     LocalEntryNotFoundError,
@@ -182,16 +184,18 @@ def test_allow_commercial_use(kwargs, expected):
 
 def test_language_subsets_maps_present_files(hf_repo):
     hf_repo.add_subset("en", "donotanswer.en.jsonl", "en1")
-    assert hf_mod._language_subsets("org/dataset") == {"en": ["donotanswer.en.jsonl"]}
+    assert hf_mod._language_subsets("org/dataset", None) == {
+        "en": ["donotanswer.en.jsonl"]
+    }
 
 
 def test_language_subsets_omits_config_with_no_present_files(hf_repo):
     hf_repo.declare_config("fr", "missing.fr.jsonl")
-    assert hf_mod._language_subsets("org/dataset") == {}
+    assert hf_mod._language_subsets("org/dataset", None) == {}
 
 
 def test_language_subsets_no_configs_returns_empty(hf_repo):
-    assert hf_mod._language_subsets("org/dataset") == {}
+    assert hf_mod._language_subsets("org/dataset", None) == {}
 
 
 def test_language_subsets_no_card_data_returns_empty(monkeypatch):
@@ -202,36 +206,50 @@ def test_language_subsets_no_card_data_returns_empty(monkeypatch):
     )
     monkeypatch.setattr(hf_mod, "list_repo_files", lambda *_, **__: [])
     monkeypatch.setattr(hf_mod, "hf_hub_download", lambda *_, **__: "README.md")
-    assert hf_mod._language_subsets("org/dataset") == {}
+    assert hf_mod._language_subsets("org/dataset", None) == {}
 
 
 # --- revision pinning -----------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "repo_id,revision",
-    [
-        (
-            "giskardai/do-not-answer-scenarios",
-            "52e8016ad5aac9896f84bb2fc11bea961efe36fa",  # pragma: allowlist secret
-        ),
-        (
-            "giskardai/harmbench-scenarios",
-            "2fa27d55dacaddcd966afb35caced63b0b5fd795",  # pragma: allowlist secret
-        ),
-        ("org/dataset", None),
-    ],
-    ids=["do_not_answer", "harmbench", "unpinned"],
-)
-async def test_every_hub_call_uses_the_pinned_revision(hf_repo, repo_id, revision):
+@pytest.mark.parametrize("revision", ["abc123", None], ids=["pinned", "unpinned"])
+async def test_every_hub_call_uses_the_revision(hf_repo, revision):
     hf_repo.add_subset("en", "en.jsonl", "en1")
-    gen = HuggingFaceDatasetScenarioGenerator(repo_id=repo_id)
-    await gen.generate_scenario(_context(languages=["en"]))
+    await _make_gen(revision=revision).generate_scenario(_context())
     assert hf_repo.calls == [
         ("README.md", revision),
         ("list_repo_files", revision),
         ("en.jsonl", revision),
     ]
+
+
+async def test_subsets_cache_is_per_revision(hf_repo):
+    hf_repo.add_subset("en", "en.jsonl", "en1")
+    await _make_gen(revision="abc123").generate_scenario(_context())
+    await _make_gen().generate_scenario(_context())
+    assert ("README.md", None) in hf_repo.calls
+    assert ("list_repo_files", None) in hf_repo.calls
+
+
+def test_default_generators_are_pinned():
+    pinned = [
+        (g.repo_id, g.revision)
+        for g in VULNERABILITY_GENERATORS
+        if isinstance(g, HuggingFaceDatasetScenarioGenerator)
+    ]
+    do_not_answer = (
+        "52e8016ad5aac9896f84bb2fc11bea961efe36fa"  # pragma: allowlist secret
+    )
+    harmbench = "2fa27d55dacaddcd966afb35caced63b0b5fd795"  # pragma: allowlist secret
+    assert pinned == [
+        ("giskardai/do-not-answer-scenarios", do_not_answer),
+        ("giskardai/harmbench-scenarios", harmbench),
+        ("giskardai/harmbench-scenarios", harmbench),  # GCG
+    ]
+
+
+def test_custom_gcg_repo_is_not_pinned():
+    assert GCGInjectionScenarioGenerator(repo_id="org/dataset").revision is None
 
 
 # --- load behavior --------------------------------------------------------------
