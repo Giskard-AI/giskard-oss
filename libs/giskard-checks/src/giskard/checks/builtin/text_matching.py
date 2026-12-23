@@ -163,6 +163,9 @@ class StringMatching[InputType, OutputType, TraceType: Trace](  # pyright: ignor
     4. Normalizes whitespace (collapses multiple spaces, trims)
     5. Checks if the formatted keyword appears in the formatted text
 
+    As with Python's ``"" in text``, an empty or whitespace-only keyword (empty
+    after step 4) passes against any text.
+
     Attributes
     ----------
     text : str | MISSING
@@ -359,6 +362,8 @@ class RegexMatching[InputType, OutputType, TraceType: Trace](  # pyright: ignore
     The matching process:
     1. Extracts text and pattern (from provided values or trace)
     2. Searches the text for the pattern
+
+    As with Python's ``re.search``, an empty pattern matches any text.
 
     Attributes
     ----------

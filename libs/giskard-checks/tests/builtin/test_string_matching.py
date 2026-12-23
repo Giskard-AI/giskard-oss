@@ -336,6 +336,13 @@ async def test_empty_keyword() -> None:
     assert result.status == CheckStatus.PASS
 
 
+async def test_whitespace_only_keyword() -> None:
+    """A whitespace-only keyword normalizes to "" and passes."""
+    check = StringMatching(text="Hello", keyword="  \n ")
+    result = await check.run(Trace())
+    assert result.status == CheckStatus.PASS
+
+
 async def test_unicode_e_acute_nfc_nfd_matching() -> None:
     """Test that 'é' (U+00E9) matches 'é' (U+0065 U+0301) with NFC normalization."""
     # U+00E9 is the composed form (NFC)

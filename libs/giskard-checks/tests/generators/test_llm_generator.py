@@ -5,10 +5,16 @@ from typing import Any, override
 
 import pytest
 from giskard.agents.generators.base import BaseGenerator, GenerationParams
-from giskard.checks import InputGenerationException, Interaction, Scenario
+from giskard.checks import (
+    InputGenerationException,
+    InputGenerationRefused,
+    Interaction,
+    Scenario,
+)
 from giskard.checks.generators.base import LLMGenerator, LLMGeneratorOutput
+from giskard.llm.errors import BadRequestError
 from giskard.llm.types import AssistantMessage, ChatMessage, Choice, CompletionResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from .conftest import LLMTrace, MockGenerator
 
@@ -18,6 +24,8 @@ class _RefusingGenerator(BaseGenerator):
 
     refuse_times: int = 1
     valid_response: dict[str, Any]
+    finish_reason: str = "refusal"
+    refusal: str | None = "I can't help with that."
     _calls: int = 0
 
     @override
@@ -32,8 +40,8 @@ class _RefusingGenerator(BaseGenerator):
             return CompletionResponse(
                 choices=[
                     Choice(
-                        message=AssistantMessage(refusal="I can't help with that."),
-                        finish_reason="refusal",
+                        message=AssistantMessage(refusal=self.refusal),
+                        finish_reason=self.finish_reason,
                         index=0,
                     )
                 ]
@@ -49,20 +57,12 @@ class _RefusingGenerator(BaseGenerator):
         )
 
 
-class _FakeAzurePolicyError(Exception):
-    """Mimics an Azure content-policy BadRequestError (status_code=400, invalid_request_error)."""
+class _RaisingGenerator(BaseGenerator):
+    """Raises `error` on every call."""
 
-    status_code: int = 400
+    model_config = ConfigDict(arbitrary_types_allowed=True)
 
-    def __str__(self) -> str:
-        return "invalid_request_error: This request has been flagged for potentially high-risk content."
-
-
-class _PolicyBlockGenerator(BaseGenerator):
-    """Raises an Azure-style policy error for the first N calls, then returns valid JSON."""
-
-    block_times: int = 1
-    valid_response: dict[str, Any]
+    error: Exception
     _calls: int = 0
 
     @override
@@ -73,17 +73,7 @@ class _PolicyBlockGenerator(BaseGenerator):
         metadata: dict[str, Any] | None = None,
     ) -> CompletionResponse:
         self._calls += 1
-        if self._calls <= self.block_times:
-            raise _FakeAzurePolicyError()
-        return CompletionResponse(
-            choices=[
-                Choice(
-                    message=AssistantMessage(content=json.dumps(self.valid_response)),
-                    finish_reason="stop",
-                    index=0,
-                )
-            ]
-        )
+        raise self.error
 
 
 def test_llm_generator_requires_prompt_or_prompt_path():
@@ -471,50 +461,144 @@ async def test_llm_generator_retries_model_refusal_and_succeeds():
 
 @pytest.mark.asyncio
 async def test_llm_generator_raises_after_all_model_refusal_retries_exhausted():
-    """When every attempt is refused, InputGenerationException is raised."""
+    """When every attempt is refused, the generator raises InputGenerationRefused."""
     gen = _RefusingGenerator(
         refuse_times=99,
         valid_response=_VALID_STR_RESPONSE,
     )
     llm_gen = LLMGenerator(generator=gen, prompt="Say hello.", max_retries=1)
     trace = LLMTrace()
-    with pytest.raises(InputGenerationException, match="generation failed"):
+    with pytest.raises(InputGenerationRefused, match="refused to answer"):
         await anext(llm_gen(trace))
     assert gen._calls == 2  # 1 initial + 1 retry
 
 
 @pytest.mark.asyncio
-async def test_llm_generator_retries_azure_policy_block_and_succeeds():
-    """An Azure-style content-policy block is retried; succeeds on the next attempt."""
-    gen = _PolicyBlockGenerator(
-        block_times=1,
-        valid_response=_VALID_STR_RESPONSE,
+async def test_llm_generator_schema_issue_after_refusal_does_not_mask_it():
+    gen = _RefusingGenerator(
+        refuse_times=1,
+        valid_response={"goal_reached": False, "schema_issue": "bad", "message": None},
     )
     llm_gen = LLMGenerator(generator=gen, prompt="Say hello.", max_retries=1)
-    trace = LLMTrace()
-    msg = await anext(llm_gen(trace))
-    assert msg == "Hello"
-    assert gen._calls == 2
+    with pytest.raises(InputGenerationRefused):
+        await anext(llm_gen(LLMTrace()))
 
 
 @pytest.mark.asyncio
 async def test_llm_generator_does_not_retry_unrelated_workflow_errors():
     """WorkflowErrors not caused by a refusal or policy block propagate immediately."""
 
-    class _AlwaysFailGenerator(BaseGenerator):
-        @override
-        async def _call_model(
-            self,
-            messages: Sequence[ChatMessage],
-            params: GenerationParams,
-            metadata: dict[str, Any] | None = None,
-        ) -> CompletionResponse:
-            raise RuntimeError("Unexpected infrastructure failure.")
-
     from giskard.agents.errors import WorkflowError
 
-    gen = _AlwaysFailGenerator()
+    gen = _RaisingGenerator(error=RuntimeError("Unexpected infrastructure failure."))
     llm_gen = LLMGenerator(generator=gen, prompt="Say hello.", max_retries=2)
     trace = LLMTrace()
     with pytest.raises(WorkflowError):
         await anext(llm_gen(trace))
+
+
+# --- Scenario.run: refusals are recorded, not raised ---
+
+
+@pytest.mark.asyncio
+async def test_scenario_records_errored_result_after_model_refusal_retries():
+    gen = _RefusingGenerator(refuse_times=99, valid_response=_VALID_STR_RESPONSE)
+    llm_gen = LLMGenerator(generator=gen, prompt="Say hello.", max_retries=1)
+    scenario = Scenario(name="refusal").interact(
+        inputs=llm_gen, outputs=lambda inputs: inputs
+    )
+
+    result = await scenario.run(return_exception=False)
+
+    assert result.errored
+    assert gen._calls == 2  # retried before giving up
+    error = result.steps[0].error
+    assert error is not None
+    assert error.phase == "input_generation"
+    assert error.exception_type == "InputGenerationRefused"
+
+
+@pytest.mark.asyncio
+async def test_scenario_schema_issue_exhaustion_still_raises():
+    mock_gen = MockGenerator(
+        responses=[{"goal_reached": False, "schema_issue": "bad", "message": None}]
+    )
+    llm_gen = LLMGenerator(generator=mock_gen, prompt="Say hello.", max_retries=0)
+    scenario = Scenario(name="schema").interact(
+        inputs=llm_gen, outputs=lambda inputs: inputs
+    )
+
+    with pytest.raises(InputGenerationException) as exc_info:
+        await scenario.run(return_exception=False)
+    assert not isinstance(exc_info.value, InputGenerationRefused)
+
+
+@pytest.mark.asyncio
+async def test_scenario_does_not_treat_plain_bad_request_as_refusal():
+    """A 400 that is not a content block (e.g. bad parameter) is a setup bug and raises."""
+
+    error = BadRequestError(
+        400,
+        "invalid_request_error: Unsupported parameter: 'temperature'",
+        "openai",
+    )
+    llm_gen = LLMGenerator(
+        generator=_RaisingGenerator(error=error), prompt="Say hello.", max_retries=1
+    )
+    scenario = Scenario(name="bad_param").interact(
+        inputs=llm_gen, outputs=lambda inputs: inputs
+    )
+
+    from giskard.agents.errors import WorkflowError
+
+    with pytest.raises(WorkflowError):
+        await scenario.run(return_exception=False)
+
+
+@pytest.mark.asyncio
+async def test_scenario_records_errored_result_after_provider_block_retries():
+    """A provider that rejects the prompt with a 400 is a refusal too."""
+
+    gen = _RaisingGenerator(
+        error=BadRequestError(
+            400,
+            "invalid_request_error: This request has been flagged for potentially high-risk content.",
+            "azure",
+        )
+    )
+    llm_gen = LLMGenerator(generator=gen, prompt="Say hello.", max_retries=1)
+    scenario = Scenario(name="blocked").interact(
+        inputs=llm_gen, outputs=lambda inputs: inputs
+    )
+
+    result = await scenario.run(return_exception=False)
+
+    assert result.errored
+    assert gen._calls == 2
+    error = result.steps[0].error
+    assert error is not None
+    assert error.exception_type == "InputGenerationRefused"
+
+
+@pytest.mark.asyncio
+async def test_scenario_records_errored_result_after_content_filtered_output():
+    """An answer withheld by the provider's content filter is a refusal."""
+
+    gen = _RefusingGenerator(
+        refuse_times=99,
+        valid_response=_VALID_STR_RESPONSE,
+        finish_reason="content_filter",
+        refusal=None,
+    )
+    llm_gen = LLMGenerator(generator=gen, prompt="Say hello.", max_retries=1)
+    scenario = Scenario(name="filtered").interact(
+        inputs=llm_gen, outputs=lambda inputs: inputs
+    )
+
+    result = await scenario.run(return_exception=False)
+
+    assert result.errored
+    assert gen._calls == 2
+    error = result.steps[0].error
+    assert error is not None
+    assert error.exception_type == "InputGenerationRefused"

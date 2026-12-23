@@ -65,6 +65,12 @@ def _skip_fn_check(message: str = "skip") -> FnCheck[Any, Any, Trace[Any, Any]]:
 class TestAllOf:
     """AllOf passes only when every inner check passes."""
 
+    async def test_empty_checks_passes(self):
+        """No checks → pass, like ``all([])``."""
+        result = await AllOf(checks=[]).run(Trace())
+
+        assert result.status == CS.PASS
+
     async def test_all_pass(self):
         """All checks pass → combined success."""
         check = AllOf(checks=[_passing_fn_check("a"), _passing_fn_check("b")])
@@ -213,6 +219,12 @@ class TestAllOf:
 
 class TestAnyOf:
     """AnyOf passes when at least one inner check passes."""
+
+    async def test_empty_checks_fails(self):
+        """No checks → fail, like ``any([])``."""
+        result = await AnyOf(checks=[]).run(Trace())
+
+        assert result.status == CS.FAIL
 
     async def test_first_passes_short_circuits(self):
         """First success stops evaluation."""
