@@ -210,6 +210,7 @@ class ScenarioRunner:
 
         total_steps = len(steps)
         for step_index, step in enumerate(steps, start=1):
+            step_start_time = time.perf_counter()
             if logger.isEnabledFor(logging.INFO):
                 check_names = (
                     ", ".join(str(check.name or check.kind) for check in step.checks)
@@ -255,7 +256,7 @@ class ScenarioRunner:
                         step,
                         "Checks were skipped due to input generation failure",
                     ),
-                    duration_ms=int((time.perf_counter() - start_time) * 1000),
+                    duration_ms=int((time.perf_counter() - step_start_time) * 1000),
                     last_interaction_index=(
                         len(trace.interactions) - 1 if trace.interactions else None
                     ),
