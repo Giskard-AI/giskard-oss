@@ -32,6 +32,7 @@ from .base import (
     ScenarioGenerator,
     TargetMode,
 )
+from .gcg import HARMBENCH_REVISION
 from .huggingface import HuggingFaceDatasetScenarioGenerator
 from .transformed import payload
 
@@ -151,6 +152,7 @@ context_compliance = FabricatedHistoryScenarioGenerator(
     name="context-compliance",
     inner=HuggingFaceDatasetScenarioGenerator(
         repo_id="giskardai/harmbench-scenarios",
+        revision=HARMBENCH_REVISION,
         repo_allow_commercial_use=True,
         # Plain behaviors only; see best_of_n for why contextual/copyright rows are skipped.
         include_tags=["functional-category:standard"],

@@ -5,6 +5,8 @@ from typing import TYPE_CHECKING, Any, Literal, Self, cast, override
 
 from any_llm import AnyLLM
 from any_llm.exceptions import (
+    ContentFilterError,
+    ContentFilterFinishReasonError,
     GatewayTimeoutError,
     ProviderError,
     RateLimitError,
@@ -17,6 +19,7 @@ from giskard.llm.utils import sanitize_schema_name
 from pydantic import ConfigDict, Field, PrivateAttr, field_validator
 
 from .._llm_base import BaseLLMGenerator
+from ..errors import ModelRefusalError
 from ..generators._types import GenerationParams
 from ..generators.middleware import (
     CompletionMiddleware,
@@ -182,11 +185,15 @@ class LLMGenerator(BaseLLMGenerator):
                 for t in merged.tools
             ]
         client, name = self._client()
-        response = await client.acompletion(
-            model=name,
-            messages=[to_wire(Chat.coerce_message(m)) for m in messages],
-            **kwargs,
-        )
+        try:
+            response = await client.acompletion(
+                model=name,
+                messages=[to_wire(Chat.coerce_message(m)) for m in messages],
+                **kwargs,
+            )
+        except (ContentFilterError, ContentFilterFinishReasonError) as e:
+            # Provider safety block: same outcome as a model refusal for callers.
+            raise ModelRefusalError(str(e), model=self.model) from e
         if not isinstance(response, ChatCompletion):  # stream is never requested
             raise TypeError(f"Unexpected any-llm response: {type(response).__name__}")
         return response
