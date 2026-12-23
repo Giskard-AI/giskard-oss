@@ -243,8 +243,11 @@ class Interact[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
         input_type = _infer_input_type(self.outputs)
         full = trace.full
         session = self.session or full.active_session
-        generator = await self._input_value_generator_provider(
-            trace=full._scoped_to(session), input_type=input_type
+        # A plain function input runs here, a generator input on `anext` below.
+        generator = await _refusal_aware(
+            self._input_value_generator_provider(
+                trace=full._scoped_to(session), input_type=input_type
+            )
         )
 
         try:

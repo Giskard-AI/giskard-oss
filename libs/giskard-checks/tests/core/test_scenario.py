@@ -3,6 +3,7 @@
 Tests cover normal cases, edge cases, and error handling for scenario execution.
 """
 
+import pickle
 from collections.abc import AsyncGenerator
 from typing import override
 
@@ -12,6 +13,7 @@ from giskard.checks import (
     Check,
     CheckResult,
     Equals,
+    InputGenerationRefused,
     Interact,
     Interaction,
     InteractionGenerationError,
@@ -112,6 +114,11 @@ async def _refusing_on_second_turn(
 ) -> AsyncGenerator[str, Trace[str, str]]:
     """Input generator that answers turn 1, then the model refuses turn 2."""
     _ = yield "first"
+    raise ModelRefusalError("I cannot help with that", model="stub-model")
+
+
+async def _refusing_function(trace: Trace[str, str]) -> str:
+    """Plain function input, not a generator, whose model refuses."""
     raise ModelRefusalError("I cannot help with that", model="stub-model")
 
 
@@ -1025,6 +1032,18 @@ class TestScenarioErrorHandling:
         assert len(result.final_trace.interactions) == 0
         assert type(result).model_validate_json(result.model_dump_json()).errored
 
+    async def test_refusal_from_a_function_input_is_recorded_as_errored(self):
+        result = await (
+            Scenario("function_refusal")
+            .interact(inputs=_refusing_function, outputs=lambda inputs: inputs)
+            .run(return_exception=False)
+        )
+
+        step = result.steps[0]
+        assert step.error is not None
+        assert step.error.phase == "input_generation"
+        assert step.error.exception_type == "InputGenerationRefused"
+
     async def test_refusal_on_later_turn_keeps_earlier_interactions(self):
         result = await (
             Scenario("late_refusal")
@@ -1041,6 +1060,14 @@ class TestScenarioErrorHandling:
         assert len(result.final_trace.interactions) == 1
         assert result.final_trace.interactions[0].inputs == "first"
         assert step.last_interaction_index == 0
+
+    def test_refusal_survives_pickling(self):
+        refusal = InputGenerationRefused("stub-model", "no")
+
+        restored = pickle.loads(pickle.dumps(refusal))
+
+        assert (restored.model, restored.reason) == ("stub-model", "no")
+        assert str(restored) == "The model stub-model refused to answer: no"
 
     async def test_non_refusal_error_still_follows_return_exception(self):
         builder = Scenario("bug").add_interaction(GeneratorErrorComponent())

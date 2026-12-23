@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 from giskard.agents import ModelRefusalError
 
@@ -28,10 +28,15 @@ class InputGenerationRefused(InputGenerationException):
     """Raised when the model refused to write the input (or a provider policy block hit)."""
 
     def __init__(self, model: str | None, reason: str):
-        subject = f"The model {model}" if model else "The model"
-        super().__init__(f"{subject} refused to answer: {reason}")
+        # `args` must mirror this signature, or the exception cannot be unpickled.
+        super().__init__(model, reason)
         self.model = model
         self.reason = reason
+
+    @override
+    def __str__(self) -> str:
+        subject = f"The model {self.model}" if self.model else "The model"
+        return f"{subject} refused to answer: {self.reason}"
 
     @classmethod
     def from_error(cls, error: BaseException) -> "InputGenerationRefused | None":
