@@ -1,8 +1,10 @@
 """Suite report rendering, asserted on the text of a captured non-TTY console."""
 
+import io
 from typing import Any
 
-from giskard.checks import Interaction, Trace
+import pytest
+from giskard.checks import Equals, Interaction, Scenario, Trace
 from giskard.checks.core.report import StackedBar
 from giskard.checks.core.result import (
     CheckResult,
@@ -243,3 +245,44 @@ def test_print_report_group_by_matches_grouped_rich_output():
     console.print(r.group_by("Category"))
     assert via_print == console.export_text()
     assert via_print.index("Category") < via_print.index("Fix it.")
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "cp1252"])
+async def test_hostile_output_is_inert_and_never_loses_results(encoding):
+    evil = "\x1b]0;PWNED\x07 \x1b[2J \x9b2J \ud800 🐢"
+    suite = Suite(name="s", target=lambda inputs: evil)
+    suite.append(
+        Scenario(evil)
+        .interact("q")
+        .check(Equals(expected_value="zz", target_key="trace.last.outputs"))
+    )
+    stream = io.TextIOWrapper(io.BytesIO(), encoding=encoding)
+    console = Console(file=stream, width=100)
+
+    result = await suite.run(console=console)
+    result.print_report(console, show_traces="all")
+    console.print(result)
+
+    stream.flush()
+    out = stream.buffer.getvalue().decode(encoding)
+    assert result.failed_count == 1
+    assert "\x1b" not in out and "\x9b" not in out
+    assert "\\x1b]0;PWNED" in out and "\\ud800" in out
+    assert "Summary" in out
+
+
+async def test_unrenderable_trace_does_not_lose_results():
+    class Broken(Trace[Any, Any], frozen=True):
+        def __rich_console__(self, console, options):
+            raise RuntimeError("boom")
+
+    suite = Suite(name="s", target=lambda inputs: inputs)
+    suite.append(Scenario("a", trace_type=Broken).interact("q"))
+    buffer = io.StringIO()
+    console = Console(file=buffer, width=100)
+
+    result = await suite.run(console=console, show_traces="all")
+    result.print_report(console, show_traces="all")
+
+    assert result.passed_count == 1
+    assert buffer.getvalue().count("Summary") == 2

@@ -6,12 +6,15 @@ per scenario (:func:`scenario_line`), one end-section entry per scenario
 :func:`suite_report` stitches them together for ``SuiteResult.print_report``.
 """
 
+import logging
+import re
 from collections.abc import Iterator, Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
 from rich.console import Console, ConsoleOptions, Group, RenderableType, RenderResult
 from rich.padding import Padding
 from rich.rule import Rule
+from rich.segment import Segment
 from rich.table import Table
 from rich.text import Text
 
@@ -22,6 +25,12 @@ if TYPE_CHECKING:
 
 ShowTraces = Literal["none", "failed", "all"]
 
+logger = logging.getLogger("giskard")
+
+# Everything a terminal could act on (tab and newline excepted), plus lone surrogates.
+_UNSAFE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\ud800-\udfff]")
+_ASCII = str.maketrans("✓✗○▰…·—→", "+xo=.-->")
+
 # status value -> (glyph, style)
 _GLYPHS = {
     "pass": ("✓", "green"),
@@ -31,6 +40,40 @@ _GLYPHS = {
 }
 BAR_WIDTH = 24
 _BAR_STYLES = (("passed", "green"), ("failed", "red"), ("errored", "yellow"))
+
+
+def _fit(text: str, encoding: str) -> str:
+    """Make ``text`` inert on a terminal and writable in ``encoding``."""
+    text = _UNSAFE.sub(lambda m: repr(m[0])[1:-1], text)
+    try:
+        text.encode(encoding)
+    except UnicodeEncodeError:
+        text = text.translate(_ASCII).encode(encoding, "replace").decode(encoding)
+    return text
+
+
+class Printable:
+    """Sanitize all rendered text: it holds untrusted model and target output."""
+
+    def __init__(self, inner: RenderableType) -> None:
+        self.inner = inner
+
+    def __rich_console__(
+        self, console: Console, options: ConsoleOptions
+    ) -> RenderResult:
+        for segment in console.render(self.inner, options):
+            if segment.control:
+                yield segment
+            else:
+                yield Segment(_fit(segment.text, options.encoding), segment.style)
+
+
+def safe_print(console: Console, renderable: RenderableType) -> None:
+    """Print sanitized; a rendering error must never cost the caller its results."""
+    try:
+        console.print(Printable(renderable))
+    except Exception:
+        logger.warning("Could not print part of the suite report", exc_info=True)
 
 
 class Gutter:
@@ -293,7 +336,7 @@ def suite_report(
     show_traces: ShowTraces = "failed",
     max_entries: int | None = None,
     before_summary: RenderableType | None = None,
-) -> RenderResult:
+) -> Iterator[RenderableType]:
     """Header, scenario lines, Failures / Errors (/ Passed) sections, summary.
 
     ``before_summary`` is rendered right above the summary (e.g. a group table).
@@ -312,7 +355,7 @@ def suite_end_section(
     show_traces: ShowTraces = "failed",
     max_entries: int | None = None,
     before_summary: RenderableType | None = None,
-) -> RenderResult:
+) -> Iterator[RenderableType]:
     """Everything after the scenario lines: (Passed /) Failures / Errors, summary."""
     yield Text("")
 

@@ -10,7 +10,7 @@ collection becomes SKIP.
 """
 
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from giskard.checks.scenarios.suite import Suite
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
-from rich.console import Console, ConsoleOptions, RenderResult
+from rich.console import Console, ConsoleOptions, RenderableType, RenderResult
 from rich.markdown import Markdown
 from rich.markup import escape
 from rich.panel import Panel
@@ -30,7 +30,15 @@ from rich.text import Text
 from ..settings import get_settings
 from .interaction import Trace
 from .protocols import RichConsoleProtocol, RichProtocol
-from .report import BAR_WIDTH, ShowTraces, StackedBar, status_counts, suite_report
+from .report import (
+    BAR_WIDTH,
+    Printable,
+    ShowTraces,
+    StackedBar,
+    safe_print,
+    status_counts,
+    suite_report,
+)
 
 STATUS_MAPPING = {
     "pass": {
@@ -737,7 +745,10 @@ class SuiteResult(BaseResult, frozen=True):
         """
         console = console or Console()
         table = self.group_by(group_by).table() if group_by is not None else None
-        console.print(_ReportView(self, show_traces, table))
+        view = _ReportView(self, show_traces, table)
+        # One at a time, so a renderable that fails only loses itself.
+        for renderable in view.renderables():
+            safe_print(console, renderable)
 
     def __rich_console__(
         self, console: Console, options: ConsoleOptions
@@ -762,16 +773,19 @@ class _ReportView:
         self.show_traces = show_traces
         self.table = table
 
+    def renderables(self) -> Iterator[RenderableType]:
+        yield from _suite_report_renderables(self.result, self.show_traces, self.table)
+        yield from _recommendation_renderables(self.result.recommendation)
+
     def __rich_console__(
         self, console: Console, options: ConsoleOptions
     ) -> RenderResult:
-        yield from _suite_report_renderables(self.result, self.show_traces, self.table)
-        yield from _recommendation_renderables(self.result.recommendation)
+        yield from map(Printable, self.renderables())
 
 
 def _suite_report_renderables(
     result: SuiteResult, show_traces: ShowTraces, table: Table | None = None
-) -> RenderResult:
+) -> Iterator[RenderableType]:
     yield from suite_report(
         result,
         show_traces,
@@ -870,7 +884,9 @@ class GroupedSuiteResult(BaseResult, frozen=True):
         return table
 
 
-def _recommendation_renderables(recommendation: str | None) -> RenderResult:
+def _recommendation_renderables(
+    recommendation: str | None,
+) -> Iterator[RenderableType]:
     if recommendation and recommendation.strip():
         yield _recommendation_panel(recommendation)
 

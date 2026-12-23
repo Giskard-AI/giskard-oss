@@ -13,10 +13,12 @@ def test_suite_result_renders_recommendation_after_group_table():
     )
     console = Console(width=100)
 
-    suite_renderables = list(result.__rich_console__(console, console.options))
-    grouped_renderables = list(
-        result.group_by("component").__rich_console__(console, console.options)
-    )
+    def unwrapped(renderable):
+        # Every report renderable is wrapped in a sanitizing `Printable`.
+        return [p.inner for p in renderable.__rich_console__(console, console.options)]
+
+    suite_renderables = unwrapped(result)
+    grouped_renderables = unwrapped(result.group_by("component"))
 
     assert any(
         isinstance(renderable, Panel) and renderable.title == "Recommendation"

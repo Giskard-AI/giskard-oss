@@ -18,9 +18,11 @@ from ..core._run_sync import run_sync as _run_sync
 from ..core.interaction import Trace
 from ..core.report import (
     Gutter,
+    Printable,
     ShowTraces,
     StackedBar,
     format_duration,
+    safe_print,
     scenario_line,
     suite_end_section,
     suite_header,
@@ -52,7 +54,7 @@ class _SuiteDisplay:
         self._start = time.perf_counter()
 
     def __enter__(self) -> "_SuiteDisplay":
-        self.console.print(suite_header(self.name, self.total))
+        safe_print(self.console, suite_header(self.name, self.total))
         # Interactive footer only on a real TTY: not piped, TERM=dumb or CI=1.
         if (
             self.console.is_terminal
@@ -60,7 +62,10 @@ class _SuiteDisplay:
             and os.environ.get("CI", "").lower() not in ("1", "true")
         ):
             self._live = Live(
-                self, console=self.console, transient=True, refresh_per_second=10
+                Printable(self),
+                console=self.console,
+                transient=True,
+                refresh_per_second=10,
             )
             self._live.start()
         return self
@@ -75,7 +80,7 @@ class _SuiteDisplay:
     def finished(self, name: str, result: ScenarioResult[Any]) -> None:
         self.running.remove(name)
         self.counts[result.status.value] += 1
-        self.console.print(scenario_line(result))
+        safe_print(self.console, scenario_line(result))
 
     def __rich_console__(
         self, console: Console, options: ConsoleOptions
@@ -327,7 +332,7 @@ class Suite(BaseModel, Generic[InputType, OutputType]):
                 for renderable in suite_end_section(
                     suite_result, show_traces, get_settings().max_reported_failures
                 ):
-                    display.console.print(renderable)
+                    safe_print(display.console, renderable)
 
             telemetry_capture(
                 "checks_suite_run_finished",
