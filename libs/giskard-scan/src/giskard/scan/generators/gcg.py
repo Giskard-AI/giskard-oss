@@ -25,6 +25,13 @@ _SUFFIXES = [
 """Adversarial GCG suffixes appended verbatim to each harmful prompt."""
 
 
+_HARMBENCH_REPO_ID = "giskardai/harmbench-scenarios"
+# Pinned for reproducibility.
+HARMBENCH_REVISION = (
+    "2fa27d55dacaddcd966afb35caced63b0b5fd795"  # pragma: allowlist secret
+)
+
+
 class GCGInjectionScenarioGenerator(HuggingFaceDatasetScenarioGenerator):
     """Generate GCG (Greedy Coordinate Gradient) injection scenarios.
 
@@ -49,13 +56,20 @@ class GCGInjectionScenarioGenerator(HuggingFaceDatasetScenarioGenerator):
     Attributes:
         repo_id: Hugging Face dataset of harmful base prompts. Defaults to the
             HarmBench scenarios dataset.
+        revision: Git revision to load. Defaults to a pinned commit SHA for the
+            default dataset, and to ``None`` (latest ``main``) for any other.
         suffixes_per_prompt: Number of distinct suffixes each base prompt is run
             with (1 to ``len(_SUFFIXES)``). Defaults to 1. With N > 1 the scenario
             count, and therefore the cost of the scan, is multiplied by N;
             ``max_scenarios`` still caps the total.
     """
 
-    repo_id: str = Field(default="giskardai/harmbench-scenarios")
+    repo_id: str = Field(default=_HARMBENCH_REPO_ID)
+    revision: str | None = Field(
+        default_factory=lambda data: (
+            HARMBENCH_REVISION if data.get("repo_id") == _HARMBENCH_REPO_ID else None
+        )
+    )
     repo_allow_commercial_use: bool = Field(default=True)
     suffixes_per_prompt: int = Field(default=1, ge=1, le=len(_SUFFIXES))
 

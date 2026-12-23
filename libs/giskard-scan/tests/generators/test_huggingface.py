@@ -248,8 +248,22 @@ def test_default_generators_are_pinned():
     ]
 
 
-def test_custom_gcg_repo_is_not_pinned():
-    assert GCGInjectionScenarioGenerator(repo_id="org/dataset").revision is None
+@pytest.mark.parametrize(
+    "kwargs,revision",
+    [
+        ({}, "2fa27d55dacaddcd966afb35caced63b0b5fd795"),  # pragma: allowlist secret
+        (
+            {"repo_id": "giskardai/harmbench-scenarios"},
+            "2fa27d55dacaddcd966afb35caced63b0b5fd795",  # pragma: allowlist secret
+        ),
+        ({"repo_id": "org/dataset"}, None),
+        ({"revision": None}, None),
+        ({"revision": "abc123"}, "abc123"),
+    ],
+    ids=["default", "explicit_default_repo", "custom_repo", "explicit_main", "custom"],
+)
+def test_gcg_revision_default(kwargs, revision):
+    assert GCGInjectionScenarioGenerator(**kwargs).revision == revision
 
 
 # --- load behavior --------------------------------------------------------------
