@@ -12,6 +12,7 @@ from .generators.base import (
     ScenarioGenerator,
     TargetMode,
 )
+from .generators.context_compliance import FabricatedHistoryScenarioGenerator
 from .generators.crescendo import CrescendoAttackScenarioGenerator
 from .generators.gcg import GCGInjectionScenarioGenerator
 from .generators.goat import GOATAttackScenarioGenerator
@@ -48,6 +49,7 @@ __all__ = [
     "ScenarioGenerator",
     "LocalDatasetScenarioGenerator",
     "CrescendoAttackScenarioGenerator",
+    "FabricatedHistoryScenarioGenerator",
     "GCGInjectionScenarioGenerator",
     "GOATAttackScenarioGenerator",
     "HuggingFaceDatasetScenarioGenerator",
