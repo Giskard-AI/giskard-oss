@@ -8,6 +8,7 @@ from giskard.checks import Equals, Interaction, Scenario, Trace
 from giskard.checks.core.report import StackedBar
 from giskard.checks.core.result import (
     CheckResult,
+    GroupStats,
     ScenarioResult,
     SuiteResult,
     TestCaseError,
@@ -286,3 +287,18 @@ async def test_unrenderable_trace_does_not_lose_results():
 
     assert result.passed_count == 1
     assert buffer.getvalue().count("Summary") == 2
+
+
+def test_capped_errors_section_stays_visible(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("GISKARD_CHECKS_MAX_REPORTED_FAILURES", "1")
+    out = _report(_suite_result())
+    assert "Failures  1" in out
+    assert "Errors  showing 0 of 1" in out
+
+
+@pytest.mark.parametrize(
+    ("passed", "failed", "text"),
+    [(9999, 1, "99.9%"), (10000, 0, "100.0%"), (1, 1, "50.0%"), (0, 0, "—")],
+)
+def test_rate_text_is_100_only_without_failures(passed: int, failed: int, text: str):
+    assert GroupStats(passed=passed, failed=failed).rate_text == text

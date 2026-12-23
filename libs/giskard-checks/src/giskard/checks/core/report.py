@@ -290,23 +290,15 @@ def status_counts(passed: int, failed: int, errored: int, skipped: int) -> Text:
 
 def suite_summary(result: "SuiteResult") -> RenderableType:
     """Pass-rate row (bar, percentage, status counts) and total duration."""
-    counts = status_counts(
-        result.passed_count,
-        result.failed_count,
-        result.errored_count,
-        result.skipped_count,
+    tally = result.tally
+    counts = status_counts(tally.passed, tally.failed, tally.errored, tally.skipped)
+    bar = StackedBar(tally.passed, tally.failed, tally.errored, tally.skipped).text(
+        BAR_WIDTH
     )
-    rate = "—" if result.pass_rate is None else f"{result.pass_rate:.1%}"
-    bar = StackedBar(
-        result.passed_count,
-        result.failed_count,
-        result.errored_count,
-        result.skipped_count,
-    ).text(BAR_WIDTH)
     grid = Table.grid(padding=(0, 2))
     for justify in ("left", "left", "right", "left"):
         grid.add_column(justify=justify, no_wrap=True)  # type: ignore[arg-type]
-    grid.add_row(Text("pass rate", style="dim"), bar, Text(rate), counts)
+    grid.add_row(Text("pass rate", style="dim"), bar, Text(tally.rate_text), counts)
     grid.add_row(
         Text("duration", style="dim"), Text(format_duration(result.duration_ms)), "", ""
     )
@@ -360,7 +352,6 @@ def suite_end_section(
     yield Text("")
 
     shown = 0
-    hidden = 0
     sections: Sequence[tuple[str, str]] = (
         ("Passed", "pass"),  # first: failures end up nearest the bottom of the terminal
         ("Failures", "fail"),
@@ -368,22 +359,27 @@ def suite_end_section(
     )
     for title, status in sections:
         entries: list[RenderableType] = []
+        total = 0
         for scenario in result.results:
             if scenario.status.value != status:
                 continue
+            total += 1
             if status != "pass" and max_entries is not None and shown >= max_entries:
-                hidden += 1
                 continue
             entry = scenario_entry(scenario, show_traces)
             if entry is not None:
                 entries.append(entry)
                 shown += status != "pass"
-        if entries:
+        # A fully capped section keeps its title, so nothing vanishes silently.
+        if entries or (status != "pass" and total):
+            count = f"{total:,}"
+            if status != "pass" and len(entries) < total:
+                count = f"showing {len(entries):,} of {total:,}"
             yield Gutter(
                 Rule(
                     Text.assemble(
                         (title, f"bold {_GLYPHS[status][1]}"),
-                        (f"  {len(entries):,}", "dim"),
+                        (f"  {count}", "dim"),
                     ),
                     align="left",
                     style=_GLYPHS[status][1],
@@ -391,8 +387,6 @@ def suite_end_section(
                 top=1,
             )
             yield from entries
-    if hidden:
-        yield Gutter(Text(f"... and {hidden} more", style="dim"))
     if before_summary is not None:
         yield Gutter(before_summary, top=1)
     yield suite_summary(result)

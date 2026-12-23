@@ -232,7 +232,7 @@ def test_suite_result_rich_console_respects_max_reported_failures_env(
     output = console.export_text()
     # one line per scenario, plus an end-section entry for the first two only
     assert [output.count(f"✗ s{i}") for i in (1, 2, 3)] == [2, 2, 1]
-    assert "... and 1 more" in output
+    assert "Failures  showing 2 of 3" in output
 
 
 def test_suite_result_rich_console_reports_all_failures_by_default(
@@ -251,7 +251,7 @@ def test_suite_result_rich_console_reports_all_failures_by_default(
     assert "s1" in output
     assert "s20" in output
     assert "s21" in output
-    assert "... and" not in output
+    assert "showing" not in output
 
 
 def test_suite_result_rich_console_can_hide_all_failure_details(
@@ -268,7 +268,7 @@ def test_suite_result_rich_console_can_hide_all_failure_details(
 
     output = console.export_text()
     assert [output.count(f"✗ s{i}") for i in (1, 2, 3)] == [1, 1, 1]
-    assert "... and 3 more" in output
+    assert "Failures  showing 0 of 3" in output
 
 
 def test_suite_result_rich_console_ignores_invalid_failure_limit_env(
@@ -286,7 +286,7 @@ def test_suite_result_rich_console_ignores_invalid_failure_limit_env(
     output = console.export_text()
     assert "s20" in output
     assert "s21" in output
-    assert "... and" not in output
+    assert "showing" not in output
 
 
 @pytest.mark.parametrize(

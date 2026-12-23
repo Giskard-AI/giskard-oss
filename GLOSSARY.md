@@ -5,7 +5,7 @@ Testing, evaluation and red-teaming of AI agents. This glossary fixes the vocabu
 ## Language
 
 **Pass rate**:
-The share of scenarios that passed among those that passed or failed: passed / (passed + failed). Errored and skipped scenarios are excluded. It is none when no scenario passed or failed, and 100% when at least one passed and none failed. It matches the Giskard Hub; the OSS library used to count errored scenarios in the denominator.
+The share of scenarios that passed among those that passed or failed: passed / (passed + failed). Errored and skipped scenarios are excluded. It is none when no scenario passed or failed, and 100% when at least one passed and none failed. When any scenario failed it is never shown as 100%, even after rounding. It matches the Giskard Hub; the OSS library used to count errored scenarios in the denominator.
 _Avoid_: Success rate, score
 
 **Scenario**:

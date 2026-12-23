@@ -526,7 +526,7 @@ async def test_recommendation_prompt_excludes_errored_from_pass_denominator(
     )
     from giskard.scan.utils.recommendation import generate_quality_recommendation
 
-    generator = _MockRecommendationGenerator(responses=["- ok"])
+    generator = _MockRecommendationGenerator(responses=["- ok", "- ok"])
     monkeypatch.setattr(settings, "_default_generator", generator)
 
     def scenario(name: str, step: TestCaseResult) -> ScenarioResult[Any]:
@@ -557,3 +557,8 @@ async def test_recommendation_prompt_excludes_errored_from_pass_denominator(
     await generate_quality_recommendation(result)
     prompt = "\n".join(str(m.content) for m in generator.calls[0])
     assert "q: 1/1 passed, 1 errored" in prompt
+
+    errored_only = SuiteResult(results=result.results[1:], duration_ms=1)
+    await generate_quality_recommendation(errored_only)
+    prompt = "\n".join(str(m.content) for m in generator.calls[1])
+    assert "q: no verdict, 1 errored" in prompt

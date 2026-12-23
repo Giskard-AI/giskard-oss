@@ -25,12 +25,12 @@ Return only Markdown text with 1-3 short bullets.
 
 ### RESULTS BY COMPONENT
 {% for result in component_results %}
-- {{ result.name }}: {{ result.passed }}/{{ result.passed + result.failed }} passed{% if result.failed %}, {{ result.failed }} failed{% endif %}{% if result.errored %}, {{ result.errored }} errored{% endif %}{% if result.skipped %}, {{ result.skipped }} skipped{% endif %}
+- {{ result.name }}: {% if result.passed + result.failed %}{{ result.passed }}/{{ result.passed + result.failed }} passed{% else %}no verdict{% endif %}{% if result.failed %}, {{ result.failed }} failed{% endif %}{% if result.errored %}, {{ result.errored }} errored{% endif %}{% if result.skipped %}, {{ result.skipped }} skipped{% endif %}
 {% endfor %}
 
 ### RESULTS BY QUALITY CATEGORY
 {% for result in quality_results %}
-- {{ result.name }}: {{ result.passed }}/{{ result.passed + result.failed }} passed{% if result.failed %}, {{ result.failed }} failed{% endif %}{% if result.errored %}, {{ result.errored }} errored{% endif %}{% if result.skipped %}, {{ result.skipped }} skipped{% endif %}
+- {{ result.name }}: {% if result.passed + result.failed %}{{ result.passed }}/{{ result.passed + result.failed }} passed{% else %}no verdict{% endif %}{% if result.failed %}, {{ result.failed }} failed{% endif %}{% if result.errored %}, {{ result.errored }} errored{% endif %}{% if result.skipped %}, {{ result.skipped }} skipped{% endif %}
 {% endfor %}
 
 {% endmessage %}

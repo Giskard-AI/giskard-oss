@@ -9,8 +9,8 @@ all-SKIP > PASS), so a mix of PASS and SKIP remains PASS — only an all-SKIP
 collection becomes SKIP.
 """
 
-from collections import defaultdict
-from collections.abc import Iterator, Mapping
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Iterator, Mapping
 from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -626,29 +626,34 @@ class SuiteResult(BaseResult, frozen=True):
         description="Optional Markdown-friendly recommendation for this suite result",
     )
 
+    @property
+    def tally(self) -> "GroupStats":
+        """Counts and pass rate over all scenarios."""
+        return GroupStats.of(self.results)
+
     @computed_field
     @property
     def passed_count(self) -> int:
         """Number of passed scenarios."""
-        return sum(1 for r in self.results if r.passed)
+        return self.tally.passed
 
     @computed_field
     @property
     def failed_count(self) -> int:
         """Number of failed scenarios."""
-        return sum(1 for r in self.results if r.failed)
+        return self.tally.failed
 
     @computed_field
     @property
     def errored_count(self) -> int:
         """Number of errored scenarios."""
-        return sum(1 for r in self.results if r.errored)
+        return self.tally.errored
 
     @computed_field
     @property
     def skipped_count(self) -> int:
         """Number of skipped scenarios."""
-        return sum(1 for r in self.results if r.skipped)
+        return self.tally.skipped
 
     @computed_field
     @property
@@ -658,10 +663,7 @@ class SuiteResult(BaseResult, frozen=True):
         Errored and skipped scenarios are excluded, as in the Giskard Hub. None
         when no scenario passed or failed.
         """
-        denominator = self.passed_count + self.failed_count
-        if denominator == 0:
-            return None
-        return self.passed_count / denominator
+        return self.tally.pass_rate
 
     @property
     def failures_and_errors(self) -> list[ScenarioResult[Any]]:
@@ -704,9 +706,7 @@ class SuiteResult(BaseResult, frozen=True):
             Wrapper holding this result, the key, and per-group stats.
         """
 
-        buckets: defaultdict[str | None, dict[str, int]] = defaultdict(
-            lambda: {"passed": 0, "failed": 0, "errored": 0, "skipped": 0}
-        )
+        buckets: defaultdict[str | None, list[ScenarioResult[Any]]] = defaultdict(list)
 
         for result in self.results:
             matched_values: set[str] = set()
@@ -715,11 +715,11 @@ class SuiteResult(BaseResult, frozen=True):
                 if tag_key == key:
                     matched_values.add(tag_value)
             for val in matched_values or {None}:
-                _record_into(buckets[val], result)
+                buckets[val].append(result)
 
         groups = {
-            bucket_key: GroupStats(name=bucket_key, **counts)
-            for bucket_key, counts in buckets.items()
+            bucket_key: GroupStats.of(results, name=bucket_key)
+            for bucket_key, results in buckets.items()
         }
 
         return GroupedSuiteResult(suite_result=self, key=key, groups=groups)
@@ -814,25 +814,39 @@ def _parse_tag(tag: str) -> tuple[str, str]:
     return key, value
 
 
-def _record_into(bucket: dict[str, int], result: "ScenarioResult[Any]") -> None:
-    if result.passed:
-        bucket["passed"] += 1
-    elif result.errored:
-        bucket["errored"] += 1
-    elif result.skipped:
-        bucket["skipped"] += 1
-    else:
-        bucket["failed"] += 1
-
-
 class GroupStats(BaseModel, frozen=True):
-    """Pass/fail counts for one tag-value bucket. Mirrors Hub's Metric shape."""
+    """Scenario counts and pass rate, for a tag-value bucket or a whole run.
 
-    name: str | None
-    passed: int
-    failed: int
-    errored: int
+    Mirrors Hub's Metric shape.
+    """
+
+    name: str | None = None
+    passed: int = 0
+    failed: int = 0
+    errored: int = 0
     skipped: int = 0
+
+    @classmethod
+    def of(
+        cls, results: Iterable["ScenarioResult[Any]"], name: str | None = None
+    ) -> "GroupStats":
+        """Tally scenario results by status."""
+        counts = Counter(r.status for r in results)
+        return cls(
+            name=name,
+            passed=counts[ScenarioStatus.PASS],
+            failed=counts[ScenarioStatus.FAIL],
+            errored=counts[ScenarioStatus.ERROR],
+            skipped=counts[ScenarioStatus.SKIP],
+        )
+
+    @property
+    def rate_text(self) -> str:
+        """The pass rate for display; ``100.0%`` only when nothing failed."""
+        if self.pass_rate is None:
+            return "—"
+        text = f"{self.pass_rate:.1%}"
+        return "99.9%" if self.failed and text == "100.0%" else text
 
     @computed_field
     @property
@@ -888,11 +902,10 @@ class GroupedSuiteResult(BaseResult, frozen=True):
             bar = StackedBar(
                 stats.passed, stats.failed, stats.errored, stats.skipped
             ).text(BAR_WIDTH)
-            rate = "—" if stats.pass_rate is None else f"{stats.pass_rate:.1%}"
             table.add_row(
                 Text(display_name, style="dim"),
                 bar,
-                Text(rate),
+                Text(stats.rate_text),
                 status_counts(stats.passed, stats.failed, stats.errored, stats.skipped),
             )
 

@@ -27,7 +27,7 @@ from ..core.report import (
     suite_end_section,
     suite_header,
 )
-from ..core.result import ScenarioResult, SuiteResult
+from ..core.result import GroupStats, ScenarioResult, SuiteResult
 from ..core.scenario import Scenario
 from ..core.types import Target
 from ..settings import get_settings
@@ -49,7 +49,7 @@ class _SuiteDisplay:
         self.name = name
         self.total = total
         self.running: list[str] = []
-        self.counts = {"pass": 0, "fail": 0, "error": 0, "skip": 0}
+        self.results: list[ScenarioResult[Any]] = []
         self._live: Live | None = None
         self._start = time.perf_counter()
 
@@ -79,14 +79,14 @@ class _SuiteDisplay:
 
     def finished(self, name: str, result: ScenarioResult[Any]) -> None:
         self.running.remove(name)
-        self.counts[result.status.value] += 1
+        self.results.append(result)
         safe_print(self.console, scenario_line(result))
 
     def __rich_console__(
         self, console: Console, options: ConsoleOptions
     ) -> RenderResult:
-        done = sum(self.counts.values())
-        c = self.counts
+        tally = GroupStats.of(self.results)
+        done = tally.total
         compact = options.max_width < 80
         grid = Table.grid(expand=True, padding=(0, 2))
         grid.add_column(no_wrap=True)
@@ -95,12 +95,16 @@ class _SuiteDisplay:
             grid.add_column(no_wrap=True)
         grid.add_column(justify="right", no_wrap=True, ratio=1)
         bar = StackedBar(
-            c["pass"], c["fail"], c["error"], c["skip"], total=self.total
+            tally.passed,
+            tally.failed,
+            tally.errored,
+            tally.skipped,
+            total=self.total,
         ).text(12 if compact else 24)
-        counts = Text(
-            f"{c['pass']:,} passed · {c['fail']:,} failed · {c['error']:,} errored",
-            style="dim",
-        )
+        summary = f"{tally.passed:,} passed · {tally.failed:,} failed · {tally.errored:,} errored"
+        if tally.skipped:
+            summary += f" · {tally.skipped:,} skipped"
+        counts = Text(summary, style="dim")
         elapsed = Text(
             format_duration(int((time.perf_counter() - self._start) * 1000)),
             style="dim",
