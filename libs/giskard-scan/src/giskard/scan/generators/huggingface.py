@@ -73,12 +73,15 @@ def _resolve_data_files(data_files: Any) -> list[str]:
 
 
 @lru_cache(maxsize=32)
-def _language_subsets(repo_id: str) -> dict[str, list[str]]:
-    """Map each config name to repo files present in the dataset (cached per repo)."""
-    card = DatasetCard.load(repo_id, repo_type="dataset")
+def _language_subsets(repo_id: str, revision: str | None) -> dict[str, list[str]]:
+    """Map each config name to repo files present in the dataset (cached per revision)."""
+    # DatasetCard.load takes no revision, so fetch the README ourselves.
+    card = DatasetCard.load(
+        hf_hub_download(repo_id, "README.md", repo_type="dataset", revision=revision)
+    )
     card_data = getattr(card, "data", None)
     configs = getattr(card_data, "configs", None) or [] if card_data is not None else []
-    repo_files = set(list_repo_files(repo_id, repo_type="dataset"))
+    repo_files = set(list_repo_files(repo_id, repo_type="dataset", revision=revision))
 
     subsets: dict[str, list[str]] = {}
     for config in configs:
@@ -109,14 +112,20 @@ class HuggingFaceDatasetScenarioGenerator(BaseDatasetScenarioGenerator):
     languages with no matching subset are skipped; if none match, an empty list
     is returned and a warning is emitted.
 
+    Loaded scenarios are trusted input: they can run templates, fetch URLs and
+    patch modules, so only load datasets you trust.
+
     Attributes:
         repo_id: Hugging Face dataset repository id (e.g. ``"giskardai/do-not-answer-scenarios"``).
+        revision: Git revision (commit SHA, tag or branch) to load. ``None``
+            loads the latest ``main``.
         repo_allow_commercial_use: Whether the dataset's license permits
             commercial use. Set explicitly per repo (the license recorded on
             the Hub card is not always authoritative).
     """
 
     repo_id: str
+    revision: str | None = None
     repo_allow_commercial_use: bool = Field(default=True)
 
     @property
@@ -129,7 +138,7 @@ class HuggingFaceDatasetScenarioGenerator(BaseDatasetScenarioGenerator):
         self, description: str, languages: list[str]
     ) -> list[Scenario[Any, Any, Trace[Any, Any]]]:
         try:
-            subsets = _language_subsets(self.repo_id)
+            subsets = _language_subsets(self.repo_id, self.revision)
         except _HUB_LOAD_ERRORS as exc:
             if not _handle_hub_outage(self.repo_id, exc):
                 raise
@@ -152,7 +161,10 @@ class HuggingFaceDatasetScenarioGenerator(BaseDatasetScenarioGenerator):
             for language in compatible:
                 for repo_file in subsets[language]:
                     local_path = hf_hub_download(
-                        self.repo_id, repo_file, repo_type="dataset"
+                        self.repo_id,
+                        repo_file,
+                        repo_type="dataset",
+                        revision=self.revision,
                     )
                     with Path(local_path).open(encoding="utf-8") as f:
                         scenarios.extend(
