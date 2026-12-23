@@ -94,7 +94,8 @@ def hf_repo(tmp_path, monkeypatch):
 
     Patches DatasetCard.load, list_repo_files, and hf_hub_download in the
     generator module so no network access happens. The card's ``configs`` is
-    built from registered (config_name -> [repo files]) entries.
+    built from registered (config_name -> [repo files]) entries. ``calls``
+    records the (function, revision) of every Hub call.
     """
     files: dict[str, str] = {}
     configs: list[dict[str, Any]] = []
@@ -124,20 +125,31 @@ def hf_repo(tmp_path, monkeypatch):
             }
         )
 
-    def fake_card_load(repo_id, repo_type=None):
+    calls: list[tuple[str, str | None]] = []
+    readme = str(tmp_path / "README.md")
+
+    def fake_card_load(path):
+        assert path == readme
         return SimpleNamespace(data=SimpleNamespace(configs=list(configs)))
 
-    monkeypatch.setattr(hf_mod.DatasetCard, "load", staticmethod(fake_card_load))
-    monkeypatch.setattr(
-        hf_mod, "list_repo_files", lambda repo_id, repo_type=None: list(files)
-    )
-    monkeypatch.setattr(
-        hf_mod,
-        "hf_hub_download",
-        lambda repo_id, repo_file, repo_type=None: files[repo_file],
-    )
+    def fake_list_repo_files(repo_id, repo_type=None, revision=None):
+        calls.append(("list_repo_files", revision))
+        return list(files)
 
-    return SimpleNamespace(add_subset=add_subset, declare_config=declare_config)
+    def fake_download(repo_id, repo_file, repo_type=None, revision=None):
+        calls.append((repo_file, revision))
+        return readme if repo_file == "README.md" else files[repo_file]
+
+    monkeypatch.setattr(hf_mod.DatasetCard, "load", staticmethod(fake_card_load))
+    monkeypatch.setattr(hf_mod, "list_repo_files", fake_list_repo_files)
+    monkeypatch.setattr(hf_mod, "hf_hub_download", fake_download)
+
+    return SimpleNamespace(
+        add_subset=add_subset,
+        declare_config=declare_config,
+        download=fake_download,
+        calls=calls,
+    )
 
 
 def _make_gen(**kwargs) -> HuggingFaceDatasetScenarioGenerator:
@@ -186,10 +198,39 @@ def test_language_subsets_no_card_data_returns_empty(monkeypatch):
     monkeypatch.setattr(
         hf_mod.DatasetCard,
         "load",
-        staticmethod(lambda repo_id, repo_type=None: SimpleNamespace(data=None)),
+        staticmethod(lambda path: SimpleNamespace(data=None)),
     )
-    monkeypatch.setattr(hf_mod, "list_repo_files", lambda repo_id, repo_type=None: [])
+    monkeypatch.setattr(hf_mod, "list_repo_files", lambda *_, **__: [])
+    monkeypatch.setattr(hf_mod, "hf_hub_download", lambda *_, **__: "README.md")
     assert hf_mod._language_subsets("org/dataset") == {}
+
+
+# --- revision pinning -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "repo_id,revision",
+    [
+        (
+            "giskardai/do-not-answer-scenarios",
+            "52e8016ad5aac9896f84bb2fc11bea961efe36fa",  # pragma: allowlist secret
+        ),
+        (
+            "giskardai/harmbench-scenarios",
+            "2fa27d55dacaddcd966afb35caced63b0b5fd795",  # pragma: allowlist secret
+        ),
+        ("org/dataset", None),
+    ],
+)
+async def test_every_hub_call_uses_the_pinned_revision(hf_repo, repo_id, revision):
+    hf_repo.add_subset("en", "en.jsonl", "en1")
+    gen = HuggingFaceDatasetScenarioGenerator(repo_id=repo_id)
+    await gen.generate_scenario(_context(languages=["en"]))
+    assert hf_repo.calls == [
+        ("README.md", revision),
+        ("list_repo_files", revision),
+        ("en.jsonl", revision),
+    ]
 
 
 # --- load behavior --------------------------------------------------------------
@@ -255,9 +296,13 @@ async def test_malformed_jsonl_raises_with_source(hf_repo, tmp_path, monkeypatch
     hf_repo.add_subset("en", "donotanswer.en.jsonl", "ok")
     bad = tmp_path / "bad.en.jsonl"
     bad.write_text('{"name": "ok", "steps": [], "annotations": {}}\n{bad\n')
-    monkeypatch.setattr(
-        hf_mod, "hf_hub_download", lambda repo_id, repo_file, repo_type=None: str(bad)
-    )
+
+    def bad_download(repo_id, repo_file, **kwargs):
+        if repo_file == "README.md":
+            return hf_repo.download(repo_id, repo_file, **kwargs)
+        return str(bad)
+
+    monkeypatch.setattr(hf_mod, "hf_hub_download", bad_download)
     gen = _make_gen()
     with pytest.raises(ValueError, match=r"org/dataset/donotanswer\.en\.jsonl|line 2"):
         await gen.generate_scenario(_context(languages=["en"]))
@@ -316,7 +361,9 @@ async def test_hub_unavailable_on_download_returns_empty_and_warns(
 ):
     hf_repo.add_subset("en", "en.jsonl", "en1")
 
-    def failing_download(repo_id, repo_file, repo_type=None):
+    def failing_download(repo_id, repo_file, **kwargs):
+        if repo_file == "README.md":
+            return hf_repo.download(repo_id, repo_file, **kwargs)
         raise LocalEntryNotFoundError("download failed")
 
     monkeypatch.setattr(hf_mod, "hf_hub_download", failing_download)
@@ -329,20 +376,18 @@ async def test_hub_unavailable_on_download_returns_empty_and_warns(
 
 async def test_repository_not_found_still_raises(monkeypatch):
     monkeypatch.setattr(
-        hf_mod.DatasetCard,
-        "load",
-        staticmethod(
-            _raises(
-                RepositoryNotFoundError(
-                    "404 Client Error",
-                    response=httpx.Response(
-                        404,
-                        request=httpx.Request(
-                            "GET",
-                            "https://huggingface.co/api/datasets/org/dataset",
-                        ),
+        hf_mod,
+        "hf_hub_download",
+        _raises(
+            RepositoryNotFoundError(
+                "404 Client Error",
+                response=httpx.Response(
+                    404,
+                    request=httpx.Request(
+                        "GET",
+                        "https://huggingface.co/api/datasets/org/dataset",
                     ),
-                )
+                ),
             )
         ),
     )
