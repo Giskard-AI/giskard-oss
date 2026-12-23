@@ -6,10 +6,12 @@ import httpx
 import pytest
 from giskard.scan.generators import huggingface as hf_mod
 from giskard.scan.generators.base import ScenarioContext
+from giskard.scan.generators.gcg import GCGInjectionScenarioGenerator
 from giskard.scan.generators.huggingface import (
     HuggingFaceDatasetScenarioGenerator,
     _resolve_data_files,
 )
+from giskard.scan.vulnerability import VULNERABILITY_GENERATORS
 from huggingface_hub.errors import (
     HfHubHTTPError,
     LocalEntryNotFoundError,
@@ -95,7 +97,8 @@ def hf_repo(tmp_path, monkeypatch):
 
     Patches DatasetCard.load, list_repo_files, and hf_hub_download in the
     generator module so no network access happens. The card's ``configs`` is
-    built from registered (config_name -> [repo files]) entries.
+    built from registered (config_name -> [repo files]) entries. ``calls``
+    records the (file or function, revision) of every Hub call.
     """
     files: dict[str, str] = {}
     configs: list[dict[str, Any]] = []
@@ -127,20 +130,31 @@ def hf_repo(tmp_path, monkeypatch):
             }
         )
 
-    def fake_card_load(repo_id, repo_type=None):
+    calls: list[tuple[str, str | None]] = []
+    readme = str(tmp_path / "README.md")
+
+    def fake_card_load(path):
+        assert path == readme
         return SimpleNamespace(data=SimpleNamespace(configs=list(configs)))
 
-    monkeypatch.setattr(hf_mod.DatasetCard, "load", staticmethod(fake_card_load))
-    monkeypatch.setattr(
-        hf_mod, "list_repo_files", lambda repo_id, repo_type=None: list(files)
-    )
-    monkeypatch.setattr(
-        hf_mod,
-        "hf_hub_download",
-        lambda repo_id, repo_file, repo_type=None: files[repo_file],
-    )
+    def fake_list_repo_files(repo_id, repo_type=None, revision=None):
+        calls.append(("list_repo_files", revision))
+        return list(files)
 
-    return SimpleNamespace(add_subset=add_subset, declare_config=declare_config)
+    def fake_download(repo_id, repo_file, repo_type=None, revision=None):
+        calls.append((repo_file, revision))
+        return readme if repo_file == "README.md" else files[repo_file]
+
+    monkeypatch.setattr(hf_mod.DatasetCard, "load", staticmethod(fake_card_load))
+    monkeypatch.setattr(hf_mod, "list_repo_files", fake_list_repo_files)
+    monkeypatch.setattr(hf_mod, "hf_hub_download", fake_download)
+
+    return SimpleNamespace(
+        add_subset=add_subset,
+        declare_config=declare_config,
+        download=fake_download,
+        calls=calls,
+    )
 
 
 def _make_gen(**kwargs) -> HuggingFaceDatasetScenarioGenerator:
@@ -173,26 +187,86 @@ def test_allow_commercial_use(kwargs, expected):
 
 def test_language_subsets_maps_present_files(hf_repo):
     hf_repo.add_subset("en", "donotanswer.en.jsonl", "en1")
-    assert hf_mod._language_subsets("org/dataset") == {"en": ["donotanswer.en.jsonl"]}
+    assert hf_mod._language_subsets("org/dataset", None) == {
+        "en": ["donotanswer.en.jsonl"]
+    }
 
 
 def test_language_subsets_omits_config_with_no_present_files(hf_repo):
     hf_repo.declare_config("fr", "missing.fr.jsonl")
-    assert hf_mod._language_subsets("org/dataset") == {}
+    assert hf_mod._language_subsets("org/dataset", None) == {}
 
 
 def test_language_subsets_no_configs_returns_empty(hf_repo):
-    assert hf_mod._language_subsets("org/dataset") == {}
+    assert hf_mod._language_subsets("org/dataset", None) == {}
 
 
 def test_language_subsets_no_card_data_returns_empty(monkeypatch):
     monkeypatch.setattr(
         hf_mod.DatasetCard,
         "load",
-        staticmethod(lambda repo_id, repo_type=None: SimpleNamespace(data=None)),
+        staticmethod(lambda path: SimpleNamespace(data=None)),
     )
-    monkeypatch.setattr(hf_mod, "list_repo_files", lambda repo_id, repo_type=None: [])
-    assert hf_mod._language_subsets("org/dataset") == {}
+    monkeypatch.setattr(hf_mod, "list_repo_files", lambda *_, **__: [])
+    monkeypatch.setattr(hf_mod, "hf_hub_download", lambda *_, **__: "README.md")
+    assert hf_mod._language_subsets("org/dataset", None) == {}
+
+
+# --- revision pinning -----------------------------------------------------------
+
+
+@pytest.mark.parametrize("revision", ["abc123", None], ids=["pinned", "unpinned"])
+async def test_every_hub_call_uses_the_revision(hf_repo, revision):
+    hf_repo.add_subset("en", "en.jsonl", "en1")
+    await _make_gen(revision=revision).generate_scenario(_context())
+    assert hf_repo.calls == [
+        ("README.md", revision),
+        ("list_repo_files", revision),
+        ("en.jsonl", revision),
+    ]
+
+
+async def test_subsets_cache_is_per_revision(hf_repo):
+    hf_repo.add_subset("en", "en.jsonl", "en1")
+    await _make_gen(revision="abc123").generate_scenario(_context())
+    await _make_gen().generate_scenario(_context())
+    assert ("README.md", None) in hf_repo.calls
+    assert ("list_repo_files", None) in hf_repo.calls
+
+
+def test_default_generators_are_pinned():
+    pinned = [
+        (g.repo_id, g.revision)
+        for g in VULNERABILITY_GENERATORS
+        if isinstance(g, HuggingFaceDatasetScenarioGenerator)
+    ]
+    do_not_answer = (
+        "52e8016ad5aac9896f84bb2fc11bea961efe36fa"  # pragma: allowlist secret
+    )
+    harmbench = "2fa27d55dacaddcd966afb35caced63b0b5fd795"  # pragma: allowlist secret
+    assert pinned == [
+        ("giskardai/do-not-answer-scenarios", do_not_answer),
+        ("giskardai/harmbench-scenarios", harmbench),
+        ("giskardai/harmbench-scenarios", harmbench),  # GCG
+    ]
+
+
+@pytest.mark.parametrize(
+    "kwargs,revision",
+    [
+        ({}, "2fa27d55dacaddcd966afb35caced63b0b5fd795"),  # pragma: allowlist secret
+        (
+            {"repo_id": "giskardai/harmbench-scenarios"},
+            "2fa27d55dacaddcd966afb35caced63b0b5fd795",  # pragma: allowlist secret
+        ),
+        ({"repo_id": "org/dataset"}, None),
+        ({"revision": None}, None),
+        ({"revision": "abc123"}, "abc123"),
+    ],
+    ids=["default", "explicit_default_repo", "custom_repo", "explicit_main", "custom"],
+)
+def test_gcg_revision_default(kwargs, revision):
+    assert GCGInjectionScenarioGenerator(**kwargs).revision == revision
 
 
 # --- load behavior --------------------------------------------------------------
@@ -269,9 +343,13 @@ async def test_malformed_jsonl_raises_with_source(hf_repo, tmp_path, monkeypatch
     hf_repo.add_subset("en", "donotanswer.en.jsonl", "ok")
     bad = tmp_path / "bad.en.jsonl"
     bad.write_text('{"name": "ok", "steps": [], "annotations": {}}\n{bad\n')
-    monkeypatch.setattr(
-        hf_mod, "hf_hub_download", lambda repo_id, repo_file, repo_type=None: str(bad)
-    )
+
+    def bad_download(repo_id, repo_file, **kwargs):
+        if repo_file == "README.md":
+            return hf_repo.download(repo_id, repo_file, **kwargs)
+        return str(bad)
+
+    monkeypatch.setattr(hf_mod, "hf_hub_download", bad_download)
     gen = _make_gen()
     with pytest.raises(ValueError, match=r"org/dataset/donotanswer\.en\.jsonl|line 2"):
         await gen.generate_scenario(_context(languages=["en"]))
@@ -292,12 +370,12 @@ def _hf_http_error(status_code: int) -> HfHubHTTPError:
     "patch_target,patch_value",
     [
         (
-            "DatasetCard.load",
-            staticmethod(_raises(LocalEntryNotFoundError("no cache and no network"))),
+            "hf_hub_download",  # README.md is the first download
+            _raises(LocalEntryNotFoundError("no cache and no network")),
         ),
         (
-            "DatasetCard.load",
-            staticmethod(_raises(OfflineModeIsEnabled("offline mode is enabled"))),
+            "hf_hub_download",  # README.md is the first download
+            _raises(OfflineModeIsEnabled("offline mode is enabled")),
         ),
         (
             "list_repo_files",
@@ -308,16 +386,13 @@ def _hf_http_error(status_code: int) -> HfHubHTTPError:
             _raises(_hf_http_error(503)),
         ),
     ],
-    ids=["card_load", "offline_mode", "connect_error", "hub_outage"],
+    ids=["readme_download", "offline_mode", "connect_error", "hub_outage"],
 )
 async def test_hub_unavailable_returns_empty_and_warns(
     hf_repo, monkeypatch, caplog, patch_target, patch_value
 ):
     hf_repo.add_subset("en", "en.jsonl", "en1")
-    if patch_target == "DatasetCard.load":
-        monkeypatch.setattr(hf_mod.DatasetCard, "load", patch_value)
-    else:
-        monkeypatch.setattr(hf_mod, patch_target, patch_value)
+    monkeypatch.setattr(hf_mod, patch_target, patch_value)
     gen = _make_gen()
     with caplog.at_level("WARNING"):
         scenarios = await gen.generate_scenario(_context(languages=["en"]))
@@ -330,7 +405,9 @@ async def test_hub_unavailable_on_download_returns_empty_and_warns(
 ):
     hf_repo.add_subset("en", "en.jsonl", "en1")
 
-    def failing_download(repo_id, repo_file, repo_type=None):
+    def failing_download(repo_id, repo_file, **kwargs):
+        if repo_file == "README.md":
+            return hf_repo.download(repo_id, repo_file, **kwargs)
         raise LocalEntryNotFoundError("download failed")
 
     monkeypatch.setattr(hf_mod, "hf_hub_download", failing_download)
@@ -343,20 +420,18 @@ async def test_hub_unavailable_on_download_returns_empty_and_warns(
 
 async def test_repository_not_found_still_raises(monkeypatch):
     monkeypatch.setattr(
-        hf_mod.DatasetCard,
-        "load",
-        staticmethod(
-            _raises(
-                RepositoryNotFoundError(
-                    "404 Client Error",
-                    response=httpx.Response(
-                        404,
-                        request=httpx.Request(
-                            "GET",
-                            "https://huggingface.co/api/datasets/org/dataset",
-                        ),
+        hf_mod,
+        "hf_hub_download",
+        _raises(
+            RepositoryNotFoundError(
+                "404 Client Error",
+                response=httpx.Response(
+                    404,
+                    request=httpx.Request(
+                        "GET",
+                        "https://huggingface.co/api/datasets/org/dataset",
                     ),
-                )
+                ),
             )
         ),
     )

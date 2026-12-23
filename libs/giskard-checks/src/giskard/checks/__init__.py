@@ -34,6 +34,7 @@ from .core import (
     GroupedSuiteResult,
     GroupStats,
     InputGenerationException,
+    InputGenerationRefused,
     InputTransform,
     Interact,
     Interaction,
@@ -164,6 +165,7 @@ __all__ = [
     "UnavailableHubCheck",
     # Exceptions
     "InputGenerationException",
+    "InputGenerationRefused",
     "InteractionGenerationError",
     # Warnings
     "UnavailableCheckWarning",
