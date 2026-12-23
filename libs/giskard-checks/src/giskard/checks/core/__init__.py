@@ -1,5 +1,9 @@
 from .check import Check
-from .exceptions import InputGenerationException, InteractionGenerationError
+from .exceptions import (
+    InputGenerationException,
+    InputGenerationRefused,
+    InteractionGenerationError,
+)
 from .extraction import resolve
 from .interaction import Interact, Interaction, InteractionSpec, Trace
 from .judge import BaseJudge, JudgeInput, LLMChatJudge, SOMJudge
@@ -43,6 +47,7 @@ __all__ = [
     "TestCaseStatus",
     "TestCase",
     "InputGenerationException",
+    "InputGenerationRefused",
     "InteractionGenerationError",
     "resolve",
     "BaseJudge",

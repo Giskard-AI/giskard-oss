@@ -105,9 +105,10 @@ class Scenario[InputType, OutputType, TraceType: Trace](BaseModel):  # pyright: 
     Unlike ``Check``, ``Scenario`` deliberately does **not** set
     ``extra="forbid"``. Scenarios are parsed from JSONL hosted in remote
     Hugging Face dataset repositories (see ``HuggingFaceDatasetScenarioGenerator``
-    in ``giskard-scan``), which release independently of this package. Forbidding
-    extras would make any field added upstream an instant hard failure for every
-    already-installed version, so tolerating unknown keys is the correct policy
+    in ``giskard-scan``). User datasets release independently of this package,
+    while the pinned default datasets reach users through a package release.
+    Forbidding extras would make any field added upstream an instant hard failure
+    for every already-installed version, so tolerating unknown keys is the correct policy
     at this boundary. Strictness stays where the input is user-authored, such as
     ``Check``. Note that unknown keys are silently dropped: scenario metadata
     that must survive parsing belongs in ``annotations``, not at the top level.
