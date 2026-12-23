@@ -21,6 +21,9 @@ class Groundedness[InputType, OutputType, TraceType: Trace](  # pyright: ignore[
     Uses an LLM to determine if an answer is properly supported by
     the provided context documents.
 
+    An empty context (``""`` or ``[]``) is not an error: the judge is still
+    called, with an empty context, and decides the result.
+
     Attributes
     ----------
     answer : str | MISSING

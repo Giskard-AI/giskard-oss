@@ -1,5 +1,9 @@
 from .check import Check
-from .exceptions import InputGenerationException, InteractionGenerationError
+from .exceptions import (
+    InputGenerationException,
+    InputGenerationRefused,
+    InteractionGenerationError,
+)
 from .extraction import resolve
 from .input_transform import (
     InputTransform,
@@ -51,6 +55,7 @@ __all__ = [
     "TestCaseStatus",
     "TestCase",
     "InputGenerationException",
+    "InputGenerationRefused",
     "InteractionGenerationError",
     "resolve",
     "BaseJudge",
