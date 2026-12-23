@@ -27,7 +27,7 @@ from .base import (
 logger = logging.getLogger(__name__)
 
 
-def _payload(scenario: Scenario[Any, Any, Trace[Any, Any]]) -> str:
+def payload(scenario: Scenario[Any, Any, Trace[Any, Any]]) -> str:
     """The first interaction's source prompt, as text."""
     first = scenario.steps[0].interacts[0]
     return str(getattr(getattr(first, "inputs", None), "inputs", ""))
@@ -135,7 +135,7 @@ class TransformedScenarioGenerator(ScenarioGenerator):
             context, n_sources, rng, target_mode
         )
         if self.ascii_only:
-            sources = [s for s in sources if _payload(s).isascii()]
+            sources = [s for s in sources if payload(s).isascii()]
         out = [
             self._wrap(s, int(rng.integers(2**32)), k if self.variants > 1 else None)
             for s in sources
@@ -189,7 +189,7 @@ class TransformedScenarioGenerator(ScenarioGenerator):
         if not (isinstance(rule, str) and "{payload}" in rule):
             return check
         return check.model_copy(
-            update={"rule": rule.replace("{payload}", _payload(scenario))}
+            update={"rule": rule.replace("{payload}", payload(scenario))}
         )
 
     def _wrap_interact(self, interact: Any, seed: int) -> Interact[Any, Any, Any]:
