@@ -133,7 +133,7 @@ def test_sections_have_title_rules_and_summary():
 
 def test_check_name_and_message_on_separate_lines():
     lines = _report(_suite_result()).splitlines()
-    i = next(i for i, ln in enumerate(lines) if ln.strip() == "Eq")
+    i = next(i for i, ln in enumerate(lines) if ln.strip() == "✗ Eq")
     assert "second line" in "\n".join(lines[i + 1 : i + 4])
 
 
@@ -302,3 +302,41 @@ def test_capped_errors_section_stays_visible(monkeypatch: pytest.MonkeyPatch):
 )
 def test_rate_text_is_100_only_without_failures(passed: int, failed: int, text: str):
     assert GroupStats(passed=passed, failed=failed).rate_text == text
+
+
+def _plain(renderable: Any) -> str:
+    console = Console(record=True, width=100, force_terminal=False)
+    renderable.print_report(console)
+    return console.export_text()
+
+
+def test_standalone_scenario_lists_every_check_and_the_trace():
+    scenario = _scenario("one", [_ok("tone"), _bad("why", "grounded")])
+    scenario = scenario.model_copy(update={"multiple_runs": 3, "runs_executed": 2})
+    out = _plain(scenario)
+    assert "✗ one  5ms  runs: 2/3" in out
+    assert "✗ grounded" in out and "why" in out
+    assert "✓ tone" in out
+    assert "Interaction 1" in out
+    # the suite report keeps only what failed
+    assert "✓ tone" not in _report(
+        SuiteResult(results=[scenario], duration_ms=1), show_traces="none"
+    )
+
+
+def test_standalone_passed_scenario_still_shows_checks_and_trace():
+    out = _plain(_scenario("fine", [_ok("tone"), _ok("language")]))
+    assert "✓ tone · ✓ language" in out
+    assert "runs:" not in out
+    assert "Interaction 1" in out
+
+
+def test_standalone_test_case_and_check_share_the_scenario_layout():
+    step = TestCaseResult(results=[_bad("why", "grounded")], duration_ms=1)
+    assert _plain(step).split() == _plain(step.results[0]).split()
+    assert "no checks" in _plain(TestCaseResult(results=[], duration_ms=1))
+
+
+def test_print_report_sanitizes_a_single_result():
+    out = _plain(_bad("evil\x1b]0;title\x07"))
+    assert "\x1b" not in out and "\x07" not in out

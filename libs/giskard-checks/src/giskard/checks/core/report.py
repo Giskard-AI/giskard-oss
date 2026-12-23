@@ -1,9 +1,8 @@
-"""Shared Rich renderer for suite reports.
+"""Rich layout of every result: check, test case, scenario and suite.
 
-The pieces are independent renderables so a live run can stream them: one line
-per scenario (:func:`scenario_line`), one end-section entry per scenario
-(:func:`scenario_entry`), and the summary (:func:`suite_summary`).
-:func:`suite_report` stitches them together for ``SuiteResult.print_report``.
+Result classes expose ``__rich_console__`` and delegate to the ``render_*``
+function here; a parent calls its child's renderer instead of formatting it.
+The suite pieces are independent renderables so a live run can stream them.
 """
 
 import logging
@@ -21,7 +20,13 @@ from rich.text import Text
 from .protocols import RichConsoleProtocol, RichProtocol
 
 if TYPE_CHECKING:
-    from .result import ScenarioResult, SuiteResult, TestCaseResult
+    from .result import (
+        CheckResult,
+        ScenarioResult,
+        SuiteResult,
+        TestCaseError,
+        TestCaseResult,
+    )
 
 ShowTraces = Literal["none", "failed", "all"]
 
@@ -235,40 +240,73 @@ def _trace_renderable(trace: Any) -> RenderableType:
     return Text(repr(trace))
 
 
-def _step_lines(step: "TestCaseResult") -> Iterator[RenderableType]:
+def _check_label(check: "CheckResult") -> Text:
+    glyph, style = _GLYPHS[check.status.value]
+    return Text.assemble((f"{glyph} ", style), _check_name(check))
+
+
+def render_check(check: "CheckResult") -> RenderableType:
+    """Glyph and name, plus the full message when the check failed or errored."""
+    label = _check_label(check)
+    if not (check.failed or check.errored):
+        return label
+    label.stylize("bold")
+    return Group(label, Padding(Text(check.message or "no message"), (0, 0, 1, 2)))
+
+
+def render_error(error: "TestCaseError") -> RenderableType:
+    """Summary of an execution error and the frame that raised it."""
+    summary = Text(error.summary(), style="yellow")
+    frame = _last_frame(error.traceback)
+    return Group(summary, Text(frame, style="dim")) if frame else summary
+
+
+def render_test_case(
+    step: "TestCaseResult", *, show_passed: bool = True
+) -> RenderableType:
+    """Error, then failed checks, then (``show_passed``) the others on one line."""
+    parts: list[RenderableType] = []
     if step.error is not None:
-        yield Text(step.error.summary(), style="yellow")
-        frame = _last_frame(step.error.traceback)
-        if frame:
-            yield Text(frame, style="dim")
-    for check in step.failures_and_errors:
-        yield Text(_check_name(check), style="bold")
-        yield Padding(Text(check.message or "no message"), (0, 0, 1, 2))
+        parts.append(render_error(step.error))
+    parts.extend(render_check(c) for c in step.failures_and_errors)
+    if show_passed:
+        others = [_check_label(c) for c in step.results if c.passed or c.skipped]
+        if others:
+            parts.append(Text(" · ").join(others))
+        elif not parts:
+            parts.append(Text("no checks", style="dim"))
+    return Group(*parts)
 
 
-def scenario_entry(
-    result: "ScenarioResult[Any]", show_traces: ShowTraces = "failed"
-) -> RenderableType | None:
-    """End-section entry for one scenario, or ``None`` when it has none."""
+def render_scenario(
+    result: "ScenarioResult[Any]", *, show_trace: bool = True, standalone: bool = True
+) -> RenderableType:
+    """Title and test cases, then the trace.
+
+    ``standalone`` adds what the suite report omits or shows on its scenario line:
+    passing checks, duration and runs.
+    """
     status = result.status.value
     problem = status in ("fail", "error")
-    with_trace = show_traces == "all" or (show_traces == "failed" and problem)
-    if not problem and not with_trace:
-        return None
     glyph, style = _GLYPHS[status]
     title = Text(f"{glyph} {result.scenario_name}", style=f"{style} bold")
     tags = [t for t in result.tags if t.startswith("Category:")]
     if problem and tags:
         title.append("  " + " ".join(tags), style="dim")
-    parts: list[RenderableType] = [title]
+    if standalone:
+        title.append(f"  {format_duration(result.duration_ms)}", style="dim")
+        if result.multiple_runs > 1:
+            title.append(
+                f"  runs: {result.runs_executed}/{result.multiple_runs}", style="dim"
+            )
     body: list[RenderableType] = []
-    if problem:
-        for step in result.steps:
-            body.extend(_step_lines(step))
-    if with_trace:
+    if problem or standalone:
+        body.extend(
+            render_test_case(step, show_passed=standalone) for step in result.steps
+        )
+    if show_trace:
         body.append(_trace_renderable(result.final_trace))
-    parts.append(Padding(Group(*body), (0, 0, 0, 2)))
-    return Gutter(Group(*parts, Text("")))
+    return Group(title, Padding(Group(*body), (0, 0, 0, 2)))
 
 
 def status_counts(passed: int, failed: int, errored: int, skipped: int) -> Text:
@@ -366,10 +404,14 @@ def suite_end_section(
             total += 1
             if status != "pass" and max_entries is not None and shown >= max_entries:
                 continue
-            entry = scenario_entry(scenario, show_traces)
-            if entry is not None:
-                entries.append(entry)
-                shown += status != "pass"
+            problem = status != "pass"
+            show_trace = show_traces == "all" or (show_traces == "failed" and problem)
+            if problem or show_trace:
+                entry = render_scenario(
+                    scenario, show_trace=show_trace, standalone=False
+                )
+                entries.append(Gutter(Group(entry, Text(""))))
+                shown += problem
         # A fully capped section keeps its title, so nothing vanishes silently.
         if entries or (status != "pass" and total):
             count = f"{total:,}"

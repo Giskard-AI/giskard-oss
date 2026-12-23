@@ -21,48 +21,25 @@ if TYPE_CHECKING:
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 from rich.console import Console, ConsoleOptions, RenderableType, RenderResult
 from rich.markdown import Markdown
-from rich.markup import escape
 from rich.panel import Panel
-from rich.rule import Rule
 from rich.table import Table
 from rich.text import Text
 
 from ..settings import get_settings
 from .interaction import Trace
-from .protocols import RichConsoleProtocol, RichProtocol
 from .report import (
     BAR_WIDTH,
     Gutter,
     Printable,
     ShowTraces,
     StackedBar,
+    render_check,
+    render_scenario,
+    render_test_case,
     safe_print,
     status_counts,
     suite_report,
 )
-
-STATUS_MAPPING = {
-    "pass": {
-        "color": "green",
-        "title": "✅ PASSED",
-        "symbol": ".",
-    },
-    "error": {
-        "color": "yellow",
-        "title": "⚠️ ERROR",
-        "symbol": "E",
-    },
-    "fail": {
-        "color": "red",
-        "title": "❌ FAILED",
-        "symbol": "F",
-    },
-    "skip": {
-        "color": "gray",
-        "title": "⚠️ SKIPPED",
-        "symbol": "s",
-    },
-}
 
 STATUS_SUMMARY_ORDER: tuple[tuple[str, str], ...] = (
     ("error", "errored"),
@@ -73,24 +50,6 @@ STATUS_SUMMARY_ORDER: tuple[tuple[str, str], ...] = (
 
 
 STATUS_PAST_TENSE: Mapping[str, str] = dict(STATUS_SUMMARY_ORDER)
-
-
-def format_status_count_parts(counts: Mapping[str, int]) -> list[str]:
-    """Build Rich markup fragments for non-zero status counts in summary order."""
-    return [
-        f"[{STATUS_MAPPING[key]['color']} bold]{counts[key]} {label}"
-        f"[/{STATUS_MAPPING[key]['color']} bold]"
-        for key, label in STATUS_SUMMARY_ORDER
-        if counts.get(key)
-    ]
-
-
-def _pluralize(count: int, word: str, plural: str | None = None) -> str:
-    if count == 1:
-        return f"1 {word}"
-    if plural is None:
-        plural = word + "s"
-    return f"{count} {plural}"
 
 
 class CheckStatus(str, Enum):
@@ -125,7 +84,7 @@ class BaseResult(BaseModel, frozen=True):
     def print_report(self, console: Console | None = None) -> None:
         """Format the result as a report."""
         console = console or Console()
-        console.print(self)
+        console.print(Printable(self))  # pyright: ignore[reportArgumentType]
 
 
 class CheckResult(BaseResult, frozen=True):
@@ -247,24 +206,7 @@ class CheckResult(BaseResult, frozen=True):
     def __rich_console__(
         self, console: Console, options: ConsoleOptions
     ) -> RenderResult:
-        status = STATUS_MAPPING[self.status]
-
-        name = (
-            escape(str(self.details["check_name"]))
-            if "check_name" in self.details
-            else "[dim italic]Unnamed check[/dim italic]"
-        )
-
-        if self.status == CheckStatus.FAIL or self.status == CheckStatus.ERROR:
-            details = (
-                escape(self.message)
-                if self.message
-                else "[dim italic]No specific error message provided[/dim italic]"
-            )
-        else:
-            details = ""
-
-        yield f"[{status['color']} bold]{name}[/{status['color']} bold]\t[{status['color']}]{self.status.value.upper()}[/{status['color']}]\t{details}"
+        yield render_check(self)
 
 
 class ScenarioStatus(str, Enum):
@@ -367,28 +309,7 @@ class ScenarioResult[TraceType: Trace](BaseResult, frozen=True):  # pyright: ign
     def __rich_console__(
         self, console: Console, options: ConsoleOptions
     ) -> RenderResult:
-        status = STATUS_MAPPING[self.status]
-        yield Rule(status["title"], style=f"{status['color']} bold")
-
-        for step in self.steps:
-            if step.error is not None:
-                yield step.error.rich_line(status["color"])
-            for result in step.results:
-                yield from result.__rich_console__(console, options)
-
-        yield Rule("Trace", style=f"{status['color']} bold")
-        if isinstance(self.final_trace, RichConsoleProtocol):
-            yield from self.final_trace.__rich_console__(console, options)
-        elif isinstance(self.final_trace, RichProtocol):
-            yield self.final_trace.__rich__()
-        else:
-            yield repr(self.final_trace)
-
-        yield Rule(
-            f"{_pluralize(len(self.steps), 'step')} in {self.duration_ms}ms"
-            f" | runs: {self.runs_executed}/{self.multiple_runs}",
-            style=f"{status['color']} bold",
-        )
+        yield render_scenario(self)
 
 
 class TestCaseStatus(str, Enum):
@@ -412,14 +333,6 @@ class TestCaseError(BaseModel, frozen=True):
         """One-line description: ``<ExceptionType>[ during <phase>]: <message>``."""
         phase = f" during {self.phase}" if self.phase else ""
         return f"{self.exception_type}{phase}: {self.message}"
-
-    def rich_line(self, color: str) -> str:
-        """Rich-markup row rendering this error under a step, in the given color."""
-        return (
-            f"[{color} bold]Test case[/{color} bold]\t"
-            f"[{color}]ERROR[/{color}]\t"
-            f"{escape(self.summary())}"
-        )
 
 
 class TestCaseResult(BaseResult, frozen=True):
@@ -564,27 +477,7 @@ class TestCaseResult(BaseResult, frozen=True):
     def __rich_console__(
         self, console: Console, options: ConsoleOptions
     ) -> RenderResult:
-        status = STATUS_MAPPING[self.status]
-        yield Rule(status["title"], style=f"{status['color']} bold")
-
-        if self.error is not None:
-            yield self.error.rich_line(status["color"])
-
-        for result in self.results:
-            yield from result.__rich_console__(console, options)
-
-        status_counts = {
-            "error": sum(1 for r in self.results if r.errored)
-            + (1 if self.error is not None else 0),
-            "fail": sum(1 for r in self.results if r.failed),
-            "skip": sum(1 for r in self.results if r.skipped),
-            "pass": sum(1 for r in self.results if r.passed),
-        }
-        subtitle = ", ".join(format_status_count_parts(status_counts)) + (
-            f" in {self.duration_ms}ms"
-        )
-
-        yield Rule(subtitle, style=f"{status['color']} bold")
+        yield render_test_case(self)
 
 
 class SuiteResult(BaseResult, frozen=True):

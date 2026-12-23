@@ -70,6 +70,10 @@ in-place upgrade of the v2 API.
   per scenario, `Passed` / `Failures` / `Errors` sections and a summary with a stacked
   status bar (passed, failed, errored, skipped) and the pass rate. Token
   usage, LLM turns, tool calls and per-check metric lines are no longer shown.
+- **Single results use the same layout.** `ScenarioResult`, `TestCaseResult`
+  and `CheckResult` print like their entry in the suite report, and a single
+  result also names its passing checks. The banner rules and step count are
+  gone. JUnit `system-out` changes with it.
 - **`print_report(show_traces=...)`** selects which scenarios get their trace
   in the end section: `"none"`, `"failed"` (default) or `"all"`.
 - **`Suite.run(show_traces=...)` takes the same values.** `verbose=False`
