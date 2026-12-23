@@ -259,6 +259,23 @@ async def test_run_raises_clear_error_on_empty_choices(fake_backend):
     assert "empty choices" in str(exc.value.exception)
 
 
+async def test_provider_content_filter_becomes_model_refusal(fake_backend):
+    from any_llm.exceptions import ContentFilterError
+    from giskard.agents import LLMGenerator
+    from giskard.agents.errors import ModelRefusalError, WorkflowError
+
+    def blocked():
+        raise ContentFilterError("flagged", provider_name="azure")
+
+    fake_backend.reply = blocked
+
+    with pytest.raises(WorkflowError) as exc:
+        await LLMGenerator(model="openai/m").chat("ping").run()
+    refusal = exc.value.__cause__
+    assert isinstance(refusal, ModelRefusalError)
+    assert refusal.model == "openai/m"
+
+
 async def test_complete_sends_tools_as_function_dicts_and_only_set_params(
     fake_backend,
 ):
