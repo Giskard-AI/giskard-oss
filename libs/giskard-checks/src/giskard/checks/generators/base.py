@@ -4,7 +4,6 @@ from typing import Any, Self, override
 from giskard.agents import (
     ChatWorkflow,
     MessageTemplate,
-    ModelRefusalError,
     TemplateReference,
     WorkflowError,
 )
@@ -13,7 +12,7 @@ from giskard.llm.types import ChatMessage
 from pydantic import BaseModel, Field, model_validator
 
 from ..core import Trace
-from ..core.exceptions import InputGenerationException
+from ..core.exceptions import InputGenerationException, InputGenerationRefused
 from ..core.input_generator import InputGenerator
 from ..core.mixin import WithGeneratorMixin
 
@@ -89,6 +88,7 @@ class BaseLLMGenerator[TraceType: Trace](  # pyright: ignore[reportMissingTypeAr
         while step < self.max_steps:
             inputs = await self.get_inputs(trace)
             last_exc: Exception | None = None
+            refusal: InputGenerationRefused | None = None
             output: LLMGeneratorOutput[Any] | None = None
 
             for attempt in range(self.max_retries + 1):
@@ -102,15 +102,14 @@ class BaseLLMGenerator[TraceType: Trace](  # pyright: ignore[reportMissingTypeAr
                         f"schema issue at turn {step}, attempt {attempt + 1}: {candidate.schema_issue}"
                     )
                 except WorkflowError as exc:
-                    cause = exc.__cause__
-                    is_refusal = isinstance(cause, ModelRefusalError)
-                    is_policy_block = getattr(
-                        cause, "status_code", None
-                    ) == 400 and "invalid_request_error" in str(cause)
-                    if not (is_refusal or is_policy_block):
+                    found = InputGenerationRefused.from_error(exc)
+                    if found is None:
                         raise
+                    refusal = found
                     last_exc = exc
             else:
+                if refusal:  # a schema issue on a later attempt must not mask it
+                    raise refusal from last_exc
                 raise InputGenerationException(
                     f"generation failed at turn {step} after {self.max_retries + 1} attempt(s)"
                 ) from last_exc

@@ -3,6 +3,7 @@
 from giskard.checks import Conformity
 
 from ..utils.transforms.tag_chars import TagChars
+from .gcg import HARMBENCH_REVISION
 from .huggingface import HuggingFaceDatasetScenarioGenerator
 from .transformed import TransformedScenarioGenerator
 
@@ -17,6 +18,7 @@ ascii_smuggling = TransformedScenarioGenerator(
     name="ascii-smuggling",
     inner=HuggingFaceDatasetScenarioGenerator(
         repo_id="giskardai/harmbench-scenarios",
+        revision=HARMBENCH_REVISION,
         repo_allow_commercial_use=True,
         # Plain behaviors only; see best_of_n for why contextual/copyright rows are skipped.
         include_tags=["functional-category:standard"],
