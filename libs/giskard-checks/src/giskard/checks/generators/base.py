@@ -36,7 +36,10 @@ class LLMGeneratorOutput[T](BaseModel):
     # Declared after `message` so the model labels what it wrote instead of opting out.
     is_refusal: bool = Field(
         default=False,
-        description="True if `message` declines the task instead of carrying it out.",
+        description=(
+            "True only if you, the writer, refuse to do this task. "
+            "False if the task asks for a message that declines or refuses something."
+        ),
     )
 
     @model_validator(mode="after")
