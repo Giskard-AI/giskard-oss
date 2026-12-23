@@ -32,6 +32,7 @@ from .interaction import Trace
 from .protocols import RichConsoleProtocol, RichProtocol
 from .report import (
     BAR_WIDTH,
+    Gutter,
     Printable,
     ShowTraces,
     StackedBar,
@@ -748,6 +749,20 @@ class SuiteResult(BaseResult, frozen=True):
         view = _ReportView(self, show_traces, table)
         # One at a time, so a renderable that fails only loses itself.
         for renderable in view.renderables():
+            safe_print(console, renderable)
+
+    def print_breakdown(
+        self, console: Console | None = None, group_by: str | None = None
+    ) -> None:
+        """Print what ``Suite.run(verbose=True)`` leaves out of its report.
+
+        That is the per-group pass-rate table (when ``group_by`` is set) and the
+        recommendation. Use :meth:`print_report` for the whole report.
+        """
+        console = console or Console()
+        if group_by is not None:
+            safe_print(console, Gutter(self.group_by(group_by).table(), top=1))
+        for renderable in _recommendation_renderables(self.recommendation):
             safe_print(console, renderable)
 
     def __rich_console__(
