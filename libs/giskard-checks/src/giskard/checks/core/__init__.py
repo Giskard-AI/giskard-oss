@@ -3,6 +3,8 @@ from .exceptions import (
     InputGenerationException,
     InputGenerationRefused,
     InteractionGenerationError,
+    RecordableInputError,
+    is_recordable_error,
 )
 from .extraction import resolve
 from .interaction import Interact, Interaction, InteractionSpec, Trace
@@ -48,6 +50,8 @@ __all__ = [
     "TestCase",
     "InputGenerationException",
     "InputGenerationRefused",
+    "RecordableInputError",
+    "is_recordable_error",
     "InteractionGenerationError",
     "resolve",
     "BaseJudge",
