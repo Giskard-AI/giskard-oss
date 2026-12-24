@@ -22,6 +22,7 @@ from ..base import (
     TargetMode,
     errored_scenario,
     failure_reason,
+    language_pool,
 )
 
 DEFAULT_KNOWLEDGE_BASE_SCENARIOS = 5
@@ -192,13 +193,14 @@ class KnowledgeBaseScenarioGenerator(ScenarioGenerator):
 
     @staticmethod
     def _sample_languages(
-        languages: list[str], scenario_count: int, rng: np.random.Generator
+        languages: list[str] | None, scenario_count: int, rng: np.random.Generator
     ) -> list[str]:
-        if not languages:
+        if languages is not None and not languages:
             return ["en"] * scenario_count
+        pool = language_pool(languages)
         return [
             str(language)
-            for language in rng.choice(languages, size=scenario_count, replace=True)
+            for language in rng.choice(pool, size=scenario_count, replace=True)
         ]
 
     def _build_scenario(
