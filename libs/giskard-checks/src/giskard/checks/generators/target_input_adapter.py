@@ -19,7 +19,8 @@ class TargetInputAdapter[TraceType: Trace](  # pyright: ignore[reportMissingType
     ``inputs`` takes whatever ``Interact.inputs`` takes and yields ``str``. Each
     text is passed on unchanged for a ``str`` (or unknown) target, and placed in
     a valid instance through an LLM-written, schema-only template for a
-    ``BaseModel`` target. The LLM never sees the text.
+    ``BaseModel`` target. The LLM never sees the text. Empty text is passed on
+    like any other.
 
     Attributes
     ----------
@@ -43,8 +44,6 @@ class TargetInputAdapter[TraceType: Trace](  # pyright: ignore[reportMissingType
         return _load_inputs(value, handler)
 
     async def _bind(self, text: str, input_type: type[Any] | None) -> Any:
-        if not text:
-            raise ValueError("Cannot bind empty text to the target input")
         if input_type is None or input_type is str:
             return text
         if not (isinstance(input_type, type) and issubclass(input_type, BaseModel)):
@@ -75,8 +74,6 @@ class TargetInputAdapter[TraceType: Trace](  # pyright: ignore[reportMissingType
 
         Raises
         ------
-        ValueError
-            If a text value is empty.
         TypeError
             If ``input_type`` is neither ``str`` nor a ``BaseModel`` subclass.
         """
