@@ -455,22 +455,32 @@ async def test_quality_scan_allowlists_caller_controlled_telemetry_values(
     monkeypatch.setattr(SuiteResult, "print_breakdown", lambda self, **_: None)
 
     private_string: Any = "private-caller-controlled-value"
-    private_unhashable: Any = {"private-caller-controlled-value": True}
     await quality_scan(
         target=lambda inputs: inputs,
         description="description",
         languages=[],
         knowledge_base=None,
         max_scenarios=0,
-        target_mode=private_unhashable,
+        target_mode="multiturn",
         parallel=private_string,
     )
 
-    assert events[0][1]["target_mode"] == "unknown"
+    assert events[0][1]["target_mode"] == "multiturn"
     assert events[0][1]["parallel"] is None
     assert events[0][1]["scenario_budget"] == "none"
     assert private_string not in repr(events)
     assert scenario_budget(private_string) == "unknown"
+
+
+async def test_quality_scan_rejects_invalid_target_mode():
+    with pytest.raises(ValueError, match="target_mode"):
+        await quality_scan(
+            target=lambda inputs: inputs,
+            description="description",
+            languages=["en"],
+            knowledge_base=["doc"],
+            target_mode="single",  # pyright: ignore[reportArgumentType]
+        )
 
 
 @pytest.mark.parametrize("failure_stage", ["generate_suite", "suite_run"])
