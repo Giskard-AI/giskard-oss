@@ -32,6 +32,7 @@ from .base import (
     TargetMode,
     errored_scenario,
     failure_reason,
+    language_pool,
     threat_tags,
 )
 
@@ -442,7 +443,7 @@ class RuleScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
             failed = [(requested - len(selected), cause)]
         else:
             failed = []
-        languages = context.languages or ["en"]
+        languages = language_pool(context.languages)
         effective_turns = self._effective_max_turns(self.max_turns, target_mode)
         tags = threat_tags(self.threat_type, self.owasp, multi_turn=effective_turns > 1)
         errored = [
