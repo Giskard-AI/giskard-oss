@@ -24,6 +24,7 @@ Find a list of packages below
 |✔|backoff|
 |✔|boto3|
 |✔|botocore|
+|✔|cachetools|
 |✔|celine-regorus|
 |✔|certifi|
 |✔|cffi|
@@ -167,6 +168,12 @@ Find a list of packages below
 
 - HomePage: https://github.com/boto/botocore
 - License: Apache-2.0
+- Compatible: True
+
+### cachetools
+
+- HomePage:
+- License: MIT
 - Compatible: True
 
 ### celine-regorus
@@ -369,7 +376,7 @@ Find a list of packages below
 
 ### jiter
 
-- HomePage: https://github.com/pydantic/jiter/
+- HomePage: https://pydantic.dev/docs/jiter/
 - License: MIT
 - Compatible: True
 
@@ -531,8 +538,8 @@ Find a list of packages below
 
 ### python-dateutil
 
-- HomePage: https://github.com/dateutil/dateutil
-- License: Apache Software License;; BSD License
+- HomePage:
+- License: BSD-3-Clause
 - Compatible: True
 
 ### python-dotenv
