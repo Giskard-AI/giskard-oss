@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 from collections.abc import Iterable
 from pathlib import Path
@@ -115,6 +116,27 @@ class ScenarioGenerator(BaseModel):
 _DATA_DIR = Path(__file__).parent / "data"
 
 
+def _rewrite_legacy_inputs(node: Any) -> Any:
+    """Turn published ``dataset_input`` rows into ``target_input_adapter``.
+
+    The Hugging Face datasets still serialize every input as
+    ``{"kind": "dataset_input", "prompt": p, "generator": g}``. Delete this
+    together with ``DatasetInputGenerator`` once the datasets are republished.
+    """
+    if isinstance(node, list):
+        return [_rewrite_legacy_inputs(v) for v in node]
+    if not isinstance(node, dict):
+        return node
+    node = {k: _rewrite_legacy_inputs(v) for k, v in node.items()}
+    if node.get("kind") == "dataset_input" and "prompt" in node:
+        return {
+            "kind": "target_input_adapter",
+            "inputs": node["prompt"],
+            "generator": node.get("generator"),
+        }
+    return node
+
+
 class BaseDatasetScenarioGenerator(ScenarioGenerator):
     """Base class for dataset scenario generators.
 
@@ -123,14 +145,25 @@ class BaseDatasetScenarioGenerator(ScenarioGenerator):
     Attributes:
         tags: Tags applied to every loaded scenario via
             :meth:`~giskard.checks.core.scenario.Scenario.with_tags`.
+        include_tags: Keep only scenarios carrying all of these tags. Applied
+            before sampling down to ``max_scenarios``. Empty keeps everything.
     """
 
     tags: list[str] = Field(default_factory=list)
+    include_tags: list[str] = Field(default_factory=list)
+
+    @property
+    def source_name(self) -> str:
+        """Name of the dataset, stamped on scenarios as ``dataset:<source_name>``."""
+        raise NotImplementedError
 
     def load_scenarios(
         self, description: str, languages: list[str]
     ) -> list[Scenario[Any, Any, Trace[Any, Any]]]:
-        """Load scenarios, annotating each with ``description`` and ``languages``.
+        """Load scenarios, annotating each with ``description``.
+
+        Loaders that know a scenario's language set the ``language`` annotation;
+        :meth:`generate_scenario` assigns a seeded one to the rest.
 
         Returns:
             A list of scenarios.
@@ -141,8 +174,8 @@ class BaseDatasetScenarioGenerator(ScenarioGenerator):
         self,
         lines: Iterable[str],
         description: str,
-        languages: list[str],
         source: str,
+        language: str | None = None,
     ) -> list[Scenario[Any, Any, Trace[Any, Any]]]:
         """Parse JSONL lines into annotated scenarios.
 
@@ -152,8 +185,8 @@ class BaseDatasetScenarioGenerator(ScenarioGenerator):
         Args:
             lines: Iterable of raw JSONL lines (blank lines are skipped).
             description: Forwarded into each scenario's annotations.
-            languages: Forwarded into each scenario's annotations.
             source: Human-readable origin (path or repo file) used in error messages.
+            language: When given, set as the ``language`` annotation.
 
         Returns:
             A list of annotated scenarios.
@@ -164,14 +197,16 @@ class BaseDatasetScenarioGenerator(ScenarioGenerator):
             if not line:
                 continue
             try:
-                scenario = Scenario.model_validate_json(line)
-            except ValidationError as e:
+                scenario = Scenario.model_validate(
+                    _rewrite_legacy_inputs(json.loads(line))
+                )
+            except (ValidationError, json.JSONDecodeError) as e:
                 raise ValueError(f"Malformed JSON in {source}:{line_num}: {e}") from e
             scenario = scenario.with_annotations(
                 {
                     **scenario.annotations,
                     "description": description,
-                    "languages": languages,
+                    **({"language": language} if language else {}),
                 }
             )
             if self.tags:
@@ -212,14 +247,39 @@ class BaseDatasetScenarioGenerator(ScenarioGenerator):
             self.load_scenarios, context.description, context.languages
         )
 
+        # Rows that already carry a ``dataset:`` tag (e.g. ``dataset:harmbench``) keep it.
+        scenarios = [
+            s
+            if any(t.startswith("dataset:") for t in s.tags)
+            else s.with_tags([*s.tags, f"dataset:{self.source_name}"])
+            for s in scenarios
+        ]
+
+        required = set(self.include_tags)
+        scenarios = [s for s in scenarios if required <= set(s.tags)]
+        rng = rng if rng is not None else np.random.default_rng()
+
         max_scenarios = (
             max_scenarios if max_scenarios is not None else _DEFAULT_MAX_SCENARIOS
         )
 
         if max_scenarios < len(scenarios):
-            rng = rng if rng is not None else np.random.default_rng()
             indices = rng.choice(len(scenarios), size=max_scenarios, replace=False)
             scenarios = [scenarios[i] for i in sorted(indices)]
+
+        # Scenarios without a fixed language (bundled, LLM-generated) get one
+        # drawn from the requested languages, so ``language`` is always set.
+        scenarios = [
+            s
+            if "language" in s.annotations
+            else s.with_annotations(
+                {
+                    **s.annotations,
+                    "language": str(rng.choice(context.languages or ["en"])),
+                }
+            )
+            for s in scenarios
+        ]
 
         if target_mode == "singleturn":
             for scenario in scenarios:
@@ -250,8 +310,8 @@ class LocalDatasetScenarioGenerator(BaseDatasetScenarioGenerator):
     """Scenario generator backed by a static JSONL dataset bundled in the package.
 
     Reads scenarios from ``<data_dir>/<dataset_name>.jsonl``, one JSON object
-    per line, and annotates each with the caller-supplied ``description`` and
-    ``languages``.  When ``max_scenarios`` is set and smaller than the dataset
+    per line, and annotates each with the caller-supplied ``description``
+    and a seeded ``language``.  When ``max_scenarios`` is set and smaller than the dataset
     size, a random subset is drawn without replacement using ``rng``.
 
     Attributes:
@@ -260,6 +320,11 @@ class LocalDatasetScenarioGenerator(BaseDatasetScenarioGenerator):
     """
 
     dataset_name: str
+
+    @property
+    @override
+    def source_name(self) -> str:
+        return self.dataset_name
 
     @override
     def load_scenarios(
@@ -276,6 +341,5 @@ class LocalDatasetScenarioGenerator(BaseDatasetScenarioGenerator):
             return self._parse_scenarios(
                 f,
                 description=description,
-                languages=languages,
                 source=str(path),
             )
