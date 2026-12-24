@@ -152,3 +152,40 @@ def test_som_messages_use_full_trace_even_for_an_empty_session_view():
     view = _trace().session("nobody")
     assert view.interactions == []
     assert len(_som_messages_from_trace(view)) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("earlier", [[], ["a"]])
+async def test_new_session_is_active_on_its_first_turn(earlier: list[str]):
+    seen: list[tuple[str, str, int]] = []
+
+    def record(who: str, trace: Trace) -> None:
+        seen.append((who, trace.active_session, len(trace.interactions)))
+
+    async def generator(trace: Trace):
+        record("generator", trace)
+        yield "g"
+
+    def callable_input(trace: Trace) -> str:
+        record("callable", trace)
+        return "c"
+
+    def target(inputs: str, trace: Trace) -> str:
+        record("target", trace)
+        return inputs
+
+    for spec in (generator, callable_input):
+        seen.clear()
+        scenario = Scenario("s")
+        for name in earlier:
+            scenario.session(name).interact("x", outputs="y")
+        await scenario.session("b").interact(spec).run(target=target)
+
+        who = "generator" if spec is generator else "callable"
+        assert seen == [(who, "b", 0), ("target", "b", 0)]
+
+
+def test_view_reports_its_own_session():
+    t = _trace()
+    assert t.active_session == "v"
+    assert t.session("x").active_session == "x"
