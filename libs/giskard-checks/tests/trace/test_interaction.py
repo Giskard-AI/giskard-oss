@@ -31,11 +31,11 @@ class TestInteraction:
         generator = interaction.generate(Trace(interactions=[]))
 
         record = await anext(generator)
-        assert record == Interaction(inputs=1, outputs=2, metadata={})
+        assert record.inputs == 1
+        assert record.outputs == 2
+        assert record.metadata["__gsk_duration_ms"] >= 0
         with pytest.raises(StopAsyncIteration):
-            await generator.asend(
-                Trace(interactions=[Interaction(inputs=1, outputs=2, metadata={})])
-            )
+            await generator.asend(Trace(interactions=[record]))
 
     async def test_interaction_generation_error_preserves_partial_trace(self):
         """Direct trace callers can recover completed generator progress."""
@@ -122,15 +122,21 @@ class TestInteraction:
         generator = interaction.generate(trace)
 
         record = await anext(generator)
-        assert record == Interaction(inputs=1, outputs=2, metadata={})
+        assert record.inputs == 1
+        assert record.outputs == 2
+        assert record.metadata["__gsk_duration_ms"] >= 0
         record = await generator.asend(
             Trace(interactions=[*trace.interactions, record])
         )
-        assert record == Interaction(inputs=3, outputs=4, metadata={})
+        assert record.inputs == 3
+        assert record.outputs == 4
+        assert record.metadata["__gsk_duration_ms"] >= 0
         record = await generator.asend(
             Trace(interactions=[*trace.interactions, record])
         )
-        assert record == Interaction(inputs=5, outputs=6, metadata={})
+        assert record.inputs == 5
+        assert record.outputs == 6
+        assert record.metadata["__gsk_duration_ms"] >= 0
         with pytest.raises(StopAsyncIteration):
             await generator.asend(Trace(interactions=[*trace.interactions, record]))
 
@@ -152,11 +158,17 @@ class TestInteraction:
         generator = interaction.generate(trace)
 
         record = await anext(generator)
-        assert record == Interaction(inputs=1, outputs=2, metadata={})
+        assert record.inputs == 1
+        assert record.outputs == 2
+        assert record.metadata["__gsk_duration_ms"] >= 0
         record = await generator.asend(await trace.with_interaction(record))
-        assert record == Interaction(inputs=3, outputs=4, metadata={})
+        assert record.inputs == 3
+        assert record.outputs == 4
+        assert record.metadata["__gsk_duration_ms"] >= 0
         record = await generator.asend(await trace.with_interaction(record))
-        assert record == Interaction(inputs=5, outputs=6, metadata={})
+        assert record.inputs == 5
+        assert record.outputs == 6
+        assert record.metadata["__gsk_duration_ms"] >= 0
         with pytest.raises(StopAsyncIteration):
             await generator.asend(await trace.with_interaction(record))
 
