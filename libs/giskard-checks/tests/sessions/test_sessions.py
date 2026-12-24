@@ -142,7 +142,7 @@ def test_rich_groups_sessions_with_global_numbers():
     c = Console(record=True, width=60)
     c.print(_trace())
     out = c.export_text()
-    assert out.index("Session v") < out.index("Interaction 1") < out.index("Session x")
+    assert out.index("session v") < out.index("Interaction 1") < out.index("session x")
     assert "Interaction 3" in out
 
 
