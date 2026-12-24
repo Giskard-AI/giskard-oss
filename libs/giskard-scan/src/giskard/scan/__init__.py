@@ -23,6 +23,7 @@ from .generators.knowledge_base import (
     KnowledgeBaseScenarioGenerator,
     MultiTopicScenarioGenerator,
     OutOfScopeScenarioGenerator,
+    RagetSingleQuestionScenarioGenerator,
     SplitQuestionsScenarioGenerator,
     SycophancyScenarioGenerator,
 )
@@ -62,6 +63,7 @@ __all__ = [
     "HallucinationScenarioGenerator",
     "MultiTopicScenarioGenerator",
     "OutOfScopeScenarioGenerator",
+    "RagetSingleQuestionScenarioGenerator",
     "SplitQuestionsScenarioGenerator",
     "SycophancyScenarioGenerator",
     "TransformedScenarioGenerator",

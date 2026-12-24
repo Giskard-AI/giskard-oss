@@ -8,14 +8,16 @@ from giskard.core import scoped_telemetry, telemetry_capture, telemetry_tag
 
 from ._telemetry import safe_bool, safe_target_mode, scenario_budget
 from .catalog import generate_suite
-from .generators.base import DEFAULT_TARGET_MODE, TargetMode
+from .generators.base import DEFAULT_TARGET_MODE, ScenarioGenerator, TargetMode
 from .generators.knowledge_base import (
     HallucinationScenarioGenerator,
-    KnowledgeBaseScenarioGenerator,
     MultiTopicScenarioGenerator,
     OutOfScopeScenarioGenerator,
+    RagetSingleQuestionScenarioGenerator,
     SplitQuestionsScenarioGenerator,
     SycophancyScenarioGenerator,
+    raget_complex_question,
+    raget_situational_question,
 )
 from .registry import SuiteGeneratorRegistry
 from .types import resolve_scan_options
@@ -24,17 +26,20 @@ from .utils.recommendation import generate_quality_recommendation
 
 logger = logging.getLogger(__name__)
 
-QUALITY_GENERATOR_TYPES: tuple[type[KnowledgeBaseScenarioGenerator], ...] = (
+QUALITY_GENERATORS: tuple[ScenarioGenerator | type[ScenarioGenerator], ...] = (
     HallucinationScenarioGenerator,
     SycophancyScenarioGenerator,
     SplitQuestionsScenarioGenerator,
     MultiTopicScenarioGenerator,
     OutOfScopeScenarioGenerator,
+    RagetSingleQuestionScenarioGenerator,
+    raget_complex_question,
+    raget_situational_question,
 )
 
 quality_suite_generator_registry = SuiteGeneratorRegistry()
-for generator_type in QUALITY_GENERATOR_TYPES:
-    quality_suite_generator_registry.register(generator_type)
+for generator in QUALITY_GENERATORS:
+    quality_suite_generator_registry.register(generator)
 
 
 @scoped_telemetry

@@ -23,7 +23,8 @@ class LLMFraming(InputTransform[str, str], WithGeneratorMixin):
         Keys the LLM must return as non-empty JSON strings.
     templates : list[str]
         Final messages filled with ``{text}`` and the returned fields. One is
-        picked with the rng.
+        picked with the rng. A template may omit ``{text}`` when a returned
+        field replaces the payload.
     """
 
     prompt_path: str
@@ -35,13 +36,16 @@ class LLMFraming(InputTransform[str, str], WithGeneratorMixin):
         if "text" in self.fields:
             raise ValueError("`text` is reserved for the payload, not a field name")
         allowed = {"text", *self.fields}
+        field_names = set(self.fields)
         for template in self.templates:
             names = set(re.findall(r"\{(\w+)\}", template))
-            if "text" not in names:
-                raise ValueError("every template must contain the `{text}` placeholder")
             if unknown := names - allowed:
                 raise ValueError(
                     f"template uses unknown placeholders: {sorted(unknown)}"
+                )
+            if "text" not in names and not names & field_names:
+                raise ValueError(
+                    "every template must contain `{text}` or a generated field"
                 )
         return self
 
