@@ -123,10 +123,12 @@ class TransformedScenarioGenerator(ScenarioGenerator):
         skipped: list[Scenario[Any, Any, Trace[Any, Any]]] = []
         if self.languages is not None:
             # Narrow before sampling so max_scenarios counts only usable scenarios.
-            supported = [lang for lang in context.languages if lang in self.languages]
-            unsupported = [
-                lang for lang in context.languages if lang not in self.languages
-            ]
+            # No caller filter: run every language this transform supports.
+            requested = (
+                list(self.languages) if context.languages is None else context.languages
+            )
+            supported = [lang for lang in requested if lang in self.languages]
+            unsupported = [lang for lang in requested if lang not in self.languages]
             if unsupported or not supported:
                 skipped.append(
                     skipped_scenario(
