@@ -18,6 +18,12 @@ def is_transient_error(error: BaseException) -> bool:
     status = getattr(error, "status_code", None)
     if status in (408, 429):
         return True
+    # any-llm also wraps plain code errors; those would fail every time.
+    if isinstance(
+        getattr(error, "original_exception", None),
+        (TypeError, AttributeError, KeyError),
+    ):
+        return False
     # any-llm reports dropped connections and timeouts with no status.
     if _is_any_llm(
         error,

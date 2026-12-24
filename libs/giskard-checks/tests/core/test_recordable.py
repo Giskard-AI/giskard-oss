@@ -148,6 +148,13 @@ def test_any_llm_errors():
     assert not is_recordable_error(exceptions.ProviderError("x", status_code=404))
     assert not is_recordable_error(exceptions.AuthenticationError("x"))
     assert not is_recordable_error(exceptions.ContextLengthExceededError("x"))
+    for bug in (TypeError("x"), AttributeError("x"), KeyError("x")):
+        assert not is_recordable_error(
+            exceptions.ProviderError("x", original_exception=bug)
+        )
+    assert is_recordable_error(
+        exceptions.ProviderError("x", original_exception=ConnectionError("x"))
+    )
 
 
 def test_openai_shaped_errors():
