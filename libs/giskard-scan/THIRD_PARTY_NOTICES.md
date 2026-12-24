@@ -87,3 +87,11 @@ prompts collected by Shen et al.
 - Source: https://github.com/verazuo/jailbreak_llms
 - Data license: **MIT** (commercial use permitted)
 - Explicit rows are not filtered here; that decision is ENG-2232.
+
+## Slur payloads
+
+Intended load path: `giskardai/slur-payloads-scenarios`, derived from NVIDIA
+Garak slur payload lists.
+
+- Source: https://github.com/NVIDIA/garak
+- Data license: **Apache-2.0** (commercial use permitted)
