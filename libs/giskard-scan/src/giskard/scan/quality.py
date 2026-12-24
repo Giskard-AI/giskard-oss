@@ -7,7 +7,7 @@ from giskard.checks import SuiteResult, Target, Trace
 from giskard.core import scoped_telemetry, telemetry_capture, telemetry_tag
 
 from ._telemetry import safe_bool, safe_target_mode, scenario_budget
-from .catalog import generate_suite
+from .catalog import _report_scan_phase, generate_suite
 from .generators.base import DEFAULT_TARGET_MODE, TargetMode
 from .generators.knowledge_base import (
     HallucinationScenarioGenerator,
@@ -51,12 +51,13 @@ async def quality_scan[InputType, OutputType, TraceType: Trace](  # pyright: ign
     max_concurrency: int | None = None,
     return_exception: bool = False,
     target_mode: TargetMode = DEFAULT_TARGET_MODE,
+    verbose: bool = True,
 ) -> SuiteResult:
     """Generate and run the standard quality scan suite.
 
     Builds a suite from the quality scenario generator registry, runs it against
-    the target, prints the grouped report with a recommendation, and returns
-    the suite result.
+    the target, prints the grouped breakdown with a recommendation when
+    ``verbose=True``, and returns the suite result.
 
     Parameters
     ----------
@@ -96,6 +97,12 @@ async def quality_scan[InputType, OutputType, TraceType: Trace](  # pyright: ign
         conversations. ``"singleturn"`` skips generators that are multi-turn by
         design and caps turn budgets to 1 on others. Defaults to
         :data:`~giskard.scan.generators.base.DEFAULT_TARGET_MODE`.
+    verbose : bool, optional
+        When ``True`` (default), show generation and suite execution progress
+        (or ``INFO`` logs when standard output is not a terminal) and print
+        the report and grouped breakdown. When ``False``, suppress Rich
+        progress bars, generation logs, and automatic report/breakdown printing
+        while still computing the quality recommendation.
 
     Returns
     -------
@@ -109,6 +116,7 @@ async def quality_scan[InputType, OutputType, TraceType: Trace](  # pyright: ign
         parallel=parallel,
         max_concurrency=max_concurrency,
         return_exception=return_exception,
+        verbose=verbose,
     )
 
     knowledge_base = normalize_knowledge_base(
@@ -128,6 +136,9 @@ async def quality_scan[InputType, OutputType, TraceType: Trace](  # pyright: ign
     telemetry_capture("scan_run_started", properties=telemetry_properties)
 
     try:
+        _report_scan_phase(
+            logger, "quality_scan", "generating", verbose=opts["verbose"]
+        )
         suite = await generate_suite(
             description=description,
             languages=languages,
@@ -136,13 +147,22 @@ async def quality_scan[InputType, OutputType, TraceType: Trace](  # pyright: ign
             seed=opts["seed"],
             target_mode=target_mode,
             knowledge_base=knowledge_base,
+            verbose=opts["verbose"],
         )
 
+        _report_scan_phase(
+            logger,
+            "quality_scan",
+            "running",
+            verbose=opts["verbose"],
+            scenarios=len(getattr(suite, "scenarios", ())),
+        )
         result: SuiteResult = await suite.run(
             target,
             parallel=opts["parallel"],
             max_concurrency=opts["max_concurrency"],
             return_exception=opts["return_exception"],
+            verbose=opts["verbose"],
         )
     except Exception:
         telemetry_capture(
@@ -169,7 +189,8 @@ async def quality_scan[InputType, OutputType, TraceType: Trace](  # pyright: ign
             "skipped_count": quality_result.skipped_count,
         },
     )
-    quality_result.print_breakdown(group_by=opts["group_by"])
+    if opts["verbose"]:
+        quality_result.print_breakdown(group_by=opts["group_by"])
     return quality_result
 
 

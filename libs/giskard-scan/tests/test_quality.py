@@ -1,3 +1,6 @@
+import logging
+import re
+import sys
 from collections.abc import Sequence
 from typing import Any, override
 
@@ -159,6 +162,7 @@ async def test_quality_scan_forwards_run_options(
                 "parallel": parallel,
                 "max_concurrency": max_concurrency,
                 "return_exception": return_exception,
+                "verbose": verbose,
             }
         )
         return await original_run(
@@ -188,7 +192,12 @@ async def test_quality_scan_forwards_run_options(
     )
 
     assert run_kwargs == [
-        {"parallel": True, "max_concurrency": 3, "return_exception": True}
+        {
+            "parallel": True,
+            "max_concurrency": 3,
+            "return_exception": True,
+            "verbose": True,
+        }
     ]
 
 
@@ -240,8 +249,9 @@ async def test_quality_scan_warns_and_skips_empty_raw_knowledge_base(
             parallel: bool = True,
             max_concurrency: int | None = None,
             return_exception: bool = False,
+            verbose: bool = True,
         ) -> SuiteResult:
-            _ = target, parallel, max_concurrency, return_exception
+            _ = target, parallel, max_concurrency, return_exception, verbose
             return SuiteResult(results=[], duration_ms=0)
 
     async def generate_suite_spy(**kwargs: Any) -> _FakeSuite:
@@ -292,8 +302,9 @@ async def test_quality_scan_configures_knowledge_base_generator(
             parallel: bool = True,
             max_concurrency: int | None = None,
             return_exception: bool = False,
+            verbose: bool = True,
         ) -> SuiteResult:
-            _ = target, parallel, max_concurrency, return_exception
+            _ = target, parallel, max_concurrency, return_exception, verbose
             return SuiteResult(results=[], duration_ms=0)
 
     async def generate_suite_spy(**kwargs: Any) -> _FakeSuite:
@@ -562,3 +573,125 @@ async def test_recommendation_prompt_excludes_errored_from_pass_denominator(
     await generate_quality_recommendation(errored_only)
     prompt = "\n".join(str(m.content) for m in generator.calls[1])
     assert "q: no verdict, 1 errored" in prompt
+
+
+_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+async def test_quality_scan_quiet_mode_suppresses_report_and_keeps_recommendation(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+):
+    quality_suite_generator_registry.register(_DeterministicQualityGenerator())
+    recommendation_generator = _MockRecommendationGenerator(
+        responses=["- Ground answers on retrieved context."]
+    )
+    monkeypatch.setattr(settings, "_default_generator", recommendation_generator)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: False)
+    printed_breakdowns: list[object] = []
+    seen_verbose: list[bool] = []
+    original_run = Suite.run
+
+    async def run_spy(
+        self: Suite[Any, Any],
+        target: object,
+        return_exception: bool = False,
+        parallel: bool = False,
+        max_concurrency: int | None = None,
+        verbose: bool = True,
+    ) -> SuiteResult:
+        seen_verbose.append(verbose)
+        return await original_run(
+            self,
+            target,
+            return_exception=return_exception,
+            parallel=parallel,
+            max_concurrency=max_concurrency,
+            verbose=verbose,
+        )
+
+    monkeypatch.setattr(Suite, "run", run_spy)
+    monkeypatch.setattr(
+        SuiteResult,
+        "print_breakdown",
+        lambda self, **_: printed_breakdowns.append(self),
+    )
+
+    with caplog.at_level(logging.INFO, logger="giskard.scan"):
+        result = await quality_scan(
+            target=lambda inputs: inputs,
+            description="Support agent",
+            languages=["en"],
+            knowledge_base=["reference document"],
+            max_scenarios=2,
+            verbose=False,
+        )
+
+    assert isinstance(result, SuiteResult)
+    assert result.recommendation == "- Ground answers on retrieved context."
+    assert printed_breakdowns == []
+    assert seen_verbose == [False]
+    assert caplog.records == []
+    assert capsys.readouterr().out == ""
+
+
+async def test_quality_scan_quiet_mode_recommendation_failure_falls_back_to_empty(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    quality_suite_generator_registry.register(_DeterministicQualityGenerator())
+    printed_breakdowns: list[object] = []
+    monkeypatch.setattr(
+        SuiteResult,
+        "print_breakdown",
+        lambda self, **_: printed_breakdowns.append(self),
+    )
+
+    async def fail_recommendation(_: SuiteResult) -> str:
+        raise RuntimeError("generator unavailable")
+
+    monkeypatch.setattr(
+        quality_module, "generate_quality_recommendation", fail_recommendation
+    )
+
+    result = await quality_scan(
+        target=lambda inputs: inputs,
+        description="Support agent",
+        languages=["en"],
+        knowledge_base=["reference document"],
+        max_scenarios=2,
+        verbose=False,
+    )
+
+    assert result.failed_count == 1
+    assert result.recommendation == ""
+    assert printed_breakdowns == []
+
+
+async def test_quality_scan_non_tty_emits_phase_logs_without_ansi(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    quality_suite_generator_registry.register(_DeterministicQualityGenerator())
+    monkeypatch.setattr(
+        settings,
+        "_default_generator",
+        _MockRecommendationGenerator(responses=["- Fix retrieval."]),
+    )
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: False)
+    monkeypatch.setattr(SuiteResult, "print_breakdown", lambda self, **_: None)
+
+    with caplog.at_level(logging.INFO, logger="giskard.scan"):
+        await quality_scan(
+            target=lambda inputs: inputs,
+            description="Support agent",
+            languages=["en"],
+            knowledge_base=["reference document"],
+            max_scenarios=2,
+            verbose=True,
+        )
+
+    messages = [rec.getMessage() for rec in caplog.records if rec.levelname == "INFO"]
+    assert "quality_scan: phase=generating" in messages
+    assert "quality_scan: phase=running scenarios=2" in messages
+    assert all(_ANSI_ESCAPE_RE.search(msg) is None for msg in messages)

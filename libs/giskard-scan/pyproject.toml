@@ -19,6 +19,10 @@ dependencies = [
     # transitively by huggingface-hub/giskard-agents, declared explicitly so the
     # direct import is not a hidden transitive coupling.
     "httpx>=0.28.1,<1",  # 0.x: <1; matches all consumers (huggingface-hub/giskard-llm pin httpx<1)
+    # Imported directly in scan.catalog, scan.quality, and scan.vulnerability
+    # (Console, Progress, escape, ...); shipped transitively by giskard-checks,
+    # declared explicitly so the direct import is not a hidden transitive coupling.
+    "rich>=14.2.0,<16",
 ]
 
 [project.optional-dependencies]

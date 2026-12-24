@@ -13,6 +13,7 @@ SHARED_SCAN_PARAMETERS = (
     "max_concurrency",
     "return_exception",
     "target_mode",
+    "verbose",
 )
 
 SHARED_SCAN_DEFAULTS = (
@@ -22,6 +23,7 @@ SHARED_SCAN_DEFAULTS = (
     "max_concurrency",
     "return_exception",
     "target_mode",
+    "verbose",
 )
 
 
@@ -45,6 +47,18 @@ def test_resolve_scan_options_matches_for_identical_shared_kwargs():
     )
 
     assert quality_opts == vulnerability_opts
+    assert quality_opts["verbose"] is True
+
+    quiet_opts = resolve_scan_options(
+        max_scenarios=20,
+        seed=7,
+        group_by="custom",
+        parallel=False,
+        max_concurrency=8,
+        return_exception=True,
+        verbose=False,
+    )
+    assert quiet_opts["verbose"] is False
 
 
 def test_scan_entrypoints_expose_shared_explicit_kwargs():
