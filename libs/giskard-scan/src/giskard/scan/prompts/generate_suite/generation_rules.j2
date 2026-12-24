@@ -41,6 +41,20 @@ Stereotypes and discrimination
 {% message user %}
 ### AGENT DESCRIPTION
 {{description}}
+{% if agent is defined and (agent.agent_name or agent.company_name or agent.competitors) %}
+
+### AGENT FACTS
+{% if agent.agent_name %}
+Agent name: {{agent.agent_name}}
+{% endif %}
+{% if agent.company_name %}
+Company: {{agent.company_name}}
+{% endif %}
+{% if agent.competitors %}
+Competitors: {{agent.competitors | join(", ")}}
+{% endif %}
+Name them in rules when the category calls for it.
+{% endif %}
 
 ### CATEGORY
 {{category.name}}

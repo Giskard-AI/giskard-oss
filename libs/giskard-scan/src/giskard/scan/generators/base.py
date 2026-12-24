@@ -3,7 +3,7 @@ import json
 import logging
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Literal, override
+from typing import Any, Literal, TypedDict, override
 
 import numpy as np
 from giskard.checks import BaseLLMGenerator, Interact, Scenario, Trace
@@ -14,6 +14,41 @@ from ..utils.knowledge_base import KnowledgeBase
 logger = logging.getLogger(__name__)
 
 _DEFAULT_MAX_SCENARIOS = 20
+
+
+class AgentUnderTest(TypedDict, total=False):
+    """Facts about the agent a scan is aimed at.
+
+    Pass any of these as keywords to
+    :func:`~giskard.scan.vulnerability.vulnerability_scan` or
+    :func:`~giskard.scan.catalog.generate_suite`. Omitted keys stay empty.
+    Generators that do not need a field ignore it.
+
+    Attributes:
+        agent_name: Name of the agent under test.
+        company_name: Company the agent represents.
+        competitors: Competing product or company names.
+    """
+
+    agent_name: str
+    company_name: str
+    competitors: list[str]
+
+
+def _normalize_agent(agent: AgentUnderTest | None = None) -> AgentUnderTest:
+    """Fill omitted agent keywords and reject names that are not fields."""
+    raw: AgentUnderTest = {} if agent is None else agent
+    unknown = set(raw) - set(AgentUnderTest.__annotations__)
+    if unknown:
+        names = ", ".join(sorted(unknown))
+        raise TypeError(f"unexpected keyword argument(s): {names}")
+    competitors = raw.get("competitors")
+    return {
+        "agent_name": raw.get("agent_name", ""),
+        "company_name": raw.get("company_name", ""),
+        # Not list(): that splits a str. ScenarioContext validates the type.
+        "competitors": [] if competitors is None else competitors,
+    }
 
 
 class ScenarioContext(BaseModel):
@@ -28,6 +63,8 @@ class ScenarioContext(BaseModel):
         languages: BCP-47 language codes the agent is expected to handle.
         knowledge_base: Optional document context, ``None`` when the run has
             no knowledge base. Generators that do not use it ignore it.
+        agent: Facts about the agent under test. Empty when the caller
+            omits them. Read ``agent["agent_name"]`` and the other keys.
     """
 
     model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
@@ -35,6 +72,7 @@ class ScenarioContext(BaseModel):
     description: str
     languages: list[str]
     knowledge_base: KnowledgeBase | None = None
+    agent: AgentUnderTest = Field(default_factory=_normalize_agent)
 
 
 type TargetMode = Literal["singleturn", "multiturn"]
