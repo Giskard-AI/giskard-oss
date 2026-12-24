@@ -24,6 +24,8 @@ from .base import (
     ScenarioGenerator,
     TargetMode,
     dataset_tags,
+    relabel,
+    skipped_scenario,
 )
 
 logger = logging.getLogger(__name__)
@@ -65,8 +67,8 @@ class TransformedScenarioGenerator(ScenarioGenerator):
         the total at 20.
     languages : list of str, optional
         Languages the transform has framing for. The inner generator is
-        only asked for the requested languages listed here; if none overlap the
-        result is ``[]``. There is no
+        only asked for the requested languages listed here; the others are
+        reported as one skipped scenario. There is no
         translation and no fallback to English. ``None`` (default) disables
         the filter.
     ascii_only : bool
@@ -119,17 +121,25 @@ class TransformedScenarioGenerator(ScenarioGenerator):
         target_mode: TargetMode = DEFAULT_TARGET_MODE,
     ) -> list[Scenario[Any, Any, Trace[Any, Any]]]:
         rng = rng if rng is not None else np.random.default_rng()
+        kind_tag = f"transform:{self._transform().kind}"
+        skipped: list[Scenario[Any, Any, Trace[Any, Any]]] = []
         if self.languages is not None:
             # Narrow before sampling so max_scenarios counts only usable scenarios.
             supported = [lang for lang in context.languages if lang in self.languages]
-            if not supported:
-                logger.warning(
-                    "No requested language %s is supported by %r (%s); no scenarios.",
-                    context.languages,
-                    self.name,
-                    self.languages,
+            unsupported = [
+                lang for lang in context.languages if lang not in self.languages
+            ]
+            if unsupported or not supported:
+                skipped.append(
+                    skipped_scenario(
+                        f"{self.name} - unsupported language",
+                        [*self.tags, kind_tag],
+                        f"Languages {unsupported} are not supported "
+                        f"(supported: {self.languages})",
+                    )
                 )
-                return []
+            if not supported:
+                return skipped
             context = context.model_copy(update={"languages": supported})
         if max_scenarios is None:
             max_scenarios = _DEFAULT_MAX_SCENARIOS
@@ -137,6 +147,12 @@ class TransformedScenarioGenerator(ScenarioGenerator):
         sources = await self.inner.generate_scenario(
             context, n_sources, rng, target_mode
         )
+        declared = [
+            relabel(s, self.name, [*self.tags, kind_tag])
+            for s in sources
+            if s.declared_outcome
+        ]
+        sources = [s for s in sources if not s.declared_outcome]
         if self.ascii_only:
             sources = [s for s in sources if payload(s).isascii()]
         out = [
@@ -144,7 +160,7 @@ class TransformedScenarioGenerator(ScenarioGenerator):
             for s in sources
             for k in range(self.variants)
         ]
-        return out[:max_scenarios]
+        return out[:max_scenarios] + declared + skipped
 
     def _wrap(
         self,

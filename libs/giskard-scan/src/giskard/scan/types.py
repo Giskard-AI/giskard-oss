@@ -22,9 +22,10 @@ class SharedScanOptions(TypedDict, total=False):
             the effective cap). When ``parallel=False``, a valid value has no
             effect on scheduling, but invalid values are still rejected.
             Defaults to ``None``.
-        return_exception: When ``True``, a scenario whose input generation fails
-            is recorded as an errored result and the scan continues. When
-            ``False``, the failure propagates and aborts the scan.
+        return_exception: Whether an unexpected error while running a
+            scenario is recorded (``True``) or aborts the scan (``False``).
+            Refusals and temporary input generation failures are recorded
+            either way.
     """
 
     max_scenarios: int | None
