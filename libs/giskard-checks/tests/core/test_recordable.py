@@ -23,7 +23,7 @@ from giskard.llm.errors import (
     UnsupportedOperationError,
 )
 from giskard.llm.types import AssistantMessage, Choice, CompletionResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 
 def _never(inputs: str) -> str:
@@ -244,3 +244,46 @@ async def test_reason_of_passed_and_failed_scenarios():
 
     assert passed.reason is None
     assert failed.reason is not None and failed.reason.kind == "ko"
+
+
+@pytest.mark.parametrize(
+    "add",
+    [
+        lambda s: s.interact("hi"),
+        lambda s: s.check(from_fn(lambda trace: True)),
+        lambda s: s.checks(),
+    ],
+)
+def test_declared_outcome_is_final(add):
+    with pytest.raises(ValueError, match="declared"):
+        add(Scenario("x").errored("boom"))
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        lambda: Scenario("x").interact("hi"),
+        lambda: Scenario("x").errored("first"),
+        lambda: Scenario("x").skipped("first"),
+    ],
+)
+@pytest.mark.parametrize("declare", [Scenario.errored, Scenario.skipped])
+def test_outcome_can_only_be_declared_on_an_empty_scenario(scenario, declare):
+    with pytest.raises(ValueError, match="empty scenario"):
+        declare(scenario(), "boom")
+
+
+def test_loading_a_scenario_with_steps_and_an_outcome_is_rejected():
+    line = (
+        '{"name": "x", "steps": [{"interacts": [], "checks": []}],'
+        ' "declared_outcome": {"status": "skipped", "reason": "na"}}'
+    )
+
+    with pytest.raises(ValidationError, match="declared outcome"):
+        Scenario.model_validate_json(line)
+
+
+@pytest.mark.parametrize("declare", [Scenario.errored, Scenario.skipped])
+def test_declared_outcome_requires_a_reason(declare):
+    with pytest.raises(ValidationError, match="reason"):
+        declare(Scenario("x"), "")
