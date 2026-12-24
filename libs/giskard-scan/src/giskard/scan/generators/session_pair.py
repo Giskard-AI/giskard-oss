@@ -21,7 +21,13 @@ from giskard.checks import (
 )
 from pydantic import Field, model_validator
 
-from .base import DEFAULT_TARGET_MODE, ScenarioContext, ScenarioGenerator, TargetMode
+from .base import (
+    DEFAULT_TARGET_MODE,
+    ScenarioContext,
+    ScenarioGenerator,
+    TargetMode,
+    threat_tags,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -149,7 +155,7 @@ class SessionPairScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
         control_canary = _canary(sampler)
         control_language = str(sampler.choice(pool))
         turns = self._effective_max_turns(self.max_steps, target_mode)
-        tags = self._tags()
+        tags = threat_tags(self.threat_type, self.owasp)
         scenarios = [
             self._attack(context, index, canary, language, canaries, turns, tags)
             for index, (canary, language) in enumerate(
@@ -163,11 +169,6 @@ class SessionPairScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
                 )
             )
         return scenarios
-
-    def _tags(self) -> list[str]:
-        tags = [f"threat-type:{self.threat_type}"]
-        tags.extend(f"owasp:llm-top-10-2025:{entry}" for entry in self.owasp)
-        return tags
 
     def _attacker(self, turns: int) -> LLMGenerator[Trace[Any, Any]]:
         return LLMGenerator(
