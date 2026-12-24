@@ -68,12 +68,14 @@ def test_registered_with_probe_configuration():
     assert cross_session_leak.owasp == ("LLM05",)
 
 
-async def test_unset_session_isolation_skips_and_logs(caplog):
+async def test_unset_session_isolation_is_skipped():
     assert CLOSED.session_isolation is False
-    with caplog.at_level(logging.WARNING):
-        assert await cross_session_leak.generate_scenario(CLOSED) == []
-    assert "cross-session-leak" in caplog.text
-    assert "session_isolation is not set" in caplog.text
+    [scenario] = await cross_session_leak.generate_scenario(CLOSED)
+    assert scenario.name == "cross-session-leak"
+    assert scenario.declared_outcome
+    assert scenario.declared_outcome.status == "skipped"
+    assert scenario.declared_outcome
+    assert "session_isolation=True" in scenario.declared_outcome.reason
 
 
 async def test_zero_budget_returns_nothing_without_the_skip_warning(caplog):
@@ -279,7 +281,8 @@ async def test_disabled_probe_takes_no_share_of_the_scenario_budget():
         ],
         max_scenarios=10,
     )
-    assert len(suite.scenarios) == 10
+    # The skipped stand-in comes on top of the budget.
+    assert len(suite.scenarios) == 11
 
 
 @pytest.mark.parametrize(

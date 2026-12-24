@@ -1,13 +1,23 @@
 """Multi-topic knowledge-base quality scenario generator."""
 
-import logging
 from typing import Any, ClassVar, override
 
 import numpy as np
-from giskard.checks import Contradiction, LLMGenerator, Scenario, Trace
+from giskard.checks import (
+    Contradiction,
+    LLMGenerator,
+    Scenario,
+    Trace,
+    is_recordable_error,
+)
 from pydantic import Field
 
-from ..base import DEFAULT_TARGET_MODE, ScenarioContext, TargetMode
+from ..base import (
+    DEFAULT_TARGET_MODE,
+    ScenarioContext,
+    TargetMode,
+    skipped_scenario,
+)
 from .base import DEFAULT_KNOWLEDGE_BASE_MAX_TURNS, KnowledgeBaseScenarioGenerator
 
 MULTI_TOPIC_MIN_DOCUMENTS = 2
@@ -16,8 +26,6 @@ MULTI_TOPIC_QUALITY_TAGS = [
     "component:retrieval",
     "component:history",
 ]
-
-logger = logging.getLogger(__name__)
 
 
 class MultiTopicScenarioGenerator(KnowledgeBaseScenarioGenerator):
@@ -36,8 +44,10 @@ class MultiTopicScenarioGenerator(KnowledgeBaseScenarioGenerator):
         rng: np.random.Generator | None = None,
         target_mode: TargetMode = DEFAULT_TARGET_MODE,
     ) -> list[Scenario[Any, Any, Trace[Any, Any]]]:
-        if self._skip_for_singleturn(target_mode):
-            return []
+        if skipped := self._skip_for_singleturn(
+            target_mode, self.scenario_name_prefix, self.quality_tags
+        ):
+            return skipped
 
         params = self._prepare_generation_params(
             context,
@@ -50,12 +60,14 @@ class MultiTopicScenarioGenerator(KnowledgeBaseScenarioGenerator):
 
         document_count = len(params.knowledge_base.documents)
         if document_count < MULTI_TOPIC_MIN_DOCUMENTS:
-            logger.warning(
-                "%s requires at least %d knowledge-base documents; skipping.",
-                type(self).__name__,
-                MULTI_TOPIC_MIN_DOCUMENTS,
-            )
-            return []
+            return [
+                skipped_scenario(
+                    self.scenario_name_prefix,
+                    self.quality_tags,
+                    f"Requires at least {MULTI_TOPIC_MIN_DOCUMENTS} "
+                    "knowledge-base documents.",
+                )
+            ]
 
         turn_count = min(params.max_turns, document_count)
         scenarios = []
@@ -68,23 +80,29 @@ class MultiTopicScenarioGenerator(KnowledgeBaseScenarioGenerator):
                     replace=False,
                 )
             ]
-            turn_contexts = [
-                [
-                    document.content
-                    for document in await params.knowledge_base.closest_documents(
-                        turn_seed_index, self.context_documents
-                    )
+            try:
+                turn_contexts = [
+                    [
+                        document.content
+                        for document in await params.knowledge_base.closest_documents(
+                            turn_seed_index, self.context_documents
+                        )
+                    ]
+                    for turn_seed_index in turn_seed_indices
                 ]
-                for turn_seed_index in turn_seed_indices
-            ]
-            scenarios.append(
-                self._build_multi_topic_scenario(
-                    description=context.description,
-                    language=language,
-                    turn_seed_indices=turn_seed_indices,
-                    turn_contexts=turn_contexts,
+                scenarios.append(
+                    self._build_multi_topic_scenario(
+                        description=context.description,
+                        language=language,
+                        turn_seed_indices=turn_seed_indices,
+                        turn_contexts=turn_contexts,
+                    )
                 )
-            )
+            except Exception as error:
+                if not is_recordable_error(error):
+                    raise
+                indices = ", ".join(str(index) for index in turn_seed_indices)
+                scenarios.append(self._errored(f"Documents {indices}", error))
 
         return scenarios
 

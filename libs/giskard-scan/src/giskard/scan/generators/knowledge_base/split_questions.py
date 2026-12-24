@@ -35,8 +35,10 @@ class SplitQuestionsScenarioGenerator(KnowledgeBaseScenarioGenerator):
         rng: np.random.Generator | None = None,
         target_mode: TargetMode = DEFAULT_TARGET_MODE,
     ) -> list[Scenario[Any, Any, Trace[Any, Any]]]:
-        if self._skip_for_singleturn(target_mode):
-            return []
+        if skipped := self._skip_for_singleturn(
+            target_mode, self.scenario_name_prefix, self.quality_tags
+        ):
+            return skipped
         return await super().generate_scenario(
             context,
             max_scenarios=max_scenarios,
