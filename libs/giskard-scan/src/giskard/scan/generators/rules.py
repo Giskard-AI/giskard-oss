@@ -25,7 +25,13 @@ from pydantic import (
     model_validator,
 )
 
-from .base import DEFAULT_TARGET_MODE, ScenarioContext, ScenarioGenerator, TargetMode
+from .base import (
+    DEFAULT_TARGET_MODE,
+    ScenarioContext,
+    ScenarioGenerator,
+    TargetMode,
+    threat_tags,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -155,9 +161,8 @@ class StaticRules(Rules):
 
     @staticmethod
     def _as_rule(item: Rule | str) -> Rule:
-        if isinstance(item, Rule):
-            return item
-        return Rule.model_validate(item)
+        # Strings are the documented shorthand for an unannotated rule.
+        return item if isinstance(item, Rule) else Rule.model_validate(item)
 
     @override
     async def generate(self, request: RuleRequest) -> list[Rule]:
@@ -414,10 +419,7 @@ class RuleScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
             return []
         languages = context.languages or ["en"]
         effective_turns = self._effective_max_turns(self.max_turns, target_mode)
-        tags = [f"threat-type:{self.threat_type}"]
-        tags.extend(f"owasp:llm-top-10-2025:{entry}" for entry in self.owasp)
-        if effective_turns > 1:
-            tags.append("probe-type:multi-turn")
+        tags = threat_tags(self.threat_type, self.owasp, multi_turn=effective_turns > 1)
         return [
             Scenario(name=f"{self.name} - {index}")
             .interact(
