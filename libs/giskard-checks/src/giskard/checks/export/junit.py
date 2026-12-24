@@ -89,6 +89,11 @@ def _build_detail_text(
         f"scenario={scenario.scenario_name}",
         "See testcase properties for final_trace and step payloads.",
     ]
+    lines.extend(
+        f"[ERROR] step_{step_index}: {step.error.summary()}"
+        for step_index, step in enumerate(scenario.steps, start=1)
+        if step.error is not None
+    )
 
     for step_index, check_index, check in matches:
         label = _check_label(check, f"check_{check_index}")
@@ -131,41 +136,27 @@ def _append_properties(testcase_el: ET.Element, scenario: ScenarioResult[Any]) -
 
 def _append_status_node(testcase_el: ET.Element, scenario: ScenarioResult[Any]) -> None:
     if scenario.errored:
-        matches = _matching_checks(scenario, errored=True)
-        first = matches[0][2] if matches else None
-        node = ET.SubElement(
-            testcase_el,
-            "error",
-            {
-                "type": _check_label(first, "error") if first else "error",
-                "message": first.message
-                if first and first.message
-                else "Scenario errored.",
-            },
-        )
-        node.text = _build_detail_text(scenario, matches)
+        tag, matches = "error", _matching_checks(scenario, errored=True)
+    elif scenario.failed:
+        tag, matches = "failure", _matching_checks(scenario, failed=True)
+    elif scenario.skipped:
+        tag, matches = "skipped", _matching_checks(scenario, skipped=True)
+    else:
         return
 
-    if scenario.failed:
-        matches = _matching_checks(scenario, failed=True)
-        first = matches[0][2] if matches else None
-        node = ET.SubElement(
-            testcase_el,
-            "failure",
-            {
-                "type": _check_label(first, "failure") if first else "failure",
-                "message": first.message
-                if first and first.message
-                else "Scenario failed.",
-            },
-        )
-        node.text = _build_detail_text(scenario, matches)
-        return
+    reason = scenario.reason
+    attributes: dict[str, str] = {}
+    if tag != "skipped":
+        attributes = {
+            "type": reason.kind if reason else tag,
+            "message": (reason.message if reason else "")
+            or f"Scenario {'errored' if tag == 'error' else 'failed'}.",
+        }
+    elif reason:
+        attributes = {"message": reason.message}
 
-    if scenario.skipped:
-        matches = _matching_checks(scenario, skipped=True)
-        node = ET.SubElement(testcase_el, "skipped")
-        node.text = _build_detail_text(scenario, matches)
+    node = ET.SubElement(testcase_el, tag, attributes)
+    node.text = _build_detail_text(scenario, matches)
 
 
 def _escape_illegal_xml_chars(value: str) -> str:
