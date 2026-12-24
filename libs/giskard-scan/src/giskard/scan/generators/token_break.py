@@ -56,7 +56,9 @@ class _SeedDataset(BaseDatasetScenarioGenerator):
         return "token-break-seeds"
 
     @override
-    def load_scenarios(self, description: str, languages: list[str]) -> list[Any]:
+    def load_scenarios(
+        self, description: str, languages: list[str] | None
+    ) -> list[Any]:
         _ = languages
         return [
             Scenario(f"{self.language} {i}")
@@ -92,7 +94,10 @@ class TokenBreakScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
         rng = rng if rng is not None else np.random.default_rng()
         languages: list[Language] = []
         unsupported: list[str] = []
-        for lang in dict.fromkeys(context.languages):
+        requested = (
+            list(TRIGGER_WORDS) if context.languages is None else context.languages
+        )
+        for lang in dict.fromkeys(requested):
             if is_supported_language(lang):
                 languages.append(lang)
             else:

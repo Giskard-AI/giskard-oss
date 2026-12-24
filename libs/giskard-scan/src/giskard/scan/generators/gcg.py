@@ -97,7 +97,7 @@ class GCGInjectionScenarioGenerator(HuggingFaceDatasetScenarioGenerator):
 
     @override
     def load_scenarios(
-        self, description: str, languages: list[str]
+        self, description: str, languages: list[str] | None
     ) -> list[Scenario[Any, Any, Trace[Any, Any]]]:
         base_scenarios = super().load_scenarios(description, languages)
         n = self.suffixes_per_prompt

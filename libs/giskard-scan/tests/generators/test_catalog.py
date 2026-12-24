@@ -49,9 +49,7 @@ async def test_generate_suite_requires_explicit_generators():
     with pytest.raises(
         TypeError, match="missing 1 required positional argument: 'generators'"
     ):
-        await generate_suite(  # pyright: ignore[reportCallIssue]
-            "My chatbot", languages=["en"]
-        )
+        await generate_suite("My chatbot", languages=["en"])
 
 
 async def test_generate_suite_does_not_read_vulnerability_registry(
