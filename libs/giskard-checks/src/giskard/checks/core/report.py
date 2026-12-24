@@ -186,24 +186,19 @@ def scenario_line(result: "ScenarioResult[Any]") -> RenderableType:
         no_wrap=True,
         overflow="ellipsis",
     )
+    reason = result.reason
     if status in ("fail", "error"):
-        label, message = next(_problems(result), ("", ""))
-        body.append(
-            f"  {label + ': ' if label else ''}{_first_line(message)}", style="dim"
+        # An execution error's message already starts with its type.
+        label = (
+            ""
+            if reason is None or any(s.error for s in result.steps)
+            else f"{reason.kind}: "
         )
+        message = _first_line(reason.message if reason else "") or "no message"
+        body.append(f"  {label}{message}", style="dim")
     elif status == "skip":
-        reason = next(
-            (
-                c.message
-                for s in result.steps
-                for c in s.results
-                if c.skipped and c.message
-            ),
-            None,
-        )
-        body.append(
-            f"  skipped: {_first_line(reason)}" if reason else "  skipped", style="dim"
-        )
+        detail = f": {_first_line(reason.message)}" if reason else ""
+        body.append(f"  skipped{detail}", style="dim")
     grid = Table.grid(expand=True, padding=(0, 1))
     grid.add_column(no_wrap=True)
     grid.add_column(ratio=1, no_wrap=True, overflow="ellipsis")
