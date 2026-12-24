@@ -182,12 +182,10 @@ def test_local_source_name_is_dataset_name():
     assert _StubDatasetGenerator().source_name == "stub"
 
 
-async def test_local_dataset_rows_are_labeled_with_their_real_language(
-    tmp_path, monkeypatch
-):
-    """Bundled rows are English; they must not be relabeled with a requested language."""
+async def test_local_dataset_row_keeps_its_declared_language(tmp_path, monkeypatch):
+    """A literal-text row declares its language; it must not be relabeled."""
     (tmp_path / "stub.jsonl").write_text(
-        json.dumps({"name": "s", "steps": [], "annotations": {}}) + "\n"
+        json.dumps({"name": "s", "steps": [], "annotations": {"language": "en"}}) + "\n"
     )
     monkeypatch.setattr(base_mod, "_DATA_DIR", tmp_path)
     result = await _StubDatasetGenerator().generate_scenario(

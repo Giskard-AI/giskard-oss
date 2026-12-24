@@ -29,13 +29,12 @@ async def _generate_scenarios(
     # Split the optional budget before spawning so child seeds stay stable: a
     # shared rng would be drawn from in scheduling-dependent order under
     # TaskGroup, breaking reproducibility despite the seed.
-    if max_scenarios is not None and len(generators) > 0:
-        counts = [
-            int(n)
-            for n in rng.multinomial(
-                max_scenarios, np.ones(len(generators)) / len(generators)
-            )
-        ]
+    enabled = [generator.is_enabled(context) for generator in generators]
+    if max_scenarios is not None and any(enabled):
+        shares = iter(
+            rng.multinomial(max_scenarios, np.ones(sum(enabled)) / sum(enabled))
+        )
+        counts = [int(next(shares)) if on else 0 for on in enabled]
     else:
         counts = [None] * len(generators)
     child_rngs = rng.spawn(len(generators))
