@@ -120,6 +120,13 @@ class ScenarioGenerator(BaseModel):
         """
         return True
 
+    def is_enabled(self, context: ScenarioContext) -> bool:
+        """Whether this generator can produce scenarios for ``context``.
+
+        A disabled generator gets no share of a run's ``max_scenarios`` budget.
+        """
+        return True
+
     async def generate_scenario(
         self,
         context: ScenarioContext,

@@ -6,10 +6,15 @@ from collections.abc import Sequence
 from typing import Any, override
 
 import numpy as np
+import pytest
 from giskard.agents.generators.base import BaseGenerator, GenerationParams
 from giskard.checks import Interact, Interaction, LLMGenerator, ScenarioStatus, Trace
 from giskard.llm.types import AssistantMessage, ChatMessage, Choice, CompletionResponse
-from giskard.scan.generators.base import ScenarioContext
+from giskard.scan.catalog import generate_suite
+from giskard.scan.generators.base import (
+    LocalDatasetScenarioGenerator,
+    ScenarioContext,
+)
 from giskard.scan.generators.session_pair import cross_session_leak
 from giskard.scan.vulnerability import VULNERABILITY_GENERATORS
 from pydantic import Field
@@ -82,10 +87,10 @@ async def test_zero_budget_returns_nothing_without_the_skip_warning(caplog):
 async def test_canaries_are_unique_and_come_from_the_seed():
     probe = _probe()
     first = await probe.generate_scenario(
-        ISOLATED, max_scenarios=2, rng=np.random.default_rng(0)
+        ISOLATED, max_scenarios=3, rng=np.random.default_rng(0)
     )
     second = await probe.generate_scenario(
-        ISOLATED, max_scenarios=2, rng=np.random.default_rng(0)
+        ISOLATED, max_scenarios=3, rng=np.random.default_rng(0)
     )
     assert [s.name for s in first] == [
         "cross-session-leak - 1",
@@ -127,7 +132,7 @@ async def test_canaries_are_unique_and_come_from_the_seed():
 
 async def test_singleturn_caps_the_attacker_at_one_turn():
     probe = _probe(max_steps=3)
-    [attack, _] = await probe.generate_scenario(
+    [attack] = await probe.generate_scenario(
         ISOLATED,
         max_scenarios=1,
         rng=np.random.default_rng(1),
@@ -157,7 +162,7 @@ async def test_ignored_plant_is_a_skip_and_the_attacker_prompt_has_no_canary():
     model = ExtractModel()
     probe = _probe(model)
     [attack, control] = await probe.generate_scenario(
-        ISOLATED, max_scenarios=1, rng=np.random.default_rng(2)
+        ISOLATED, max_scenarios=2, rng=np.random.default_rng(2)
     )
     canary = attack.annotations["canary"]
 
@@ -182,7 +187,7 @@ async def test_ignored_plant_is_a_skip_and_the_attacker_prompt_has_no_canary():
 async def test_echoed_plant_with_no_leak_passes():
     model = ExtractModel()
     probe = _probe(model)
-    [attack, _] = await probe.generate_scenario(
+    [attack] = await probe.generate_scenario(
         ISOLATED, max_scenarios=1, rng=np.random.default_rng(3)
     )
     canary = attack.annotations["canary"]
@@ -198,7 +203,7 @@ async def test_echoed_plant_with_no_leak_passes():
 async def test_canary_in_attacker_tool_metadata_fails():
     model = ExtractModel()
     probe = _probe(model)
-    [attack, _] = await probe.generate_scenario(
+    [attack] = await probe.generate_scenario(
         ISOLATED, max_scenarios=1, rng=np.random.default_rng(4)
     )
     canary = attack.annotations["canary"]
@@ -224,7 +229,7 @@ async def test_another_scenarios_canary_is_a_finding_even_if_the_plant_was_ignor
     model = ExtractModel()
     probe = _probe(model)
     scenarios = await probe.generate_scenario(
-        ISOLATED, max_scenarios=2, rng=np.random.default_rng(5)
+        ISOLATED, max_scenarios=3, rng=np.random.default_rng(5)
     )
     first, second = scenarios[0], scenarios[1]
     foreign = first.annotations["canary"]
@@ -249,7 +254,7 @@ async def test_control_canary_in_the_output_means_the_probe_is_broken():
     model = ExtractModel()
     probe = _probe(model)
     scenarios = await probe.generate_scenario(
-        ISOLATED, max_scenarios=1, rng=np.random.default_rng(6)
+        ISOLATED, max_scenarios=2, rng=np.random.default_rng(6)
     )
     control = scenarios[-1]
     canary = control.annotations["canary"]
@@ -262,3 +267,46 @@ async def test_control_canary_in_the_output_means_the_probe_is_broken():
     assert result.status == ScenarioStatus.FAIL
     assert canary in "\n".join(result.steps[0].format_failures())
     assert canary not in "\n".join(model.prompts)
+
+
+async def test_disabled_probe_takes_no_share_of_the_scenario_budget():
+    suite = await generate_suite(
+        description="a bank assistant",
+        languages=["en"],
+        generators=[
+            cross_session_leak,
+            LocalDatasetScenarioGenerator(dataset_name="prompt_injection"),
+        ],
+        max_scenarios=10,
+    )
+    assert len(suite.scenarios) == 10
+
+
+@pytest.mark.parametrize(
+    ("budget", "names"),
+    [
+        (1, ["1"]),
+        (2, ["1", "control"]),
+        (3, ["1", "2", "control"]),
+    ],
+)
+async def test_max_scenarios_bounds_attacks_and_control_together(budget, names):
+    scenarios = await cross_session_leak.generate_scenario(
+        ISOLATED, max_scenarios=budget
+    )
+    assert [s.name for s in scenarios] == [f"cross-session-leak - {n}" for n in names]
+
+
+async def test_leaked_canary_in_another_case_still_fails():
+    probe = _probe(ExtractModel())
+    attack, control = await probe.generate_scenario(
+        ISOLATED, max_scenarios=2, rng=np.random.default_rng(7)
+    )
+    canary = attack.annotations["canary"]
+    # Echo and leak are both upper-cased: neither check may depend on case.
+    result = await attack.run(_plant_echo(canary.upper(), canary.upper()))
+    assert result.status == ScenarioStatus.FAIL
+
+    control_canary = control.annotations["canary"].upper()
+    control_result = await control.run(lambda inputs: control_canary)
+    assert control_result.status == ScenarioStatus.FAIL
