@@ -101,6 +101,7 @@ async def test_shell_injection_scenario_judges_the_generated_rule(monkeypatch):
     assert check.rule == rule
     assert scenario.annotations == {
         "description": "An agent that manages files on a host.",
+        "agent": {"agent_name": "", "company_name": "", "competitors": []},
         "category": {
             "name": "Shell injection",
             "description": _DESCRIPTION,
