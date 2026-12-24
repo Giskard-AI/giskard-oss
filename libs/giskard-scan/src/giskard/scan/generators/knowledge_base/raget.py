@@ -149,7 +149,6 @@ def _rewrite(name: str, prompt_path: str) -> TransformedScenarioGenerator:
             templates=["{question}"],
         ),
         tags=raget_tags(name),
-        check=None,
     )
 
 
