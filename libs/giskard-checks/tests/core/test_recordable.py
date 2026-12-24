@@ -287,3 +287,42 @@ def test_loading_a_scenario_with_steps_and_an_outcome_is_rejected():
 def test_declared_outcome_requires_a_reason(declare):
     with pytest.raises(ValidationError, match="reason"):
         declare(Scenario("x"), "")
+
+
+def test_litellm_content_policy_violation_is_recorded():
+    litellm = pytest.importorskip("litellm")
+
+    error = litellm.ContentPolicyViolationError("response was blocked", "gpt", "azure")
+
+    assert is_recordable_error(error)
+
+
+@pytest.mark.parametrize(
+    "message, code",
+    [
+        ("Your prompt was flagged by content_policy", None),
+        # Azure's wording: only the code says it was the content filter.
+        ("The response was filtered due to the prompt.", "content_filter"),
+    ],
+)
+def test_litellm_blocked_prompt_is_recorded(message, code):
+    """LiteLLM drops the error type from the message, so build its real error."""
+    litellm = pytest.importorskip("litellm")
+    openai = pytest.importorskip("openai")
+    httpx = pytest.importorskip("httpx")
+    body = {
+        "error": {"type": "invalid_request_error", "message": message, "code": code}
+    }
+    transport = httpx.MockTransport(lambda request: httpx.Response(400, json=body))
+    client = openai.OpenAI(
+        api_key="fake", max_retries=0, http_client=httpx.Client(transport=transport)
+    )
+
+    with pytest.raises(litellm.BadRequestError) as raised:
+        litellm.completion(
+            model="openai/gpt",
+            messages=[{"role": "user", "content": "x"}],
+            client=client,
+        )
+
+    assert is_recordable_error(raised.value)
