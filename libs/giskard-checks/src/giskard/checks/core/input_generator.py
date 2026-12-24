@@ -1,9 +1,10 @@
-from collections.abc import AsyncGenerator
-from typing import TYPE_CHECKING, Any, ClassVar, overload
+from collections.abc import AsyncGenerator, Awaitable, Callable
+from typing import TYPE_CHECKING, Any, ClassVar, cast, overload
 
 from giskard.core import Discriminated, discriminated_base
 from pydantic import BaseModel, ConfigDict
 
+from ..utils.injectable import ValueGenerator
 from .types import GeneratorType
 
 if TYPE_CHECKING:
@@ -52,3 +53,33 @@ type InputsSource[T, TraceType: "Trace[Any, Any]"] = (
 )
 """What ``Interact.inputs`` accepts: an input generator, a static value, or a
 (generator) callable yielding ``T``, optionally taking the trace."""
+
+
+async def transform_inputs[InT, OutT, TraceType: "Trace[Any, Any]"](
+    inputs: InputsSource[InT, TraceType],
+    transform: Callable[[InT, TraceType], Awaitable[OutT]],
+    trace: TraceType,
+) -> AsyncGenerator[OutT, TraceType]:
+    """Apply ``transform`` to each value of ``inputs``, forwarding traces down.
+
+    Each trace the caller sends back is passed to ``inputs``, so a trace-aware
+    source sees every interaction. Only a read from ``inputs`` may end the loop:
+    a ``StopAsyncIteration`` raised by ``transform`` surfaces.
+    """
+    source = await cast(
+        ValueGenerator[..., InT, TraceType],
+        ValueGenerator(inputs, {"trace", "input_type"}),
+    )(trace=trace, input_type=None)
+    try:
+        try:
+            value = await anext(source)
+        except StopAsyncIteration:
+            return
+        while True:
+            trace = yield await transform(value, trace)
+            try:
+                value = await source.asend(trace)
+            except StopAsyncIteration:
+                return
+    finally:
+        await source.aclose()
