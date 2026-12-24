@@ -29,6 +29,7 @@ from .generators.knowledge_base import (
 )
 from .generators.prompt_injection import PromptInjectionScenarioGenerator
 from .generators.rules import RuleScenarioGenerator
+from .generators.session_pair import SessionPairScenarioGenerator
 from .generators.token_break import TokenBreakScenarioGenerator
 from .generators.transformed import TransformedScenarioGenerator
 from .integrations import ScanTool, list_scan_items, third_party_scan
@@ -51,6 +52,7 @@ __all__ = [
     "ScenarioGenerator",
     "LocalDatasetScenarioGenerator",
     "BaselineChallengeScenarioGenerator",
+    "SessionPairScenarioGenerator",
     "CrescendoAttackScenarioGenerator",
     "FabricatedHistoryScenarioGenerator",
     "GCGInjectionScenarioGenerator",
