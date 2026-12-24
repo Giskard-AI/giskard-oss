@@ -174,7 +174,7 @@ async def quality_scan[InputType, OutputType, TraceType: Trace](  # pyright: ign
             "skipped_count": quality_result.skipped_count,
         },
     )
-    quality_result.print_report(group_by=opts["group_by"])
+    quality_result.print_breakdown(group_by=opts["group_by"])
     return quality_result
 
 
