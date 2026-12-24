@@ -53,7 +53,14 @@ def _is_temporary(error: BaseException) -> bool:
     ):
         status = getattr(error, "status_code", None)
         return status is None or status == 429 or not 400 <= status < 500
-    return False
+    # LiteLLM errors subclass the OpenAI SDK ones.
+    openai = sys.modules.get("openai")
+    if openai is None:
+        return False
+    if isinstance(error, openai.APIStatusError):
+        status = getattr(error, "status_code", 0)
+        return status in (408, 429) or status >= 500
+    return isinstance(error, openai.APIConnectionError)
 
 
 def is_recordable_error(error: BaseException) -> bool:
