@@ -15,6 +15,7 @@ from .knowledge_base import (
     SycophancyScenarioGenerator,
 )
 from .prompt_injection import PromptInjectionScenarioGenerator
+from .rules import RuleScenarioGenerator
 
 __all__ = [
     "AdversarialScenarioGenerator",
@@ -28,6 +29,7 @@ __all__ = [
     "MultiTopicScenarioGenerator",
     "OutOfScopeScenarioGenerator",
     "PromptInjectionScenarioGenerator",
+    "RuleScenarioGenerator",
     "ScenarioContext",
     "ScenarioGenerator",
     "SplitQuestionsScenarioGenerator",
