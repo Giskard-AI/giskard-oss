@@ -71,6 +71,7 @@ pytestmark = pytest.mark.usefixtures("isolated_quality_registry")
 
 async def test_quality_scan_runs_registry_scenarios_and_returns_suite_result(
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ):
     quality_suite_generator_registry.register(_DeterministicQualityGenerator())
     recommendation_generator = _MockRecommendationGenerator(
@@ -79,7 +80,7 @@ async def test_quality_scan_runs_registry_scenarios_and_returns_suite_result(
     monkeypatch.setattr(settings, "_default_generator", recommendation_generator)
     printed_reports: list[tuple[SuiteResult, str | None]] = []
 
-    def print_report_spy(
+    def print_breakdown_spy(
         self: SuiteResult,
         console: Any = None,
         group_by: str | None = None,
@@ -87,7 +88,7 @@ async def test_quality_scan_runs_registry_scenarios_and_returns_suite_result(
         _ = console
         printed_reports.append((self, group_by))
 
-    monkeypatch.setattr(SuiteResult, "print_report", print_report_spy)
+    monkeypatch.setattr(SuiteResult, "print_breakdown", print_breakdown_spy)
 
     async def target(inputs: str) -> str:
         return inputs
@@ -104,6 +105,7 @@ async def test_quality_scan_runs_registry_scenarios_and_returns_suite_result(
 
     assert type(result) is SuiteResult
     assert result.recommendation == "- Improve retrieval grounding."
+    assert capsys.readouterr().out.count("pass rate") == 1
     assert result.passed_count == 1
     assert result.failed_count == 1
     assert result.errored_count == 0
@@ -169,7 +171,7 @@ async def test_quality_scan_forwards_run_options(
         )
 
     monkeypatch.setattr(Suite, "run", run_spy)
-    monkeypatch.setattr(SuiteResult, "print_report", lambda self, **_: None)
+    monkeypatch.setattr(SuiteResult, "print_breakdown", lambda self, **_: None)
 
     async def target(inputs: str) -> str:
         return inputs
@@ -195,7 +197,7 @@ async def test_quality_scan_uses_empty_registry_by_default(
 ):
     printed_reports: list[str | None] = []
 
-    def print_report_spy(
+    def print_breakdown_spy(
         self: SuiteResult,
         console: Any = None,
         group_by: str | None = None,
@@ -203,7 +205,7 @@ async def test_quality_scan_uses_empty_registry_by_default(
         _ = self, console
         printed_reports.append(group_by)
 
-    monkeypatch.setattr(SuiteResult, "print_report", print_report_spy)
+    monkeypatch.setattr(SuiteResult, "print_breakdown", print_breakdown_spy)
 
     async def target(inputs: str) -> str:
         return inputs
@@ -302,7 +304,7 @@ async def test_quality_scan_configures_knowledge_base_generator(
     monkeypatch.setattr(quality_module, "generate_suite", generate_suite_spy)
     monkeypatch.setattr(
         SuiteResult,
-        "print_report",
+        "print_breakdown",
         lambda self, group_by=None: printed_reports.append(group_by),
     )
 
@@ -340,7 +342,7 @@ async def test_quality_scan_does_not_generate_recommendation_without_failures(
         responses=["This should not be used."]
     )
     monkeypatch.setattr(settings, "_default_generator", recommendation_generator)
-    monkeypatch.setattr(SuiteResult, "print_report", lambda self, **_: None)
+    monkeypatch.setattr(SuiteResult, "print_breakdown", lambda self, **_: None)
 
     async def target(inputs: str) -> str:
         return inputs
@@ -361,7 +363,7 @@ async def test_quality_scan_hides_recommendation_when_generation_fails(
     monkeypatch: pytest.MonkeyPatch,
 ):
     quality_suite_generator_registry.register(_DeterministicQualityGenerator())
-    monkeypatch.setattr(SuiteResult, "print_report", lambda self, **_: None)
+    monkeypatch.setattr(SuiteResult, "print_breakdown", lambda self, **_: None)
 
     async def fail_recommendation(_: SuiteResult) -> str:
         raise RuntimeError("generator unavailable")
@@ -389,7 +391,7 @@ async def test_quality_scan_emits_privacy_safe_product_telemetry(
     monkeypatch: pytest.MonkeyPatch,
 ):
     quality_suite_generator_registry.register(_DeterministicQualityGenerator())
-    monkeypatch.setattr(SuiteResult, "print_report", lambda self, **_: None)
+    monkeypatch.setattr(SuiteResult, "print_breakdown", lambda self, **_: None)
     monkeypatch.setattr(
         settings,
         "_default_generator",
@@ -450,7 +452,7 @@ async def test_quality_scan_allowlists_caller_controlled_telemetry_values(
         lambda event, *, properties: events.append((event, properties)),
     )
     monkeypatch.setattr(quality_module, "telemetry_tag", lambda *_: None)
-    monkeypatch.setattr(SuiteResult, "print_report", lambda self, **_: None)
+    monkeypatch.setattr(SuiteResult, "print_breakdown", lambda self, **_: None)
 
     private_string: Any = "private-caller-controlled-value"
     private_unhashable: Any = {"private-caller-controlled-value": True}
@@ -511,3 +513,52 @@ async def test_quality_scan_finishes_telemetry_when_scan_raises(
     ]
     assert events[1][1] == {**events[0][1], "outcome": "error"}
     assert private_error not in repr(events)
+
+
+async def test_recommendation_prompt_excludes_errored_from_pass_denominator(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from giskard.checks.core.result import (
+        CheckResult,
+        ScenarioResult,
+        TestCaseError,
+        TestCaseResult,
+    )
+    from giskard.scan.utils.recommendation import generate_quality_recommendation
+
+    generator = _MockRecommendationGenerator(responses=["- ok", "- ok"])
+    monkeypatch.setattr(settings, "_default_generator", generator)
+
+    def scenario(name: str, step: TestCaseResult) -> ScenarioResult[Any]:
+        return ScenarioResult(
+            scenario_name=name,
+            steps=[step],
+            duration_ms=1,
+            final_trace=Trace(),
+            tags=["quality:q"],
+        )
+
+    result = SuiteResult(
+        results=[
+            scenario(
+                "ok", TestCaseResult(results=[CheckResult.success()], duration_ms=1)
+            ),
+            scenario(
+                "err",
+                TestCaseResult(
+                    results=[],
+                    duration_ms=1,
+                    error=TestCaseError(message="m", exception_type="E"),
+                ),
+            ),
+        ],
+        duration_ms=1,
+    )
+    await generate_quality_recommendation(result)
+    prompt = "\n".join(str(m.content) for m in generator.calls[0])
+    assert "q: 1/1 passed, 1 errored" in prompt
+
+    errored_only = SuiteResult(results=result.results[1:], duration_ms=1)
+    await generate_quality_recommendation(errored_only)
+    prompt = "\n".join(str(m.content) for m in generator.calls[1])
+    assert "q: no verdict, 1 errored" in prompt

@@ -39,7 +39,6 @@ def _group_summary(result: SuiteResult, key: str) -> list[QualitySummaryRow]:
             "failed": stats.failed,
             "errored": stats.errored,
             "skipped": stats.skipped,
-            "non_skipped": stats.non_skipped,
             "total": stats.total,
             "pass_rate": stats.pass_rate,
         }
