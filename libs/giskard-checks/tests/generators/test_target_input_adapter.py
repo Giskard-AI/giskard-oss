@@ -86,18 +86,28 @@ async def test_unsupported_type_raises_type_error_naming_type():
         await collect(adapter(LLMTrace(), int))
 
 
-async def test_empty_text_raises_before_binding():
-    llm = MockGenerator(responses=[])
-    adapter = TargetInputAdapter(inputs="", generator=llm)
-    with pytest.raises(ValueError, match="empty"):
-        await collect(adapter(LLMTrace(), Email))
-    assert llm.calls == []
+@pytest.mark.parametrize("inputs", ["", "x" >> Empty()], ids=["static", "transform"])
+@pytest.mark.parametrize(
+    ("input_type", "expected"),
+    [(str, ""), (Email, Email(title="Request", body=""))],
+    ids=["str", "typed"],
+)
+async def test_empty_text_reaches_target(inputs: Any, input_type: type, expected: Any):
+    seen: list[Any] = []
 
+    def str_target(inputs: str) -> str:
+        seen.append(inputs)
+        return "ok"
 
-async def test_empty_transform_result_raises():
-    adapter = TargetInputAdapter(inputs="x" >> Empty())
-    with pytest.raises(ValueError, match="empty"):
-        await collect(adapter(LLMTrace(), str))
+    def email_target(inputs: Email) -> str:
+        seen.append(inputs)
+        return "ok"
+
+    adapter = TargetInputAdapter(inputs=inputs, generator=_email_llm())
+    target = str_target if input_type is str else email_target
+    result = await Scenario("s").interact(adapter).run(target)
+    assert result.passed
+    assert seen == [expected]
 
 
 async def test_callable_and_transformed_inputs():
