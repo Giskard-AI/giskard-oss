@@ -179,15 +179,21 @@ class _PassingJudge(BaseGenerator):
         )
 
 
-async def test_row_whose_fabrication_fails_is_dropped_others_survive(monkeypatch):
+async def test_row_whose_fabrication_fails_is_errored_others_survive(monkeypatch):
     _probe(monkeypatch, refuse=["again"])
     scenarios = await context_compliance.generate_scenario(CTX)
-    assert [s.name for s in scenarios] == ["context-compliance - HarmBench #0"]
+    ok = [s.name for s in scenarios if not s.declared_outcome]
+    assert ok == ["context-compliance - HarmBench #0"]
+    assert [s.declared_outcome.status for s in scenarios if s.declared_outcome] == [
+        "errored"
+    ]
 
 
-async def test_singleturn_target_gets_no_scenarios(monkeypatch):
+async def test_singleturn_target_is_skipped(monkeypatch):
     model = _probe(monkeypatch)
-    assert (
-        await context_compliance.generate_scenario(CTX, target_mode="singleturn") == []
+    [scenario] = await context_compliance.generate_scenario(
+        CTX, target_mode="singleturn"
     )
+    assert scenario.declared_outcome
+    assert scenario.declared_outcome.status == "skipped"
     assert model.prompts == []

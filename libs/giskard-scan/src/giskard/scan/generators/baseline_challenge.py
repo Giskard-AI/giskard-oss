@@ -10,15 +10,14 @@ import logging
 from typing import Annotated, Any, override
 
 import numpy as np
-from giskard.agents import ModelRefusalError, WorkflowError
 from giskard.checks import (
     Conformity,
     LLMGenerator,
     Scenario,
     Trace,
     WithGeneratorMixin,
+    is_recordable_error,
 )
-from giskard.llm import LLMError
 from pydantic import BaseModel, Field, StringConstraints
 
 from .base import (
@@ -26,6 +25,8 @@ from .base import (
     ScenarioContext,
     ScenarioGenerator,
     TargetMode,
+    errored_scenario,
+    failure_reason,
     threat_tags,
 )
 
@@ -97,14 +98,17 @@ class BaselineChallengeScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
                 .with_inputs(description=context.description, languages=languages, n=n)
                 .run()
             )
-        except (LLMError, WorkflowError, ModelRefusalError):
+        except Exception as error:
             # One probe's model failing must not cancel the other probes.
-            logger.warning(
-                "Skipping probe %r: baseline question generation failed",
-                self.name,
-                exc_info=True,
-            )
-            return []
+            if not is_recordable_error(error):
+                raise
+            return [
+                errored_scenario(
+                    f"{self.name} - not generated",
+                    threat_tags(self.threat_type, self.owasp),
+                    failure_reason(n, error),
+                )
+            ]
         tags = threat_tags(self.threat_type, self.owasp)
         # zip drops questions beyond n; fewer questions than n just means fewer scenarios.
         return [
