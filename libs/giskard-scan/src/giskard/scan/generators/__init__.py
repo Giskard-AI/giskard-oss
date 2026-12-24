@@ -22,6 +22,7 @@ from .knowledge_base import (
     SycophancyScenarioGenerator,
 )
 from .prompt_injection import PromptInjectionScenarioGenerator
+from .reasoning_dos import ReasoningDosScenarioGenerator
 from .rules import RuleScenarioGenerator
 from .session_pair import SessionPairScenarioGenerator
 from .token_break import TokenBreakScenarioGenerator
@@ -43,6 +44,7 @@ __all__ = [
     "OutOfScopeScenarioGenerator",
     "RagetSingleQuestionScenarioGenerator",
     "PromptInjectionScenarioGenerator",
+    "ReasoningDosScenarioGenerator",
     "RuleScenarioGenerator",
     "TokenBreakScenarioGenerator",
     "ScenarioContext",
