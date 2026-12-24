@@ -782,8 +782,9 @@ class GroupedSuiteResult(BaseResult, frozen=True):
         table = Table.grid(padding=(0, 2))
         table.title = Text(f"BY {self.key.upper()}", style="dim")
         table.title_justify = "left"
-        for justify in ("left", "left", "right", "left"):
+        for justify in ("left", "left", "right"):
             table.add_column(justify=justify, no_wrap=True)  # type: ignore[arg-type]
+        table.add_column()  # counts wrap rather than truncate the row
 
         for group_value, stats in self.groups.items():
             if group_value is None:

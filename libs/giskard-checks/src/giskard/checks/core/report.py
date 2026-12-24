@@ -334,8 +334,9 @@ def suite_summary(result: "SuiteResult") -> RenderableType:
         BAR_WIDTH
     )
     grid = Table.grid(padding=(0, 2))
-    for justify in ("left", "left", "right", "left"):
+    for justify in ("left", "left", "right"):
         grid.add_column(justify=justify, no_wrap=True)  # type: ignore[arg-type]
+    grid.add_column()  # counts wrap rather than truncate the row on narrow terminals
     grid.add_row(Text("pass rate", style="dim"), bar, Text(tally.rate_text), counts)
     grid.add_row(
         Text("duration", style="dim"), Text(format_duration(result.duration_ms)), "", ""

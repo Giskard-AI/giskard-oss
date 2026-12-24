@@ -340,3 +340,13 @@ def test_standalone_test_case_and_check_share_the_scenario_layout():
 def test_print_report_sanitizes_a_single_result():
     out = _plain(_bad("evil\x1b]0;title\x07"))
     assert "\x1b" not in out and "\x07" not in out
+
+
+def test_narrow_summary_wraps_counts_instead_of_truncating():
+    console = Console(record=True, width=80, force_terminal=False)
+    _suite_result().print_report(console, group_by="Category")
+    text = console.export_text()
+    assert "…" not in text.split("BY CATEGORY")[1]
+    summary = " ".join(text.split("Summary")[1].split())
+    for part in ("pass rate", "50.0%", "1 passed", "1 failed", "1 errored", "skipped"):
+        assert part in summary
