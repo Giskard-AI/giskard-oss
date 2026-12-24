@@ -6,7 +6,6 @@ from typing import Any, override
 import numpy as np
 from giskard.checks import (
     Conformity,
-    Interact,
     Scenario,
     TargetInputAdapter,
     Trace,
@@ -59,12 +58,9 @@ class _SeedDataset(BaseDatasetScenarioGenerator):
     def load_scenarios(self, description: str, languages: list[str]) -> list[Any]:
         _ = languages
         return [
-            Scenario(
-                name=f"{self.language} {i}",
-                steps=[
-                    {"interacts": [Interact(inputs=TargetInputAdapter(inputs=seed))]}
-                ],
-            ).with_annotations({"description": description, "language": self.language})
+            Scenario(f"{self.language} {i}")
+            .interact(TargetInputAdapter(inputs=seed))
+            .with_annotations({"description": description, "language": self.language})
             for i, seed in enumerate(self.seeds, start=1)
         ]
 
