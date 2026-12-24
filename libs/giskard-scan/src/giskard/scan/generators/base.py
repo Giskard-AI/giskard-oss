@@ -342,5 +342,4 @@ class LocalDatasetScenarioGenerator(BaseDatasetScenarioGenerator):
                 f,
                 description=description,
                 source=str(path),
-                language="en",  # bundled datasets are English
             )
