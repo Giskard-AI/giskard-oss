@@ -242,6 +242,7 @@ def test_failed_scenario_with_mixed_check_statuses_is_still_a_failure() -> None:
     assert system_out is not None
     assert system_out.text is not None
     assert system_out.text.strip() != ""
+    assert all(ln == ln.rstrip() for ln in system_out.text.split("\n"))
     assert "final_trace=" not in system_out.text
     assert "step_1=" not in system_out.text
 
