@@ -27,7 +27,7 @@ from ..core.result import (
     TestCaseError,
     TestCaseResult,
 )
-from ..core.scenario import Scenario, Step
+from ..core.scenario import DeclaredOutcome, Scenario, Step
 from ..core.testcase import TestCase
 from ..core.types import Target
 from ..utils.inference import _infer_trace_type
@@ -134,6 +134,28 @@ def _skipped_check_results_for_step[InputType, OutputType, TraceType: Trace[Any,
     ]
 
 
+def _declared_step_result(outcome: DeclaredOutcome) -> TestCaseResult:
+    if outcome.status == "errored":
+        return TestCaseResult(
+            results=[],
+            duration_ms=0,
+            error=TestCaseError(
+                message=outcome.reason,
+                exception_type="ScenarioNotGenerated",
+                phase="scenario_generation",
+            ),
+        )
+    return TestCaseResult(
+        results=[
+            CheckResult.skip(
+                message=outcome.reason,
+                details={"check_kind": "step", "check_name": "step"},
+            )
+        ],
+        duration_ms=0,
+    )
+
+
 class ScenarioRunner:
     """Execute scenarios by running their steps sequentially.
 
@@ -195,6 +217,15 @@ class ScenarioRunner:
         trace_cls = _resolve_trace_type(scenario, target)
         trace = trace_cls(annotations=scenario.annotations)
 
+        if scenario.declared_outcome is not None:
+            return ScenarioResult(
+                scenario_name=scenario.name,
+                steps=[_declared_step_result(scenario.declared_outcome)],
+                duration_ms=0,
+                final_trace=trace,
+                tags=list(scenario.tags),
+            )
+
         steps = _build_steps(scenario, target)
         steps_results: list[TestCaseResult] = []
         has_target = target is not MISSING
@@ -235,7 +266,11 @@ class ScenarioRunner:
                     if caught.__cause__ is not None:
                         error = caught.__cause__
 
-                if not (return_exception or isinstance(error, InputGenerationRefused)):
+                if not (
+                    return_exception
+                    or isinstance(error, InputGenerationRefused)
+                    or getattr(error, "recordable", False)
+                ):
                     if error is caught:
                         raise
                     # Hide the InteractionGenerationError wrapper without losing

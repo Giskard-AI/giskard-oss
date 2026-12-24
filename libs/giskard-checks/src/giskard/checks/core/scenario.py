@@ -1,4 +1,4 @@
-from typing import Any, ClassVar, Self
+from typing import Any, ClassVar, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 from pydantic.experimental.missing_sentinel import MISSING
@@ -37,6 +37,13 @@ class Step[InputType, OutputType, TraceType: Trace](BaseModel):  # pyright: igno
         default_factory=list,
         description="Checks to run after the interactions.",
     )
+
+
+class DeclaredOutcome(BaseModel, frozen=True):
+    """An outcome known before the run: the scenario is reported, not executed."""
+
+    status: Literal["errored", "skipped"]
+    reason: str
 
 
 class Scenario[InputType, OutputType, TraceType: Trace](BaseModel):  # pyright: ignore[reportMissingTypeArgument]
@@ -146,6 +153,11 @@ class Scenario[InputType, OutputType, TraceType: Trace](BaseModel):  # pyright: 
     tags: list[str] = Field(
         default_factory=list,
         description="Flat 'Key:Value' labels for grouping and Hub upload alignment.",
+    )
+
+    declared_outcome: DeclaredOutcome | None = Field(
+        default=None,
+        description="Set by errored() or skipped(): the runner reports it without running steps.",
     )
 
     _session: str | None = PrivateAttr(default=None)
@@ -352,6 +364,22 @@ class Scenario[InputType, OutputType, TraceType: Trace](BaseModel):  # pyright: 
             This scenario for method chaining.
         """
         self.tags = tags
+        return self
+
+    def errored(self, reason: str) -> Self:
+        """Declare that this scenario could not be produced.
+
+        Running it reports ERROR with ``reason``; no step or target is run.
+        """
+        self.declared_outcome = DeclaredOutcome(status="errored", reason=reason)
+        return self
+
+    def skipped(self, reason: str) -> Self:
+        """Declare that this scenario does not apply.
+
+        Running it reports SKIP with ``reason``; no step or target is run.
+        """
+        self.declared_outcome = DeclaredOutcome(status="skipped", reason=reason)
         return self
 
     def run_sync(

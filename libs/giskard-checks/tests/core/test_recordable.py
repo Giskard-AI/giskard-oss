@@ -1,0 +1,119 @@
+from typing import override
+
+import pytest
+from giskard.agents.generators.base import BaseGenerator
+from giskard.checks import Scenario, Suite, SuiteResult, is_recordable_error
+from giskard.checks.generators.base import LLMGenerator
+from giskard.llm.errors import (
+    AuthenticationError,
+    LLMError,
+    ProviderNotAvailableError,
+    RateLimitError,
+    ServerError,
+    UnsupportedOperationError,
+)
+from giskard.llm.types import AssistantMessage, Choice, CompletionResponse
+
+
+def _never(inputs: str) -> str:
+    raise AssertionError("target must not be called")
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        RateLimitError(429, "slow down", "openai"),
+        ServerError(503, "down", "openai"),
+        LLMError(0, "connection reset", "google"),
+        LLMError(500, "connection reset", "openai"),
+    ],
+)
+async def test_temporary_input_generator_error_is_recorded(error):
+    def inputs():
+        raise error
+
+    result = await Scenario("s").interact(inputs, lambda inputs: inputs).run()
+
+    assert result.errored
+    assert result.steps[0].error is not None
+    assert result.steps[0].error.exception_type == type(error).__name__
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        AuthenticationError(401, "bad key", "openai"),
+        LLMError(404, "no such model", "openai"),
+        ProviderNotAvailableError("openai", "openai"),
+        UnsupportedOperationError("openai", "embeddings"),
+        ValueError("bug"),
+    ],
+)
+async def test_permanent_input_generator_error_raises(error):
+    def inputs():
+        raise error
+
+    assert not is_recordable_error(error)
+    with pytest.raises(type(error)):
+        await Scenario("s").interact(inputs, lambda inputs: inputs).run()
+
+
+@pytest.mark.parametrize("choices", [[], ["not json"]])
+async def test_unusable_model_answer_is_recorded(choices):
+    class Answers(BaseGenerator):
+        @override
+        async def _call_model(self, messages, params, metadata=None):
+            return CompletionResponse(
+                choices=[
+                    Choice(
+                        message=AssistantMessage(content=content),
+                        finish_reason="stop",
+                        index=0,
+                    )
+                    for content in choices
+                ]
+            )
+
+    scenario = Scenario("s").interact(
+        LLMGenerator(generator=Answers(), prompt="Say hello.", max_retries=0),
+        lambda inputs: inputs,
+    )
+
+    assert (await scenario.run()).errored
+
+
+async def test_temporary_target_error_still_raises():
+    def target(inputs: str) -> str:
+        raise ServerError(503, "down", "openai")
+
+    with pytest.raises(ServerError):
+        await Scenario("s").interact("hi").run(target=target)
+
+
+async def test_declared_outcomes_survive_save_load_and_exports():
+    suite = Suite(name="suite")
+    suite.append(Scenario("e").with_tags(["Category:A"]).errored("rate limited"))
+    suite.append(Scenario("s").skipped("needs multi-turn"))
+    loaded = Suite.model_validate_json(suite.model_dump_json())
+
+    for current in (suite, loaded, loaded):
+        result = await current.run(target=_never)
+        assert (result.errored_count, result.skipped_count) == (1, 1)
+
+    assert result.results[0].tags == ["Category:A"]
+    assert result.results[1].steps[0].results[0].message == "needs multi-turn"
+    assert "rate limited" in result.to_junit_xml()
+    assert "needs multi-turn" in result.to_junit_xml()
+    assert result.to_hub_format()
+    SuiteResult.model_validate_json(result.model_dump_json())
+
+
+def test_any_llm_errors():
+    exceptions = pytest.importorskip("any_llm.exceptions")
+
+    assert is_recordable_error(exceptions.RateLimitError("x"))
+    assert is_recordable_error(exceptions.ProviderError("x"))
+    assert is_recordable_error(exceptions.ContentFilterError("x"))
+    assert not is_recordable_error(exceptions.ProviderError("x", status_code=404))
+    assert not is_recordable_error(exceptions.AuthenticationError("x"))
+    assert not is_recordable_error(exceptions.ContextLengthExceededError("x"))
