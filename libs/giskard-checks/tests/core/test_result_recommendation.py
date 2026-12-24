@@ -1,3 +1,4 @@
+from giskard.checks.core.report import Gutter
 from giskard.checks.core.result import SuiteResult
 from rich.console import Console
 from rich.panel import Panel
@@ -12,10 +13,12 @@ def test_suite_result_renders_recommendation_after_group_table():
     )
     console = Console(width=100)
 
-    suite_renderables = list(result.__rich_console__(console, console.options))
-    grouped_renderables = list(
-        result.group_by("component").__rich_console__(console, console.options)
-    )
+    def unwrapped(renderable):
+        # Every report renderable is wrapped in a sanitizing `Printable`.
+        return [p.inner for p in renderable.__rich_console__(console, console.options)]
+
+    suite_renderables = unwrapped(result)
+    grouped_renderables = unwrapped(result.group_by("component"))
 
     assert any(
         isinstance(renderable, Panel) and renderable.title == "Recommendation"
@@ -24,7 +27,9 @@ def test_suite_result_renders_recommendation_after_group_table():
     group_table_index = next(
         index
         for index, renderable in enumerate(grouped_renderables)
-        if isinstance(renderable, Table) and renderable.title == "Results by component"
+        if isinstance(renderable, Gutter)
+        and isinstance(renderable.inner, Table)
+        and str(renderable.inner.title) == "BY COMPONENT"
     )
     recommendation_index = next(
         index

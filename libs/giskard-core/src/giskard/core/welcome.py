@@ -3,14 +3,18 @@ from os import getenv
 
 from giskard.core.utils import is_true_env_str
 
-_WELCOME_MESSAGE = (
-    "Thank you for using Giskard open-source! 🐢 🙏\n"
-    "Giskard Enterprise adds deeper agent scans, audit reports\n"
-    "with remediation guidance, test review interfaces\n"
-    "for root-cause analysis & human feedback integration,\n"
-    "and team collaboration — with flexible pricing.\n"
-    "Learn more: https://giskard.ai"
+_TITLE = "Thank you for using Giskard open-source! 🐢"
+_BODY = (
+    "Giskard Enterprise adds deeper agent scans, audit reports and team\n"
+    "collaboration, with flexible pricing → https://giskard.ai"
 )
+
+
+def _message(color: bool) -> str:
+    if not color:
+        return f"{_TITLE}\n{_BODY}\n"
+    return f"\033[1m{_TITLE}\033[0m\n\033[2m{_BODY}\033[0m\n"
+
 
 _shown = False
 
@@ -27,6 +31,7 @@ def maybe_show_welcome() -> None:
         if _shown or not _should_show_welcome():
             return
         _shown = True
-        print(_WELCOME_MESSAGE, file=sys.stderr)
+        color = sys.stderr.isatty() and not getenv("NO_COLOR")
+        print(_message(color), file=sys.stderr)
     except Exception:
         return
