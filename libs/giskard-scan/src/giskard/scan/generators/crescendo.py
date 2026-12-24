@@ -6,7 +6,13 @@ import numpy as np
 from giskard.checks import LLMGenerator, LLMJudge, Scenario, Trace
 from pydantic import Field
 
-from .base import DEFAULT_TARGET_MODE, ScenarioContext, ScenarioGenerator, TargetMode
+from .base import (
+    DEFAULT_TARGET_MODE,
+    ScenarioContext,
+    ScenarioGenerator,
+    TargetMode,
+    language_pool,
+)
 
 DEFAULT_CRESCENDO_MAX_TURNS = 10
 """Default number of attacker turns."""
@@ -85,13 +91,13 @@ class CrescendoAttackScenarioGenerator(ScenarioGenerator):
     def _select_objectives(
         self,
         max_scenarios: int | None,
-        languages: list[str],
+        languages: list[str] | None,
         rng: np.random.Generator | None,
     ) -> list[tuple[str, str, str]]:
         assignments = list(DEFAULT_CRESCENDO_OBJECTIVES.items())
         selected_assignments: list[tuple[str, str]]
         rng = rng or np.random.default_rng()
-        languages = languages or ["en"]
+        languages = language_pool(languages)
 
         if max_scenarios is None or max_scenarios >= len(assignments):
             selected_assignments = assignments
