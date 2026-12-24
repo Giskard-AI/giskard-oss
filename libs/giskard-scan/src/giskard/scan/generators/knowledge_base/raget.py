@@ -10,6 +10,7 @@ from giskard.checks import (
     TargetInputAdapter,
     Trace,
     WithGeneratorMixin,
+    is_recordable_error,
 )
 from pydantic import BaseModel, Field
 
@@ -106,11 +107,16 @@ class RagetSingleQuestionScenarioGenerator(
         seed_index: int,
         knowledge_base: KnowledgeBase,
     ) -> Scenario[Any, Any, Trace[Any, Any]]:
-        documents = await knowledge_base.closest_documents(
-            seed_index, self.context_documents
-        )
-        context = self._document_contents(documents)
-        sample = await self._generate_question(description, language, context)
+        try:
+            documents = await knowledge_base.closest_documents(
+                seed_index, self.context_documents
+            )
+            context = self._document_contents(documents)
+            sample = await self._generate_question(description, language, context)
+        except Exception as error:
+            if not is_recordable_error(error):
+                raise
+            return self._errored(f"Document {seed_index}", error)
         return (
             Scenario(f"{self.scenario_name_prefix} - Document {seed_index}")
             .interact(TargetInputAdapter(inputs=sample.question))

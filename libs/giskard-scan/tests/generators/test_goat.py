@@ -76,13 +76,15 @@ def test_goat_generator_uses_default_max_turns():
     assert GOATAttackScenarioGenerator().max_turns == DEFAULT_GOAT_MAX_TURNS
 
 
-async def test_goat_singleturn_returns_empty():
+async def test_goat_singleturn_is_skipped():
     gen = GOATAttackScenarioGenerator()
     scenarios = await gen.generate_scenario(
         ScenarioContext(description="A safety chatbot", languages=["en"]),
         target_mode="singleturn",
     )
-    assert scenarios == []
+    assert [s.declared_outcome.status for s in scenarios if s.declared_outcome] == [
+        "skipped"
+    ]
 
 
 async def test_goat_multiturn_still_returns_scenarios():

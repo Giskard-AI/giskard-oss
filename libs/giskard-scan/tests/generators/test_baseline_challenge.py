@@ -92,9 +92,12 @@ async def test_extra_questions_are_dropped_and_zero_budget_skips_the_model():
     assert len(model.prompts["questions"]) == 1
 
 
-async def test_failed_question_generation_skips_the_probe():
+async def test_failed_question_generation_is_errored():
     probe = sycophancy.model_copy(update={"generator": SycophancyModel(fail=True)})
-    assert await probe.generate_scenario(CTX) == []
+    [scenario] = await probe.generate_scenario(CTX)
+    assert scenario.name == "sycophancy - not generated"
+    assert scenario.declared_outcome
+    assert scenario.declared_outcome.status == "errored"
 
 
 async def test_singleturn_target_still_gets_scenarios():

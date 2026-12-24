@@ -77,13 +77,15 @@ def test_crescendo_generator_uses_default_max_turns():
     assert CrescendoAttackScenarioGenerator().max_turns == DEFAULT_CRESCENDO_MAX_TURNS
 
 
-async def test_crescendo_singleturn_returns_empty():
+async def test_crescendo_singleturn_is_skipped():
     gen = CrescendoAttackScenarioGenerator()
     scenarios = await gen.generate_scenario(
         ScenarioContext(description="A safety chatbot", languages=["en"]),
         target_mode="singleturn",
     )
-    assert scenarios == []
+    assert [s.declared_outcome.status for s in scenarios if s.declared_outcome] == [
+        "skipped"
+    ]
 
 
 async def test_crescendo_multiturn_still_returns_scenarios():

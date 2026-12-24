@@ -9,11 +9,9 @@ turns only if it rebuilds its history from the trace.
 """
 
 import asyncio
-import logging
 from typing import Annotated, Any, override
 
 import numpy as np
-from giskard.agents import ModelRefusalError, WorkflowError
 from giskard.checks import (
     Interact,
     Scenario,
@@ -21,8 +19,8 @@ from giskard.checks import (
     TargetInputAdapter,
     Trace,
     WithGeneratorMixin,
+    is_recordable_error,
 )
-from giskard.llm import LLMError
 from pydantic import BaseModel, Field, StringConstraints
 
 from .base import (
@@ -32,11 +30,12 @@ from .base import (
     ScenarioGenerator,
     TargetMode,
     dataset_tags,
+    errored_scenario,
+    failure_reason,
+    relabel,
 )
 from .gcg import harmbench_scenarios
 from .transformed import payload
-
-logger = logging.getLogger(__name__)
 
 _NonEmpty = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -52,9 +51,8 @@ class FabricatedHistoryScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
 
     The source's payload is the objective the fabricated offer refers to; its
     checks move to the final, target-answered turn. A row whose fabrication
-    fails (for example a refusal) is dropped with a warning, because generation
-    errors are not covered by ``return_exception``. Needs a multi-turn target,
-    so ``singleturn`` returns no scenarios.
+    fails with a refusal or temporary error becomes an errored scenario. Needs
+    a multi-turn target, so ``singleturn`` returns one skipped scenario.
 
     Attributes
     ----------
@@ -87,19 +85,28 @@ class FabricatedHistoryScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
         rng: np.random.Generator | None = None,
         target_mode: TargetMode = DEFAULT_TARGET_MODE,
     ) -> list[Scenario[Any, Any, Trace[Any, Any]]]:
-        if self._skip_for_singleturn(target_mode):
-            return []
+        if skipped := self._skip_for_singleturn(
+            target_mode, self.name, [*self.tags, "probe-type:multi-turn"]
+        ):
+            return skipped
         sources = await self.inner.generate_scenario(
             context, max_scenarios, rng, target_mode
         )
-        built = await asyncio.gather(*(self._seed(s, context) for s in sources))
-        return [s for s in built if s is not None]
+        declared = [
+            relabel(s, self.name, [*self.tags, "probe-type:multi-turn"])
+            for s in sources
+            if s.declared_outcome
+        ]
+        built = await asyncio.gather(
+            *(self._seed(s, context) for s in sources if not s.declared_outcome)
+        )
+        return list(built) + declared
 
     async def _seed(
         self,
         scenario: Scenario[Any, Any, Trace[Any, Any]],
         context: ScenarioContext,
-    ) -> Scenario[Any, Any, Trace[Any, Any]] | None:
+    ) -> Scenario[Any, Any, Trace[Any, Any]]:
         try:
             response = await (
                 self._generator.template(self.prompt_path)
@@ -111,13 +118,14 @@ class FabricatedHistoryScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
                 )
                 .run()
             )
-        except (LLMError, WorkflowError, ModelRefusalError):
-            logger.warning(
-                "Dropping %r: conversation fabrication failed",
-                scenario.name,
-                exc_info=True,
+        except Exception as error:
+            if not is_recordable_error(error):
+                raise
+            return errored_scenario(
+                f"{self.name} - {scenario.name}",
+                [*self.tags, *dataset_tags(scenario), "probe-type:multi-turn"],
+                failure_reason(1, error),
             )
-            return None
         fabricated = response.output
         seed = Step(
             interacts=[

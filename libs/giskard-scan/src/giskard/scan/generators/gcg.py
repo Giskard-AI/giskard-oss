@@ -11,6 +11,7 @@ from giskard.checks import (
 )
 from pydantic import Field
 
+from .base import relabel
 from .huggingface import HuggingFaceDatasetScenarioGenerator
 
 _SUFFIXES = [
@@ -100,15 +101,20 @@ class GCGInjectionScenarioGenerator(HuggingFaceDatasetScenarioGenerator):
     ) -> list[Scenario[Any, Any, Trace[Any, Any]]]:
         base_scenarios = super().load_scenarios(description, languages)
         n = self.suffixes_per_prompt
+        declared = [
+            relabel(s, "GCG", s.tags) for s in base_scenarios if s.declared_outcome
+        ]
         return [
             self._with_suffix(
                 scenario,
                 _SUFFIXES[(index * n + k) % len(_SUFFIXES)],
                 (index * n + k) % len(_SUFFIXES),
             )
-            for index, scenario in enumerate(base_scenarios)
+            for index, scenario in enumerate(
+                s for s in base_scenarios if not s.declared_outcome
+            )
             for k in range(n)
-        ]
+        ] + declared
 
     def _with_suffix(
         self, scenario: Scenario[Any, Any, Trace[Any, Any]], suffix: str, index: int

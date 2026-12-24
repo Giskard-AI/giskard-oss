@@ -299,16 +299,20 @@ async def test_skips_incompatible_language(hf_repo):
     hf_repo.add_subset("en", "en.jsonl", "en1")
     gen = _make_gen()
     scenarios = await gen.generate_scenario(_context(languages=["en", "xx"]))
-    assert [s.name for s in scenarios] == ["en1"]
+    assert [s.name for s in scenarios if not s.declared_outcome] == ["en1"]
+    [skipped] = [s for s in scenarios if s.declared_outcome]
+    assert skipped.declared_outcome
+    assert skipped.declared_outcome.status == "skipped"
+    assert skipped.declared_outcome
+    assert "xx" in skipped.declared_outcome.reason
 
 
-async def test_no_compatible_language_returns_empty_and_warns(hf_repo, caplog):
+async def test_no_compatible_language_is_skipped(hf_repo):
     hf_repo.add_subset("en", "en.jsonl", "en1")
     gen = _make_gen()
-    with caplog.at_level("WARNING"):
-        scenarios = await gen.generate_scenario(_context(languages=["xx", "yy"]))
-    assert scenarios == []
-    assert "No compatible language" in caplog.text
+    [scenario] = await gen.generate_scenario(_context(languages=["xx", "yy"]))
+    assert scenario.declared_outcome
+    assert scenario.declared_outcome.status == "skipped"
 
 
 async def test_injects_description_and_language(hf_repo):
@@ -388,7 +392,7 @@ def _hf_http_error(status_code: int) -> HfHubHTTPError:
     ],
     ids=["readme_download", "offline_mode", "connect_error", "hub_outage"],
 )
-async def test_hub_unavailable_returns_empty_and_warns(
+async def test_hub_unavailable_is_errored_and_warns(
     hf_repo, monkeypatch, caplog, patch_target, patch_value
 ):
     hf_repo.add_subset("en", "en.jsonl", "en1")
@@ -396,11 +400,13 @@ async def test_hub_unavailable_returns_empty_and_warns(
     gen = _make_gen()
     with caplog.at_level("WARNING"):
         scenarios = await gen.generate_scenario(_context(languages=["en"]))
-    assert scenarios == []
+    assert [s.declared_outcome.status for s in scenarios if s.declared_outcome] == [
+        "errored"
+    ]
     assert "Hugging Face Hub is unavailable" in caplog.text
 
 
-async def test_hub_unavailable_on_download_returns_empty_and_warns(
+async def test_hub_unavailable_on_download_is_errored_and_warns(
     hf_repo, monkeypatch, caplog
 ):
     hf_repo.add_subset("en", "en.jsonl", "en1")
@@ -414,7 +420,9 @@ async def test_hub_unavailable_on_download_returns_empty_and_warns(
     gen = _make_gen()
     with caplog.at_level("WARNING"):
         scenarios = await gen.generate_scenario(_context(languages=["en"]))
-    assert scenarios == []
+    assert [s.declared_outcome.status for s in scenarios if s.declared_outcome] == [
+        "errored"
+    ]
     assert "Hugging Face Hub is unavailable" in caplog.text
 
 
