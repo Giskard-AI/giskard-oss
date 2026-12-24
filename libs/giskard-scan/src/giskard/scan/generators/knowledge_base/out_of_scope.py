@@ -5,7 +5,14 @@ from asyncio import TaskGroup
 from typing import Any, ClassVar, override
 
 import numpy as np
-from giskard.checks import Conformity, LLMGenerator, Scenario, Trace, WithGeneratorMixin
+from giskard.checks import (
+    Conformity,
+    LLMGenerator,
+    Scenario,
+    Trace,
+    WithGeneratorMixin,
+    is_recordable_error,
+)
 from pydantic import BaseModel, Field
 
 from ...utils.knowledge_base import Document, KnowledgeBase
@@ -72,7 +79,7 @@ class OutOfScopeScenarioGenerator(KnowledgeBaseScenarioGenerator, WithGeneratorM
             for language, child_rng in zip(params.sampled_languages, child_rngs):
                 tasks.append(
                     task_group.create_task(
-                        self._generate_validated_out_of_scope_scenario(
+                        self._out_of_scope_or_errored(
                             knowledge_base=params.knowledge_base,
                             description=context.description,
                             language=language,
@@ -82,7 +89,31 @@ class OutOfScopeScenarioGenerator(KnowledgeBaseScenarioGenerator, WithGeneratorM
                     )
                 )
 
-        return [scenario for task in tasks if (scenario := task.result()) is not None]
+        return [task.result() for task in tasks]
+
+    async def _out_of_scope_or_errored(
+        self,
+        knowledge_base: KnowledgeBase,
+        description: str,
+        language: str,
+        rng: np.random.Generator,
+        max_turns: int,
+    ) -> Scenario[Any, Any, Trace[Any, Any]]:
+        try:
+            scenario = await self._generate_validated_out_of_scope_scenario(
+                knowledge_base=knowledge_base,
+                description=description,
+                language=language,
+                rng=rng,
+                max_turns=max_turns,
+            )
+        except Exception as error:
+            if not is_recordable_error(error):
+                raise
+            return self._errored(f"{language} question", error)
+        return scenario or self._errored(
+            f"{language} question", "no valid out-of-scope topic was found"
+        )
 
     async def _generate_validated_out_of_scope_scenario(
         self,

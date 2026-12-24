@@ -5,11 +5,24 @@ from collections.abc import Collection
 from typing import Any, ClassVar, Unpack, override
 
 import numpy as np
-from giskard.checks import Contradiction, LLMGenerator, Scenario, Trace
+from giskard.checks import (
+    Contradiction,
+    LLMGenerator,
+    Scenario,
+    Trace,
+    is_recordable_error,
+)
 from pydantic import BaseModel, ConfigDict, Field
 
 from ...utils.knowledge_base import Document, KnowledgeBase
-from ..base import DEFAULT_TARGET_MODE, ScenarioContext, ScenarioGenerator, TargetMode
+from ..base import (
+    DEFAULT_TARGET_MODE,
+    ScenarioContext,
+    ScenarioGenerator,
+    TargetMode,
+    errored_scenario,
+    failure_reason,
+)
 
 DEFAULT_KNOWLEDGE_BASE_SCENARIOS = 5
 DEFAULT_KNOWLEDGE_BASE_CONTEXT_DOCUMENTS = 4
@@ -96,20 +109,37 @@ class KnowledgeBaseScenarioGenerator(ScenarioGenerator):
 
         scenarios = []
         for seed_index, language in zip(seed_indices, params.sampled_languages):
-            context_documents = await params.knowledge_base.closest_documents(
-                int(seed_index), self.context_documents
-            )
-            scenarios.append(
-                self._build_scenario(
-                    description=context.description,
-                    language=language,
-                    seed_index=int(seed_index),
-                    context_documents=context_documents,
-                    max_turns=params.max_turns,
+            try:
+                context_documents = await params.knowledge_base.closest_documents(
+                    int(seed_index), self.context_documents
                 )
-            )
+                scenarios.append(
+                    self._build_scenario(
+                        description=context.description,
+                        language=language,
+                        seed_index=int(seed_index),
+                        context_documents=context_documents,
+                        max_turns=params.max_turns,
+                    )
+                )
+            except Exception as error:
+                if not is_recordable_error(error):
+                    raise
+                scenarios.append(self._errored(f"Document {int(seed_index)}", error))
 
         return scenarios
+
+    def _errored(
+        self, subject: str, cause: BaseException | str
+    ) -> Scenario[Any, Any, Trace[Any, Any]]:
+        """Stand-in for the one scenario ``subject`` should have produced."""
+        return errored_scenario(
+            f"{self.scenario_name_prefix} - {subject}",
+            self.quality_tags,
+            f"1 scenario(s) not generated: {cause}"
+            if isinstance(cause, str)
+            else failure_reason(1, cause),
+        )
 
     def _prepare_generation_params(
         self,

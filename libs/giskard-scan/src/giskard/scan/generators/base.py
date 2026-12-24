@@ -166,20 +166,22 @@ class ScenarioGenerator(BaseModel):
         """
         return 1 if target_mode == "singleturn" else max_turns
 
-    def _skip_for_singleturn(self, target_mode: TargetMode) -> bool:
-        """Whether this multi-turn-only generator should skip ``target_mode``.
+    def _skip_for_singleturn(
+        self, target_mode: TargetMode, name: str, tags: Iterable[str]
+    ) -> list[Scenario[Any, Any, Trace[Any, Any]]]:
+        """The skipped scenario a multi-turn-only generator returns, if any.
 
-        Returns ``True`` and logs a warning when ``target_mode="singleturn"``,
-        signalling the caller to return no scenarios. Generators that are
-        multi-turn by design call this first in :meth:`generate_scenario`.
+        Empty unless ``target_mode="singleturn"``. Generators that are
+        multi-turn by design call this first in :meth:`generate_scenario` and
+        return a non-empty result as is.
         """
-        if target_mode == "singleturn":
-            logger.warning(
-                "%s requires multiturn mode; skipping (target_mode='singleturn').",
-                type(self).__name__,
+        if target_mode != "singleturn":
+            return []
+        return [
+            skipped_scenario(
+                name, tags, "Requires a multi-turn target (target_mode='singleturn')."
             )
-            return True
-        return False
+        ]
 
 
 _DATA_DIR = Path(__file__).parent / "data"
@@ -198,6 +200,36 @@ def threat_tags(
     if multi_turn:
         tags.append("probe-type:multi-turn")
     return tags
+
+
+def errored_scenario(
+    name: str, tags: Iterable[str], reason: str
+) -> Scenario[Any, Any, Trace[Any, Any]]:
+    """Stand-in for work that could not be generated."""
+    return Scenario(name).with_tags(list(tags)).errored(reason)
+
+
+def skipped_scenario(
+    name: str, tags: Iterable[str], reason: str
+) -> Scenario[Any, Any, Trace[Any, Any]]:
+    """Stand-in for work a probe does not support."""
+    return Scenario(name).with_tags(list(tags)).skipped(reason)
+
+
+def failure_reason(missing: int, error: BaseException) -> str:
+    return f"{missing} scenario(s) not generated: {type(error).__name__}: {error}"
+
+
+def relabel(
+    scenario: Scenario[Any, Any, Trace[Any, Any]], name: str, tags: Iterable[str]
+) -> Scenario[Any, Any, Trace[Any, Any]]:
+    """Pass an inner generator's errored or skipped scenario through a wrapper."""
+    return scenario.model_copy(
+        update={
+            "name": f"{name} - {scenario.name}",
+            "tags": [*tags, *dataset_tags(scenario)],
+        }
+    )
 
 
 def dataset_tags(scenario: Scenario[Any, Any, Trace[Any, Any]]) -> list[str]:
@@ -344,6 +376,10 @@ class BaseDatasetScenarioGenerator(ScenarioGenerator):
             for s in scenarios
         ]
 
+        # Errored and skipped stand-ins are neither filtered nor sampled.
+        declared = [s for s in scenarios if s.declared_outcome]
+        scenarios = [s for s in scenarios if not s.declared_outcome]
+
         required = set(self.include_tags)
         scenarios = [s for s in scenarios if required <= set(s.tags)]
         rng = rng if rng is not None else np.random.default_rng()
@@ -374,7 +410,14 @@ class BaseDatasetScenarioGenerator(ScenarioGenerator):
             for scenario in scenarios:
                 self._cap_scenario_to_single_turn(scenario)
 
-        return scenarios
+        if max_scenarios <= 0:
+            # A zero budget share asked for nothing, so nothing is missing.
+            declared = [
+                s
+                for s in declared
+                if s.declared_outcome and s.declared_outcome.status == "skipped"
+            ]
+        return scenarios + declared
 
     @staticmethod
     def _cap_scenario_to_single_turn(

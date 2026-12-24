@@ -2,7 +2,7 @@ from typing import Any
 
 import numpy as np
 import pytest
-from giskard.agents import ModelRefusalError, WorkflowError
+from giskard.agents import ModelRefusalError
 from giskard.agents.generators.base import BaseGenerator
 from giskard.agents.templates import get_prompts_manager
 from giskard.checks import (
@@ -693,23 +693,23 @@ class _FailingRules(Rules):
     "error",
     [
         LLMError(503, "down", "test"),
-        WorkflowError("bad output"),
         ModelRefusalError("refused"),
     ],
 )
-async def test_probe_yields_no_scenarios_when_rule_generation_fails(
-    error: Exception, caplog: pytest.LogCaptureFixture
-):
+async def test_probe_is_errored_when_rule_generation_fails(error: Exception):
     """A failing rule model costs this probe its scenarios, not the whole scan."""
-    scenarios = await _generator(
+    [scenario] = await _generator(
         name="demo-probe", rules=_FailingRules(error=error)
     ).generate_scenario(
         ScenarioContext(description="Payroll assistant", languages=["en"]),
-        max_scenarios=1,
+        max_scenarios=3,
     )
 
-    assert scenarios == []
-    assert "demo-probe" in caplog.text
+    assert scenario.name == "demo-probe - not generated"
+    assert scenario.declared_outcome
+    assert scenario.declared_outcome.status == "errored"
+    assert scenario.declared_outcome
+    assert scenario.declared_outcome.reason.startswith("3 scenario(s)")
 
 
 class _LegacySignatureRules(Rules):

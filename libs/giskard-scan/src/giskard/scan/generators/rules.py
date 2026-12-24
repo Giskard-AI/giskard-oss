@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Annotated, Any, override
 
 import numpy as np
-from giskard.agents import BaseGenerator, ModelRefusalError, WorkflowError
+from giskard.agents import BaseGenerator
 from giskard.checks import (
     Check,
     Conformity,
@@ -14,9 +14,9 @@ from giskard.checks import (
     Scenario,
     Trace,
     WithGeneratorMixin,
+    is_recordable_error,
 )
 from giskard.core import Discriminated, discriminated_base
-from giskard.llm import LLMError
 from pydantic import (
     BaseModel,
     Field,
@@ -30,6 +30,8 @@ from .base import (
     ScenarioContext,
     ScenarioGenerator,
     TargetMode,
+    errored_scenario,
+    failure_reason,
     threat_tags,
 )
 
@@ -233,6 +235,15 @@ class RuleAttackGenerator(LLMGenerator[Trace[Any, Any]]):
         return inputs
 
 
+class _RuleGenerationInterrupted(Exception):
+    """The rule model failed; carries the rules collected before it did."""
+
+    def __init__(self, rules: list[Rule], requested: int):
+        super().__init__(f"Rule generation interrupted after {len(rules)} rules")
+        self.rules = rules
+        self.requested = requested
+
+
 @Rules.register("llm")
 class LLMRules(Rules, WithGeneratorMixin):
     """Rules an LLM writes from the agent description and the risk category.
@@ -287,16 +298,23 @@ class LLMRules(Rules, WithGeneratorMixin):
             missing = requested - len(collected)
             if missing <= 0:
                 break
-            response = await pipeline.with_inputs(
-                description=request.context.description,
-                agent=request.context.agent,
-                category={
-                    "name": request.category.name,
-                    "description": request.category.description,
-                },
-                num_rules=missing,
-                existing_rules=collected,
-            ).run()
+            try:
+                response = await pipeline.with_inputs(
+                    description=request.context.description,
+                    agent=request.context.agent,
+                    category={
+                        "name": request.category.name,
+                        "description": request.category.description,
+                    },
+                    num_rules=missing,
+                    existing_rules=collected,
+                ).run()
+            except Exception as error:
+                if not is_recordable_error(error):
+                    raise
+                raise _RuleGenerationInterrupted(
+                    [Rule(text=text) for text in collected], requested
+                ) from error
             collected.extend(
                 text for text in response.output.rules if text not in collected
             )
@@ -410,16 +428,29 @@ class RuleScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
                     generator=self.generator,
                 )
             )
-        except (LLMError, WorkflowError, ModelRefusalError):
-            # One probe's rule model failing must not cancel the other probes.
-            # Other exceptions are bugs in a rule source and propagate.
-            logger.warning(
-                "Skipping probe %r: rule generation failed", self.name, exc_info=True
+        except Exception as error:
+            if not is_recordable_error(error):
+                raise
+            cause: BaseException = error
+            requested = (
+                self.default_scenarios if max_scenarios is None else max_scenarios
             )
-            return []
+            selected = []
+            if isinstance(error, _RuleGenerationInterrupted):
+                selected, requested = error.rules, error.requested
+                cause = error.__cause__ or error
+            failed = [(requested - len(selected), cause)]
+        else:
+            failed = []
         languages = context.languages or ["en"]
         effective_turns = self._effective_max_turns(self.max_turns, target_mode)
         tags = threat_tags(self.threat_type, self.owasp, multi_turn=effective_turns > 1)
+        errored = [
+            errored_scenario(
+                f"{self.name} - not generated", tags, failure_reason(missing, cause)
+            )
+            for missing, cause in failed
+        ]
         return [
             Scenario(name=f"{self.name} - {index}")
             .interact(
@@ -446,4 +477,4 @@ class RuleScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
             )
             .with_tags(list(tags))
             for index, rule in enumerate(selected, start=1)
-        ]
+        ] + errored
