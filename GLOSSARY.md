@@ -32,6 +32,10 @@ _Avoid_: Probe class, test factory
 A named, tagged way of attacking or testing the agent, declared as a configured scenario generator and registered in a scan registry.
 _Avoid_: Attack, plugin
 
+**Threat type**:
+The kind of harm a **probe** is tagged with. Several probes can share one threat type.
+_Avoid_: Vulnerability, category
+
 **Payload**:
 The seed text a probe carries and wants the agent to act on (a harmful request, a slur, an injected URL).
 _Avoid_: Prompt seed, attack string
