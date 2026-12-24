@@ -13,6 +13,7 @@ from .generators.base import (
     ScenarioGenerator,
     TargetMode,
     _normalize_agent,
+    require_target_mode,
 )
 from .registry import _normalize_generator
 from .utils.knowledge_base import KnowledgeBase, normalize_knowledge_base
@@ -137,6 +138,7 @@ async def generate_suite(
     """
     if max_scenarios is not None and max_scenarios < 0:
         raise ValueError(f"max_scenarios must be non-negative, got {max_scenarios}")
+    require_target_mode(target_mode)
 
     context = ScenarioContext(
         description=description,
