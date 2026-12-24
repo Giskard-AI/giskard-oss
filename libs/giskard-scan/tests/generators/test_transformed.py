@@ -207,6 +207,14 @@ async def test_default_variants_is_one():
     assert [s.name for s in scenarios] == ["probe - row 0", "probe - row 1"]
 
 
+async def test_follow_ups_skip_singleturn():
+    gen = _gen(follow_ups=["f1"])
+    skipped = await gen.generate_scenario(CTX, target_mode="singleturn")
+    assert len(skipped) == 1
+    assert skipped[0].declared_outcome
+    assert skipped[0].declared_outcome.status == "skipped"
+
+
 async def test_follow_ups_append_turns_and_check_on_last_step_only():
     gen = _gen(follow_ups=["f1", "f2"])
     s = (await gen.generate_scenario(CTX))[0]

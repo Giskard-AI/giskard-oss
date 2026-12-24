@@ -121,6 +121,12 @@ class TransformedScenarioGenerator(ScenarioGenerator):
         rng = rng if rng is not None else np.random.default_rng()
         kind_tag = f"transform:{self._transform().kind}"
         skipped: list[Scenario[Any, Any, Trace[Any, Any]]] = []
+        if self.follow_ups:
+            skipped_singleturn = self._skip_for_singleturn(
+                target_mode, self.name, [*self.tags, kind_tag]
+            )
+            if skipped_singleturn:
+                return skipped_singleturn
         if self.languages is not None:
             # Narrow before sampling so max_scenarios counts only usable scenarios.
             # No caller filter: run every language this transform supports.
