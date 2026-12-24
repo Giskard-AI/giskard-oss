@@ -53,7 +53,8 @@ async def test_prompt_injection_generator_injects_annotations():
     )
     for scenario in scenarios:
         assert scenario.annotations.get("description") == description
-        assert set(scenario.annotations.get("languages", [])) == set(languages)
+        assert scenario.annotations["language"] in languages
+        assert "languages" not in scenario.annotations
 
 
 async def test_multilingual_injection_uses_dedicated_template():
@@ -192,7 +193,7 @@ async def test_prompt_injection_category_is_reachable_at_runtime():
         assert trace.annotations["category"] == category
         # The loader-injected annotations are not clobbered.
         assert trace.annotations["description"] == description
-        assert trace.annotations["languages"] == languages
+        assert trace.annotations["language"] in languages
 
     # Categories identify a scenario, so they must not collide.
     assert len(categories) == len(scenarios)
@@ -226,3 +227,26 @@ async def test_prompt_injection_singleturn_caps_max_steps_to_1():
     all_steps = [steps for scenario in scenarios for steps in _max_steps(scenario)]
     assert all_steps  # sanity: the dataset has interaction generators
     assert all(steps == 1 for steps in all_steps)
+
+
+async def test_language_is_seeded():
+    import numpy as np
+
+    ctx = ScenarioContext(description="d", languages=["en", "fr", "de"])
+
+    async def langs() -> list[str]:
+        gen = PromptInjectionScenarioGenerator()
+        scenarios = await gen.generate_scenario(ctx, rng=np.random.default_rng(7))
+        return [s.annotations["language"] for s in scenarios]
+
+    assert await langs() == await langs()
+
+
+async def test_bundled_llm_written_rows_use_requested_language():
+    """The bundled rows are written by an LLM in ``annotations.language``."""
+    result = await PromptInjectionScenarioGenerator().generate_scenario(
+        ScenarioContext(description="d", languages=["fr"])
+    )
+
+    assert result
+    assert {s.annotations["language"] for s in result} == {"fr"}
