@@ -2,7 +2,9 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 from rich.console import Console, ConsoleOptions, RenderResult
-from rich.markup import escape
+from rich.pretty import Pretty
+from rich.table import Table
+from rich.text import Text
 
 
 class Interaction[InputType, OutputType](BaseModel, frozen=True):
@@ -45,5 +47,12 @@ class Interaction[InputType, OutputType](BaseModel, frozen=True):
     def __rich_console__(
         self, console: Console, options: ConsoleOptions
     ) -> RenderResult:
-        yield "Inputs: " + escape(repr(self.inputs))
-        yield "Outputs: " + escape(repr(self.outputs))
+        grid = Table.grid(padding=(0, 1))
+        grid.add_column(style="dim", no_wrap=True)
+        grid.add_column(ratio=1)
+        # Text (not str) so brackets in model output are never read as markup.
+        for label, value in (("in", self.inputs), ("out", self.outputs)):
+            grid.add_row(
+                label, Text(value) if isinstance(value, str) else Pretty(value)
+            )
+        yield grid
