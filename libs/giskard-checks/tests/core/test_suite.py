@@ -909,3 +909,24 @@ def test_parse_tag_no_colon():
 
 def test_group_stats_importable_from_top_level():
     from giskard.checks import GroupedSuiteResult, GroupStats  # noqa: F401
+
+
+class _BareTrace(Trace, frozen=True):  # pyright: ignore[reportMissingTypeArgument]
+    pass
+
+
+class _StrTrace(Trace[str, str], frozen=True):
+    pass
+
+
+@pytest.mark.parametrize("trace_type", [_BareTrace, _StrTrace])
+async def test_suite_run_with_custom_trace_type(trace_type: type[Trace[Any, Any]]):
+    suite = Suite(name="s", target=lambda inputs: inputs)
+    suite.append(Scenario("a", trace_type=trace_type).interact("q"))
+
+    result = await suite.run(verbose=False)
+
+    assert result.passed_count + result.skipped_count == 1
+    assert type(result.results[0].final_trace) is trace_type
+    assert result.suite is not None
+    assert result.suite.scenarios[0].trace_type is trace_type
