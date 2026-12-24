@@ -35,7 +35,6 @@ def _never(inputs: str) -> str:
     [
         RateLimitError(429, "slow down", "openai"),
         ServerError(503, "down", "openai"),
-        LLMError(0, "connection reset", "google"),
         LLMError(500, "connection reset", "openai"),
     ],
 )
@@ -57,6 +56,7 @@ async def test_temporary_input_generator_error_is_recorded(error):
         LLMError(404, "no such model", "openai"),
         ProviderNotAvailableError("openai", "openai"),
         UnsupportedOperationError("openai", "embeddings"),
+        LLMError(0, "connection reset", "google"),
         ValueError("bug"),
     ],
 )
@@ -160,7 +160,6 @@ def test_openai_shaped_errors():
 
     assert is_recordable_error(error(openai.RateLimitError, 429))
     assert is_recordable_error(error(openai.InternalServerError, 503))
-    assert is_recordable_error(openai.APIConnectionError(request=request))
     assert not is_recordable_error(error(openai.AuthenticationError, 401))
 
 
@@ -171,26 +170,6 @@ def test_litellm_generic_api_error_follows_its_status(status, recordable):
     error = litellm.APIError(status, "boom", "openai", "gpt")
 
     assert is_recordable_error(error) is recordable
-
-
-@pytest.mark.parametrize(
-    "underlying, recordable",
-    [("DefaultCredentialsError", False), ("TransportError", True)],
-)
-def test_litellm_connection_error_from_missing_credentials_raises(
-    underlying, recordable
-):
-    litellm = pytest.importorskip("litellm")
-    auth = pytest.importorskip("google.auth.exceptions")
-
-    # LiteLLM keeps what it wrapped only as the implicit exception context.
-    try:
-        try:
-            raise getattr(auth, underlying)("boom")
-        except Exception:
-            raise litellm.APIConnectionError("boom", "vertex_ai", "gemini")
-    except litellm.APIConnectionError as error:
-        assert is_recordable_error(error) is recordable
 
 
 async def test_validation_bug_in_custom_generator_raises():

@@ -13,6 +13,8 @@ if TYPE_CHECKING:
         ModelRefusalError,
         UnusableAnswerError,
         WorkflowError,
+        is_provider_block,
+        is_transient_error,
     )
     from .generators import (
         BaseGenerator,
@@ -45,6 +47,8 @@ _LAZY: dict[str, str] = {
     "ModelRefusalError": ".errors",
     "UnusableAnswerError": ".errors",
     "WorkflowError": ".errors",
+    "is_provider_block": ".errors",
+    "is_transient_error": ".errors",
     "BaseGenerator": ".generators",
     "GenerationParams": ".generators",
     "Generator": ".generators",
@@ -104,6 +108,8 @@ __all__ = [
     "WorkflowError",
     "ModelRefusalError",
     "UnusableAnswerError",
+    "is_provider_block",
+    "is_transient_error",
     "Error",
     "BaseEmbeddingModel",
     "EmbeddingModel",

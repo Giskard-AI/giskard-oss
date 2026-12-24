@@ -1,9 +1,12 @@
-import sys
 from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any, override
 
-from giskard.agents import ModelRefusalError, UnusableAnswerError
-from giskard.llm.errors import LLMError, LLMTimeoutError, RateLimitError, ServerError
+from giskard.agents import (
+    ModelRefusalError,
+    UnusableAnswerError,
+    is_provider_block,
+    is_transient_error,
+)
 
 if TYPE_CHECKING:
     from .interaction import Trace
@@ -13,57 +16,11 @@ class InputGenerationException(Exception):
     """Raised when an input generator cannot produce a valid input (e.g. schema incompatibility)."""
 
 
-_BLOCK_MARKERS = ("flagged", "content_filter", "content_policy")
-
-
 def _causes(error: BaseException) -> Iterator[BaseException]:
     cause: BaseException | None = error
     while cause is not None:
         yield cause
         cause = cause.__cause__
-
-
-def _is_any_llm(error: BaseException, *names: str) -> bool:
-    # any-llm is an optional extra: if it was never imported, none of its errors exist.
-    module = sys.modules.get("any_llm.exceptions")
-    return module is not None and isinstance(
-        error, tuple(getattr(module, name) for name in names)
-    )
-
-
-def _is_temporary(error: BaseException) -> bool:
-    if isinstance(error, RateLimitError | ServerError | LLMTimeoutError):
-        return True
-    if isinstance(error, LLMError):
-        # A dropped connection is a plain LLMError. Subclasses sharing status 0
-        # (provider not installed, unsupported operation) fail every time.
-        status = error.status_code
-        return type(error) is LLMError and (status == 0 or status >= 500)
-    if _is_any_llm(
-        error,
-        "RateLimitError",
-        "ProviderError",
-        "UpstreamProviderError",
-        "GatewayTimeoutError",
-    ):
-        status = getattr(error, "status_code", None)
-        return status is None or status == 429 or not 400 <= status < 500
-    # LiteLLM errors subclass the OpenAI SDK ones.
-    openai = sys.modules.get("openai")
-    if openai is None:
-        return False
-    if isinstance(error, openai.APIConnectionError):
-        # LiteLLM also raises this for local setup mistakes.
-        # shortcut: only Google's missing credentials are told apart; add others as seen.
-        auth = sys.modules.get("google.auth.exceptions")
-        return auth is None or not isinstance(
-            error.__context__, auth.DefaultCredentialsError
-        )
-    # Not only APIStatusError: litellm.APIError carries a status on the base class.
-    if not isinstance(error, openai.APIError):
-        return False
-    status = getattr(error, "status_code", None)
-    return status is not None and (status in (408, 429) or status >= 500)
 
 
 def is_recordable_error(error: BaseException) -> bool:
@@ -77,22 +34,8 @@ def is_recordable_error(error: BaseException) -> bool:
         return True
     return any(
         isinstance(cause, RecordableInputError | UnusableAnswerError)
-        or _is_temporary(cause)
-        or _is_any_llm(cause, "LengthFinishReasonError")
+        or is_transient_error(cause)
         for cause in _causes(error)
-    )
-
-
-def _is_provider_block(error: BaseException) -> bool:
-    """True if the provider rejected the prompt itself with a 400."""
-    if _is_any_llm(error, "ContentFilterError", "ContentFilterFinishReasonError"):
-        return True
-    message = str(error).lower()
-    # A marker is required: a bad parameter is also a 400 invalid_request_error.
-    return (
-        getattr(error, "status_code", None) == 400
-        and "invalid_request_error" in message
-        and any(marker in message for marker in _BLOCK_MARKERS)
     )
 
 
@@ -130,7 +73,7 @@ class InputGenerationRefused(RecordableInputError):
                 return cause
             if isinstance(cause, ModelRefusalError):
                 return cls(cause.model, str(cause))
-            if _is_provider_block(cause):
+            if is_provider_block(cause):
                 return cls(None, str(cause))
         return None
 

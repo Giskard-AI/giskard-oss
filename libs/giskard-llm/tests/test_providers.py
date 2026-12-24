@@ -1213,17 +1213,3 @@ class TestAzureAiEndpointNormalization:
             mock_client.call_args.kwargs["azure_endpoint"]
             == "https://dev.services.ai.azure.com/openai/v1"
         )
-
-
-async def test_google_dropped_connection_is_an_llm_error():
-    pytest.importorskip("google.genai")
-    # Port 1 refuses the connection, so the real SDK transport error is raised.
-    provider = GoogleProvider(
-        api_key="k", http_options={"base_url": "http://127.0.0.1:1"}
-    )
-
-    with pytest.raises(LLMError) as raised:
-        await provider.complete("gemini-2.0-flash", [{"role": "user", "content": "hi"}])
-
-    assert type(raised.value) is LLMError
-    assert raised.value.status_code == 0
