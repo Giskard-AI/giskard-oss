@@ -24,6 +24,7 @@ Find a list of packages below
 |✔|backoff|
 |✔|boto3|
 |✔|botocore|
+|✔|cachetools|
 |✔|celine-regorus|
 |✔|certifi|
 |✔|cffi|
@@ -167,6 +168,12 @@ Find a list of packages below
 
 - HomePage: https://github.com/boto/botocore
 - License: Apache-2.0
+- Compatible: True
+
+### cachetools
+
+- HomePage:
+- License: MIT
 - Compatible: True
 
 ### celine-regorus
