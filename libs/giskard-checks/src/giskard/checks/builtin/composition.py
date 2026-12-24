@@ -224,3 +224,72 @@ class Not[InputType, OutputType, TraceType: Trace](  # pyright: ignore[reportMis
             ),
             details=result.details,
         )
+
+
+@Check.register("require")
+class Require[InputType, OutputType, TraceType: Trace](  # pyright: ignore[reportMissingTypeArgument]
+    Check[InputType, OutputType, TraceType]
+):
+    """Pass only when a precondition holds and the inner check does not fail.
+
+    A failed precondition is a skip, not a pass and not a failure: the
+    scenario never reached a verdict. An inner check that already failed or
+    errored is returned as-is, including when the precondition failed, so an
+    observed violation is not dropped.
+
+    Attributes
+    ----------
+    condition : Check
+        Precondition. A failure becomes a skip when the inner check did not
+        already fail or error.
+    check : Check or None
+        Check evaluated before the precondition. Omitted, the precondition's
+        own pass or failure decides the result.
+    """
+
+    condition: Check[InputType, OutputType, TraceType] = Field(
+        ...,
+        description="Precondition. A failure becomes a skip unless check already failed.",
+    )
+    check: Check[InputType, OutputType, TraceType] | None = Field(
+        default=None,
+        description="Optional check run first. Its failure or error wins over a skipped precondition.",
+    )
+
+    @override
+    async def run(self, trace: TraceType) -> CheckResult:
+        """Apply the precondition, keeping an observed failure.
+
+        Parameters
+        ----------
+        trace : TraceType
+            The trace to evaluate against.
+
+        Returns
+        -------
+        CheckResult
+            The inner failure or error, a skip when the precondition failed
+            and nothing was violated, or a pass when both succeed.
+        """
+        if self.check is not None:
+            outcome = await self.check.run(trace)
+            if not outcome.passed:
+                return outcome
+            gate = await self.condition.run(trace)
+            if gate.failed:
+                return _precondition_skip(gate)
+            if not gate.passed:
+                return gate
+            return outcome
+
+        gate = await self.condition.run(trace)
+        if gate.failed:
+            return _precondition_skip(gate)
+        return gate
+
+
+def _precondition_skip(gate: CheckResult) -> CheckResult:
+    message = "Precondition was not met"
+    if gate.message:
+        message = f"{message}: {gate.message}"
+    return CheckResult.skip(message=message, details=gate.details)

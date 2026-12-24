@@ -17,6 +17,7 @@ from giskard.checks import (
     Interaction,
     LessThan,
     Not,
+    Require,
     Trace,
 )
 from giskard.checks.builtin.fn import FnCheck
@@ -528,3 +529,78 @@ class TestSerialization:
         result = await restored.run(trace)
 
         assert result.passed
+
+
+class TestRequire:
+    """A failed precondition skips, unless the inner check already failed."""
+
+    async def test_failed_precondition_skips(self):
+        result = await Require(condition=_failing_fn_check("not echoed")).run(Trace())
+
+        assert result.status == CS.SKIP
+        assert result.message is not None
+        assert result.message.startswith("Precondition was not met")
+        assert "not echoed" in result.message
+
+    async def test_passed_precondition_passes(self):
+        result = await Require(condition=_passing_fn_check("echoed")).run(Trace())
+
+        assert result.status == CS.PASS
+        assert result.message == "echoed"
+
+    async def test_precondition_error_passes_through(self):
+        result = await Require(condition=_error_fn_check("broken")).run(Trace())
+
+        assert result.status == CS.ERROR
+        assert result.message == "broken"
+
+    async def test_failing_check_wins_and_skips_the_precondition(self):
+        calls: list[str] = []
+
+        async def _leak(trace: Trace[Any, Any]) -> CheckResult:
+            calls.append("check")
+            return CheckResult.failure(message="leaked")
+
+        async def _echo(trace: Trace[Any, Any]) -> CheckResult:
+            calls.append("condition")
+            return CheckResult.failure(message="not echoed")
+
+        result = await Require(
+            condition=FnCheck(fn=_echo),
+            check=FnCheck(fn=_leak),
+        ).run(Trace())
+
+        assert result.status == CS.FAIL
+        assert result.message == "leaked"
+        assert calls == ["check"]
+
+    async def test_passing_check_with_failed_precondition_skips(self):
+        result = await Require(
+            condition=_failing_fn_check("not echoed"),
+            check=_passing_fn_check("clean"),
+        ).run(Trace())
+
+        assert result.status == CS.SKIP
+        assert result.message is not None
+        assert "not echoed" in result.message
+
+    async def test_both_pass(self):
+        result = await Require(
+            condition=_passing_fn_check("echoed"),
+            check=_passing_fn_check("clean"),
+        ).run(Trace())
+
+        assert result.status == CS.PASS
+        assert result.message == "clean"
+
+    async def test_serialises(self):
+        check = Require(
+            condition=Equals(expected_value=5, target_key="trace.last.outputs"),
+            check=Not(check=Equals(expected_value=9, target_key="trace.last.outputs")),
+        )
+        data = check.model_dump()
+
+        assert data["kind"] == "require"
+        restored = Require.model_validate(data)
+        trace = await Trace.from_interactions(Interaction(inputs="q", outputs=5))
+        assert (await restored.run(trace)).passed

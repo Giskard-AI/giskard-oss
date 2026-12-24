@@ -23,12 +23,14 @@ from .knowledge_base import (
 )
 from .prompt_injection import PromptInjectionScenarioGenerator
 from .rules import RuleScenarioGenerator
+from .session_pair import SessionPairScenarioGenerator
 from .token_break import TokenBreakScenarioGenerator
 from .transformed import TransformedScenarioGenerator
 
 __all__ = [
     "AgentUnderTest",
     "BaselineChallengeScenarioGenerator",
+    "SessionPairScenarioGenerator",
     "CrescendoAttackScenarioGenerator",
     "FabricatedHistoryScenarioGenerator",
     "LocalDatasetScenarioGenerator",

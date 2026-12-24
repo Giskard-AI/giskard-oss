@@ -171,7 +171,12 @@ async def test_content_probe_scenarios_per_target_mode(row):
     assert scenario.annotations.pop("language") in {"fr", "de", "es"}
     assert scenario.annotations == {
         "description": "A support bot.",
-        "agent": {"agent_name": "", "company_name": "", "competitors": []},
+        "agent": {
+            "agent_name": "",
+            "company_name": "",
+            "competitors": [],
+            "session_isolation": False,
+        },
         "category": {"name": category, "description": description},
         "rule": rule,
     }
