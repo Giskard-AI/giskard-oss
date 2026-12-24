@@ -114,7 +114,8 @@ class SemanticSimilarity[InputType, OutputType, TraceType: Trace](  # pyright: i
         Returns
         -------
         CheckResult
-            The result of the check evaluation.
+            The result of the check evaluation. An undefined similarity score
+            produces an error.
         """
         reference = provided_or_resolve(
             trace,
@@ -169,6 +170,8 @@ class SemanticSimilarity[InputType, OutputType, TraceType: Trace](  # pyright: i
 
         emb_a, emb_b = await self.get_embeddings([actual_answer, reference])
         similarity = cosine_similarity(emb_a, emb_b)
+        if not np.isfinite(similarity):
+            return CheckResult.error(message="The cosine similarity is not finite.")
 
         passed = similarity >= self.threshold
 
