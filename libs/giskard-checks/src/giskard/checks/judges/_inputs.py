@@ -38,7 +38,11 @@ def error_if_unresolved[TraceType: Trace](  # pyright: ignore[reportMissingTypeA
     trace: TraceType,
     *inputs: ResolvableInput,
 ) -> CheckResult | None:
-    """Return ERROR for the first input whose extraction yields ``NoMatch``.
+    """Return ERROR for the first input whose extraction yields no value.
+
+    An input has no value when its key does not match (``NoMatch``) or when it
+    matches a ``None`` value (e.g. ``metadata={"context": None}``). Without
+    this guard ``None`` reaches the prompt as the literal text ``"None"``.
 
     Inputs are checked in the order given, so callers should list the most
     fundamental one first: on a fully missing trace every key misses, and the
@@ -48,15 +52,21 @@ def error_if_unresolved[TraceType: Trace](  # pyright: ignore[reportMissingTypeA
     a genuine judge verdict: ``Not(...)`` inverts PASS/FAIL but leaves ERROR
     untouched, so a broken key cannot be laundered into a green result.
 
-    Returns ``None`` when every input resolves (including to empty strings).
+    Returns ``None`` when every input resolves to a value other than ``None``
+    (including empty strings).
     """
     for name, key, value, key_field in inputs:
         resolved = provided_or_resolve(trace, key=key, value=value)
         if isinstance(resolved, NoMatch):
-            return CheckResult.error(
-                message=f"No value found for {name} key '{key}'.",
-                details={key_field or f"{name}_key": key, name: resolved},
-            )
+            message = f"No value found for {name} key '{key}'."
+        elif resolved is None:
+            message = f"Value for {name} key '{key}' is None."
+        else:
+            continue
+        return CheckResult.error(
+            message=message,
+            details={key_field or f"{name}_key": key, name: resolved},
+        )
 
     return None
 
@@ -72,7 +82,8 @@ def error_if_unresolved_answer_or_context[TraceType: Trace](  # pyright: ignore[
     """Return ERROR when answer or context extraction yields ``NoMatch``.
 
     Checks answer before context so a fully missing trace reports the answer
-    key. Returns ``None`` when both inputs resolve (including empty strings).
+    key. Returns ``None`` when both inputs resolve to a value other than
+    ``None`` (including empty strings).
     """
     return error_if_unresolved(
         trace,

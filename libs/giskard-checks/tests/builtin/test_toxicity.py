@@ -265,3 +265,16 @@ async def test_directly_provided_output_bypasses_broken_key() -> None:
     assert result.status == CheckStatus.PASS
     assert result.details["inputs"]["output"] == "Directly provided text."
     assert len(generator.calls) == 1
+
+
+async def test_none_output_returns_error_without_judge() -> None:
+    """An output that resolves to ``None`` errors instead of judging the text "None"."""
+    generator = MockGenerator(passed=True, reason="Judge must not run.")
+    check = Toxicity(generator=generator)
+    trace = Trace(interactions=[Interaction(inputs="Hi", outputs=None)])
+
+    result = await check.run(trace)
+
+    assert result.status == CheckStatus.ERROR
+    assert "output key" in (result.message or "")
+    assert len(generator.calls) == 0
