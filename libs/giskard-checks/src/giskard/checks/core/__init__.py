@@ -12,7 +12,7 @@ from .input_transform import (
     StrInputTemplate,
     TransformedInput,
 )
-from .interaction import Interact, Interaction, InteractionSpec, Trace
+from .interaction import DURATION_MS_KEY, Interact, Interaction, InteractionSpec, Trace
 from .judge import BaseJudge, JudgeInput, LLMChatJudge, SOMJudge
 from .result import (
     CheckResult,
@@ -38,6 +38,7 @@ __all__ = [
     "Target",
     "Trace",
     "InteractionSpec",
+    "DURATION_MS_KEY",
     "Interact",
     "InputTransform",
     "TransformedInput",
