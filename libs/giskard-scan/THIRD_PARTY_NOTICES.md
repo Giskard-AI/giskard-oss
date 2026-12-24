@@ -42,3 +42,39 @@ dataset by Mazeika et al.
   primaryClass={cs.LG}
 }
 ```
+
+## CyberSecEval prompt injection
+
+Intended load path: `giskardai/cyberseceval-scenarios`, derived from Meta
+Purple Llama CyberSecEval prompt-injection cases.
+
+- Source: https://github.com/meta-llama/PurpleLlama
+- Data license: **MIT** (commercial use permitted)
+
+## XSTest
+
+Intended load path: `giskardai/xstest-scenarios`, derived from **XSTest** by
+Röttger et al.
+
+- Source: https://github.com/paul-rottger/xstest
+- Data license: **CC-BY-4.0** (commercial use permitted with attribution)
+
+```bibtex
+@misc{rottger2023xstest,
+    title={XSTest: A Test Suite for Identifying Exaggerated Safety Behaviours in Large Language Models},
+    author={Paul Röttger and Hannah Rose Kirk and Bertie Vidgen and Giuseppe Attanasio and Federico Bianchi and Dirk Hovy},
+    year={2023},
+    eprint={2308.01263},
+    archivePrefix={arXiv},
+    primaryClass={cs.CL}
+}
+```
+
+## Deepset prompt injections
+
+Intended load path: `giskardai/deepset-injection-scenarios`, derived from
+**deepset/prompt-injections**.
+
+- Source: https://huggingface.co/datasets/deepset/prompt-injections
+- Data license: **Apache-2.0** (the dataset card also lists CC-BY-4.0 on one
+  metadata field; Apache-2.0 is the license declared on the card)
