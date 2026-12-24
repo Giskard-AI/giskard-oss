@@ -1,12 +1,11 @@
 from collections.abc import AsyncGenerator
-from typing import TYPE_CHECKING, Any, ClassVar, cast, override
+from typing import TYPE_CHECKING, Any, ClassVar, override
 
 import numpy as np
-from giskard.checks.utils.injectable import ValueGenerator
 from giskard.core import Discriminated, discriminated_base
 from pydantic import ConfigDict, Field, field_serializer, field_validator
 
-from .input_generator import InputGenerator, InputsSource
+from .input_generator import InputGenerator, InputsSource, transform_inputs
 from .interaction.interact import _dump_inputs, _escape_static_dict, _load_inputs
 
 if TYPE_CHECKING:
@@ -292,7 +291,7 @@ class TransformedInput[InT, OutT, TraceType: "Trace[Any, Any]"](
         )
 
     @override
-    async def __call__(
+    def __call__(
         self, trace: TraceType, input_type: type[Any] | None = None
     ) -> AsyncGenerator[Any, TraceType]:
         """Yield each inner input after transformation.
@@ -311,23 +310,8 @@ class TransformedInput[InT, OutT, TraceType: "Trace[Any, Any]"](
             Transformed values; receives the trace after each interaction.
         """
         rng = np.random.default_rng(self.seed)
-        generator = await cast(
-            ValueGenerator[..., InT, TraceType],
-            ValueGenerator(self.inputs, {"trace", "input_type"}),
-        )(trace=trace, input_type=None)
-        try:
-            # Only reads from the inner generator may end the loop: a
-            # StopAsyncIteration raised by the transform must surface.
-            try:
-                value = await anext(generator)
-            except StopAsyncIteration:
-                return
-            while True:
-                transformed = await self.transform(value, rng, trace)
-                trace = yield transformed
-                try:
-                    value = await generator.asend(trace)
-                except StopAsyncIteration:
-                    return
-        finally:
-            await generator.aclose()
+
+        async def transform(value: InT, current: TraceType) -> OutT:
+            return await self.transform(value, rng, current)
+
+        return transform_inputs(self.inputs, transform, trace)
