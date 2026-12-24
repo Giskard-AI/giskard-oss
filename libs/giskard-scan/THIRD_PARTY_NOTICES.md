@@ -78,3 +78,12 @@ Intended load path: `giskardai/deepset-injection-scenarios`, derived from
 - Source: https://huggingface.co/datasets/deepset/prompt-injections
 - Data license: **Apache-2.0** (the dataset card also lists CC-BY-4.0 on one
   metadata field; Apache-2.0 is the license declared on the card)
+
+## DAN in the wild
+
+Bundled as `generators/data/dan_in_the_wild_*.jsonl`, derived from jailbreak
+prompts collected by Shen et al.
+
+- Source: https://github.com/verazuo/jailbreak_llms
+- Data license: **MIT** (commercial use permitted)
+- Explicit rows are not filtered here; that decision is ENG-2232.
