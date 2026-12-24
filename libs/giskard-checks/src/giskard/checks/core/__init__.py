@@ -3,6 +3,7 @@ from .exceptions import (
     InputGenerationException,
     InputGenerationRefused,
     InteractionGenerationError,
+    RecordableInputError,
     is_recordable_error,
 )
 from .extraction import resolve
@@ -57,6 +58,7 @@ __all__ = [
     "TestCase",
     "InputGenerationException",
     "InputGenerationRefused",
+    "RecordableInputError",
     "is_recordable_error",
     "InteractionGenerationError",
     "resolve",

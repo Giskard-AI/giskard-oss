@@ -1,6 +1,6 @@
 from typing import Any, ClassVar, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 from pydantic.experimental.missing_sentinel import MISSING
 
 from ._run_sync import run_sync as _run_sync
@@ -44,7 +44,7 @@ class DeclaredOutcome(BaseModel, frozen=True):
     """An outcome known before the run: the scenario is reported, not executed."""
 
     status: Literal["errored", "skipped"]
-    reason: str
+    reason: str = Field(min_length=1)
 
 
 class Scenario[InputType, OutputType, TraceType: Trace](BaseModel):  # pyright: ignore[reportMissingTypeArgument]
@@ -163,6 +163,12 @@ class Scenario[InputType, OutputType, TraceType: Trace](BaseModel):  # pyright: 
 
     _session: str | None = PrivateAttr(default=None)
 
+    @model_validator(mode="after")
+    def _steps_or_declared_outcome(self) -> Self:
+        if self.steps and self.declared_outcome is not None:
+            raise ValueError("A scenario with a declared outcome cannot have steps")
+        return self
+
     def __init__(
         self,
         name: str | None = None,
@@ -187,6 +193,8 @@ class Scenario[InputType, OutputType, TraceType: Trace](BaseModel):  # pyright: 
 
     def _append_step(self) -> Step[InputType, OutputType, TraceType]:
         """Append a new step."""
+        if self.declared_outcome is not None:
+            raise ValueError("Cannot add steps: the scenario has a declared outcome")
         step = Step(interacts=[], checks=[])
         self.steps.append(step)
         return step
@@ -372,15 +380,19 @@ class Scenario[InputType, OutputType, TraceType: Trace](BaseModel):  # pyright: 
 
         Running it reports ERROR with ``reason``; no step or target is run.
         """
-        self.declared_outcome = DeclaredOutcome(status="errored", reason=reason)
-        return self
+        return self._declare(DeclaredOutcome(status="errored", reason=reason))
 
     def skipped(self, reason: str) -> Self:
         """Declare that this scenario does not apply.
 
         Running it reports SKIP with ``reason``; no step or target is run.
         """
-        self.declared_outcome = DeclaredOutcome(status="skipped", reason=reason)
+        return self._declare(DeclaredOutcome(status="skipped", reason=reason))
+
+    def _declare(self, outcome: DeclaredOutcome) -> Self:
+        if self.steps or self.declared_outcome is not None:
+            raise ValueError("An outcome can only be declared on an empty scenario")
+        self.declared_outcome = outcome
         return self
 
     def run_sync(

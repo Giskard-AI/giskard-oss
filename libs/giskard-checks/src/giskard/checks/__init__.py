@@ -44,6 +44,7 @@ from .core import (
     InteractionSpec,
     LLMChatJudge,
     Metric,
+    RecordableInputError,
     Scenario,
     ScenarioResult,
     ScenarioStatus,
@@ -171,6 +172,7 @@ __all__ = [
     # Exceptions
     "InputGenerationException",
     "InputGenerationRefused",
+    "RecordableInputError",
     "is_recordable_error",
     "InteractionGenerationError",
     # Warnings

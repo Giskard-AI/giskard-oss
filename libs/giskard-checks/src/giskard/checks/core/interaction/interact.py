@@ -6,7 +6,11 @@ from pydantic import Field, field_serializer, field_validator, model_validator
 from pydantic.experimental.missing_sentinel import MISSING
 
 from ...utils.inference import _infer_input_type
-from ..exceptions import InputGenerationRefused, is_recordable_error
+from ..exceptions import (
+    InputGenerationRefused,
+    RecordableInputError,
+    is_recordable_error,
+)
 from ..input_generator import InputsSource
 from ..types import Target
 from .base import InteractionSpec
@@ -44,9 +48,8 @@ def _load_inputs(value: Any, handler: Any) -> Any:
 async def _generator_step[T](step: Awaitable[T]) -> T:
     """Await an input generator step, classifying its errors.
 
-    A model refusal surfaces as one error type, and errors the runner should
-    record are marked. Scoped to the generator so the target's own errors are
-    never mistaken for one.
+    Errors the runner should record surface as ``RecordableInputError``. Scoped
+    to the generator so the target's own errors are never mistaken for one.
     """
     try:
         return await step
@@ -54,9 +57,9 @@ async def _generator_step[T](step: Awaitable[T]) -> T:
         refusal = InputGenerationRefused.from_error(error)
         if refusal is not None and refusal is not error:
             raise refusal from error
-        if is_recordable_error(error):
-            setattr(error, "recordable", True)
-        raise
+        if isinstance(error, RecordableInputError) or not is_recordable_error(error):
+            raise
+        raise RecordableInputError(str(error), original=error) from error
 
 
 @InteractionSpec.register("interact")
