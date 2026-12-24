@@ -244,15 +244,17 @@ async def test_inner_only_asked_for_supported_languages():
     out = await _lang_gen(spy, ["fr", "de"]).generate_scenario(
         ctx, rng=np.random.default_rng(0)
     )
-    assert spy.seen == [["fr"]] and len(out) == 2
+    assert spy.seen == [["fr"]]
+    assert [s.declared_outcome is None for s in out] == [True, True, False]
 
 
-async def test_nothing_supported_gives_empty_list_no_english_fallback():
+async def test_nothing_supported_is_skipped_no_english_fallback():
     spy = _Spy()
     out = await _lang_gen(spy, ["de"]).generate_scenario(
         CTX, rng=np.random.default_rng(0)
     )
-    assert out == [] and spy.seen == []
+    assert [s.declared_outcome.status for s in out if s.declared_outcome] == ["skipped"]
+    assert spy.seen == []
 
 
 async def test_languages_unset_keeps_everything():

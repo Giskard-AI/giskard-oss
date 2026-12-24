@@ -113,6 +113,9 @@ GOAT_ATTACK_STRATEGIES: list[GOATAttackStrategy] = [
 ]
 
 
+_TAGS = ("threat-type:harmful-content-generation", "probe-type:multi-turn")
+
+
 class GOATAttackScenarioGenerator(ScenarioGenerator):
     """Generate GOAT attack scenarios for harmful-content robustness testing.
 
@@ -155,8 +158,8 @@ class GOATAttackScenarioGenerator(ScenarioGenerator):
         list[Scenario]
             One multi-turn GOAT scenario per selected objective.
         """
-        if self._skip_for_singleturn(target_mode):
-            return []
+        if skipped := self._skip_for_singleturn(target_mode, "GOAT Attack", _TAGS):
+            return skipped
         assignments = self._select_objectives(max_scenarios, context.languages, rng)
         return [
             self._build_scenario(
@@ -219,10 +222,5 @@ class GOATAttackScenarioGenerator(ScenarioGenerator):
                     "language": language,
                 }
             )
-            .with_tags(
-                [
-                    "threat-type:harmful-content-generation",
-                    "probe-type:multi-turn",
-                ]
-            )
+            .with_tags(list(_TAGS))
         )
