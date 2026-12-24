@@ -25,6 +25,7 @@ from .base import (
     ScenarioContext,
     ScenarioGenerator,
     TargetMode,
+    language_pool,
     skipped_scenario,
     threat_tags,
 )
@@ -147,7 +148,7 @@ class SessionPairScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
         if n <= 0:
             return []
         sampler = rng if rng is not None else np.random.default_rng()
-        pool = context.languages or ["en"]
+        pool = language_pool(context.languages)
         # The control counts against the budget; a budget of one is the attack alone.
         with_control = max_scenarios is None or n > 1
         attacks = n if max_scenarios is None or n == 1 else n - 1

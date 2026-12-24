@@ -27,6 +27,7 @@ from .base import (
     TargetMode,
     errored_scenario,
     failure_reason,
+    language_pool,
     threat_tags,
 )
 
@@ -89,7 +90,7 @@ class BaselineChallengeScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
         n = self.default_scenarios if max_scenarios is None else max_scenarios
         if n <= 0:
             return []
-        pool = context.languages or ["en"]
+        pool = language_pool(context.languages)
         languages = [str(sampler.choice(pool)) for _ in range(n)]
         try:
             response = await (

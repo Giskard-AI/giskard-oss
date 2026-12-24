@@ -7,7 +7,7 @@ from giskard.checks import SuiteResult, Target, Trace
 from giskard.core import scoped_telemetry, telemetry_capture, telemetry_tag
 
 from ._telemetry import safe_bool, safe_target_mode, scenario_budget
-from .catalog import generate_suite
+from .catalog import _require_languages, generate_suite
 from .generators.base import (
     DEFAULT_TARGET_MODE,
     ScenarioGenerator,
@@ -51,7 +51,7 @@ for generator in QUALITY_GENERATORS:
 async def quality_scan[InputType, OutputType, TraceType: Trace](  # pyright: ignore[reportMissingTypeArgument]
     target: Target[InputType, OutputType, TraceType],
     description: str,
-    languages: list[str],
+    languages: list[str] | None = None,
     *,
     knowledge_base: KnowledgeBase | list[str] | None = None,
     max_scenarios: int | None = None,
@@ -74,8 +74,10 @@ async def quality_scan[InputType, OutputType, TraceType: Trace](  # pyright: ign
         Agent or provider target to evaluate.
     description : str
         Natural-language description of the agent under test.
-    languages : list of str
-        BCP-47 language codes the agent is expected to handle.
+    languages : list of str, optional
+        BCP-47 language codes the agent is expected to handle. ``None``
+        (default) means the agent is multilingual: each probe uses every
+        language it supports. An empty list raises ``ValueError``.
     knowledge_base : KnowledgeBase, list of str, or None, optional
         Documents used by knowledge-base quality generators. Raw strings are
         converted to a :class:`~giskard.scan.utils.knowledge_base.KnowledgeBase`.
@@ -116,6 +118,7 @@ async def quality_scan[InputType, OutputType, TraceType: Trace](  # pyright: ign
         The completed suite result with a generated quality recommendation.
     """
     require_target_mode(target_mode)
+    languages = _require_languages(languages)
     opts = resolve_scan_options(
         max_scenarios=max_scenarios,
         seed=seed,
@@ -134,7 +137,7 @@ async def quality_scan[InputType, OutputType, TraceType: Trace](  # pyright: ign
         "integration": "giskard-scan",
         "scan_type": "quality",
         "target_mode": safe_target_mode(target_mode),
-        "language_count": len(languages),
+        "language_count": None if languages is None else len(languages),
         "scenario_budget": scenario_budget(opts["max_scenarios"]),
         "parallel": safe_bool(opts["parallel"]),
         "has_knowledge_base": knowledge_base is not None,

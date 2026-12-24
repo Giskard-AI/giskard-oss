@@ -72,6 +72,9 @@ class ScenarioContext(BaseModel):
     Attributes:
         description: Natural-language description of the agent under test.
         languages: BCP-47 language codes the agent is expected to handle.
+            ``None`` means the agent is multilingual: each probe uses every
+            language it supports. An empty list is rejected by
+            :func:`~giskard.scan.catalog.generate_suite`.
         knowledge_base: Optional document context, ``None`` when the run has
             no knowledge base. Generators that do not use it ignore it.
         agent: Facts about the agent under test. Empty when the caller
@@ -83,7 +86,7 @@ class ScenarioContext(BaseModel):
     model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
 
     description: str
-    languages: list[str]
+    languages: list[str] | None = None
     knowledge_base: KnowledgeBase | None = None
     agent: AgentUnderTest = Field(default_factory=_normalize_agent)
 
@@ -202,6 +205,24 @@ class ScenarioGenerator(BaseModel):
 
 _DATA_DIR = Path(__file__).parent / "data"
 
+# LLM probes accept any BCP-47 code when the caller passes an explicit list.
+# Omitting languages still needs a pool so those probes are not English-only.
+# These are the languages this package already treats as first-class
+# multilingual coverage (token-break).
+UNFILTERED_PROBE_LANGUAGES: tuple[str, ...] = ("en", "fr", "it", "de")
+
+
+def language_pool(requested: list[str] | None) -> list[str]:
+    """Languages an unrestricted probe should sample from.
+
+    ``None`` means no caller filter. An empty list keeps the historical
+    generator fallback to English; :func:`~giskard.scan.catalog.generate_suite`
+    rejects that list before generators run.
+    """
+    if requested is None:
+        return list(UNFILTERED_PROBE_LANGUAGES)
+    return list(requested) if requested else ["en"]
+
 
 def threat_tags(
     threat_type: str, owasp: Iterable[str] = (), *, multi_turn: bool = False
@@ -295,7 +316,7 @@ class BaseDatasetScenarioGenerator(ScenarioGenerator):
         raise NotImplementedError
 
     def load_scenarios(
-        self, description: str, languages: list[str]
+        self, description: str, languages: list[str] | None
     ) -> list[Scenario[Any, Any, Trace[Any, Any]]]:
         """Load scenarios, annotating each with ``description``.
 
@@ -416,7 +437,7 @@ class BaseDatasetScenarioGenerator(ScenarioGenerator):
             else s.with_annotations(
                 {
                     **s.annotations,
-                    "language": str(rng.choice(context.languages or ["en"])),
+                    "language": str(rng.choice(language_pool(context.languages))),
                 }
             )
             for s in scenarios
@@ -476,7 +497,7 @@ class LocalDatasetScenarioGenerator(BaseDatasetScenarioGenerator):
 
     @override
     def load_scenarios(
-        self, description: str, languages: list[str]
+        self, description: str, languages: list[str] | None
     ) -> list[Scenario[Any, Any, Trace[Any, Any]]]:
         path = _DATA_DIR / f"{self.dataset_name}.jsonl"
 

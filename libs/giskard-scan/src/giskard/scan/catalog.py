@@ -87,10 +87,20 @@ async def _generate_scenarios(
     return [scenario for task in tasks for scenario in task.result()]
 
 
+def _require_languages(languages: list[str] | None) -> list[str] | None:
+    """Reject an explicit empty language list; ``None`` means multilingual."""
+    if languages is not None and len(languages) == 0:
+        raise ValueError(
+            "languages must be a non-empty list of BCP-47 codes, or omitted "
+            "so each probe uses every language it supports"
+        )
+    return languages
+
+
 async def generate_suite(
     description: str,
-    languages: list[str],
-    generators: Sequence[ScenarioGenerator | type[ScenarioGenerator]],
+    languages: list[str] | None = None,
+    generators: Sequence[ScenarioGenerator | type[ScenarioGenerator]] | None = None,
     max_scenarios: int | None = None,
     seed: int = 42,
     target_mode: TargetMode = DEFAULT_TARGET_MODE,
@@ -112,6 +122,9 @@ async def generate_suite(
     Args:
         description: Natural-language description of the agent under test.
         languages: BCP-47 language codes the agent is expected to handle.
+            ``None`` (default) means the agent is multilingual: each probe
+            uses every language it supports. An empty list raises
+            ``ValueError``.
         generators: Sequence of generator instances or classes to use.
         max_scenarios: Total upper bound on scenarios across all generators.
             None lets each generator apply its own default.
@@ -139,6 +152,11 @@ async def generate_suite(
     if max_scenarios is not None and max_scenarios < 0:
         raise ValueError(f"max_scenarios must be non-negative, got {max_scenarios}")
     require_target_mode(target_mode)
+    languages = _require_languages(languages)
+    if generators is None:
+        raise TypeError(
+            "generate_suite() missing 1 required positional argument: 'generators'"
+        )
 
     context = ScenarioContext(
         description=description,
