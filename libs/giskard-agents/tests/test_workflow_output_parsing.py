@@ -349,3 +349,20 @@ def test_output_instructions_schema_is_valid_json():
     text = str(_output_instructions(Model))
     schema = json.loads(text.split("schema:\n", 1)[1])
     assert schema == Model.model_json_schema()
+
+
+@pytest.mark.parametrize("response", ["not json", None])
+async def test_unparseable_answer_raises_unusable_answer_after_retries(response):
+    generator = MockValidationGenerator(responses=[response] * 3)
+    workflow = agents.ChatWorkflow(generator=generator)
+
+    with pytest.raises(agents.UnusableAnswerError) as exc_info:
+        await (
+            workflow.chat("Please provide a response", role="user")
+            .with_output(DummyOutputModel, strict=True, num_retries=2)
+            .run()
+        )
+
+    assert generator.call_count == 3
+    assert isinstance(exc_info.value.exception, ValidationError)
+    assert exc_info.value.__cause__ is exc_info.value.exception
