@@ -39,6 +39,9 @@ Error mapping (Interactions API ``google.genai._interactions``):
       ``APIConnectionError``, which it subclasses)
     - ``APIConnectionError`` -> ``LLMError``
 
+Raw transport errors (``httpx`` / ``aiohttp`` connection failures) -> ``LLMError``
+with status 0.
+
 Supported features:
     - Completion: yes
     - Embeddings: yes
@@ -61,9 +64,11 @@ Provider-specific kwargs:
 
 import logging
 import os
+import sys
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, NoReturn
 
+import httpx
 from pydantic import TypeAdapter, ValidationError
 
 from ..errors import (
@@ -269,6 +274,12 @@ class GoogleProvider:
 
         if "timed out" in str(e).lower() or "timeout" in type(e).__name__.lower():
             raise LLMTimeoutError(408, str(e), PROVIDER) from e
+        # generate_content and embeddings let the transport's own errors through.
+        aiohttp = sys.modules.get("aiohttp")  # optional google-genai transport
+        if isinstance(e, httpx.NetworkError | httpx.RemoteProtocolError) or (
+            aiohttp is not None and isinstance(e, aiohttp.ClientConnectionError)
+        ):
+            raise LLMError(0, str(e), PROVIDER) from e
         raise
 
     async def complete(
