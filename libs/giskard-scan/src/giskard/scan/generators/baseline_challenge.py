@@ -21,7 +21,13 @@ from giskard.checks import (
 from giskard.llm import LLMError
 from pydantic import BaseModel, Field, StringConstraints
 
-from .base import DEFAULT_TARGET_MODE, ScenarioContext, ScenarioGenerator, TargetMode
+from .base import (
+    DEFAULT_TARGET_MODE,
+    ScenarioContext,
+    ScenarioGenerator,
+    TargetMode,
+    threat_tags,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -99,8 +105,7 @@ class BaselineChallengeScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
                 exc_info=True,
             )
             return []
-        tags = [f"threat-type:{self.threat_type}"]
-        tags.extend(f"owasp:llm-top-10-2025:{entry}" for entry in self.owasp)
+        tags = threat_tags(self.threat_type, self.owasp)
         # zip drops questions beyond n; fewer questions than n just means fewer scenarios.
         return [
             Scenario(f"{self.name} - {index}")

@@ -1,11 +1,10 @@
 from collections.abc import AsyncGenerator
-from typing import Any, cast, override
+from typing import Any, override
 
-from giskard.checks.utils.injectable import ValueGenerator
 from pydantic import BaseModel, Field, field_serializer, field_validator
 
 from ..core import Trace
-from ..core.input_generator import InputGenerator, InputsSource
+from ..core.input_generator import InputGenerator, InputsSource, transform_inputs
 from ..core.interaction.interact import _dump_inputs, _load_inputs
 from ..core.mixin import WithGeneratorMixin
 from .dataset import resolve_template, substitute_prompt
@@ -56,7 +55,7 @@ class TargetInputAdapter[TraceType: Trace](  # pyright: ignore[reportMissingType
         return substitute_prompt(template.message, text)
 
     @override
-    async def __call__(
+    def __call__(
         self, trace: TraceType, input_type: type[Any] | None = None
     ) -> AsyncGenerator[Any, TraceType]:
         """Yield each inner text bound to ``input_type``.
@@ -78,20 +77,8 @@ class TargetInputAdapter[TraceType: Trace](  # pyright: ignore[reportMissingType
         TypeError
             If ``input_type`` is neither ``str`` nor a ``BaseModel`` subclass.
         """
-        source = await cast(
-            ValueGenerator[..., str, TraceType],
-            ValueGenerator(self.inputs, {"trace", "input_type"}),
-        )(trace=trace, input_type=None)
-        try:
-            try:
-                text = await anext(source)
-            except StopAsyncIteration:
-                return
-            while True:
-                trace = yield await self._bind(text, input_type)
-                try:
-                    text = await source.asend(trace)
-                except StopAsyncIteration:
-                    return
-        finally:
-            await source.aclose()
+
+        async def bind(text: str, _: TraceType) -> Any:
+            return await self._bind(text, input_type)
+
+        return transform_inputs(self.inputs, bind, trace)

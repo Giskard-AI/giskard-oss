@@ -187,5 +187,5 @@ class DatasetInputGenerator[TraceType: Trace](  # pyright: ignore[reportMissingT
             yield self.prompt
             return
         template = await resolve_template(self._generator, T)
-        assert template.message is not None  # _resolve_template raises otherwise
+        assert template.message is not None  # resolve_template raises otherwise
         yield substitute_prompt(template.message, self.prompt)
