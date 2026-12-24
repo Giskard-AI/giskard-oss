@@ -105,6 +105,22 @@ type TargetMode = Literal["singleturn", "multiturn"]
 # third-party adapters (garak / deepteam). Flip here to change all of them.
 DEFAULT_TARGET_MODE: TargetMode = "multiturn"
 
+_TARGET_MODES: tuple[TargetMode, TargetMode] = ("singleturn", "multiturn")
+
+
+def require_target_mode(target_mode: object) -> None:
+    """Reject conversation modes other than ``singleturn`` and ``multiturn``.
+
+    ``TargetMode`` is a typing alias only, so public scan entry points must
+    check the value at runtime. Generators treat any value other than
+    ``"singleturn"`` as multiturn, which would otherwise accept aliases such
+    as ``"single"``.
+    """
+    if target_mode not in _TARGET_MODES:
+        raise ValueError(
+            f"target_mode must be 'singleturn' or 'multiturn', got {target_mode!r}"
+        )
+
 
 class ScenarioGenerator(BaseModel):
     """Abstract base class for all scenario generators.
