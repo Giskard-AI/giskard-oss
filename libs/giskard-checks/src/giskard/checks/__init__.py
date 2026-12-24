@@ -41,6 +41,7 @@ from .core import (
     InteractionSpec,
     LLMChatJudge,
     Metric,
+    RecordableInputError,
     Scenario,
     ScenarioResult,
     ScenarioStatus,
@@ -55,6 +56,7 @@ from .core import (
     Trace,
     UnavailableCheckWarning,
     UnavailableHubCheck,
+    is_recordable_error,
     resolve,
 )
 from .core.interaction import selectable
@@ -162,6 +164,8 @@ __all__ = [
     # Exceptions
     "InputGenerationException",
     "InputGenerationRefused",
+    "RecordableInputError",
+    "is_recordable_error",
     "InteractionGenerationError",
     # Warnings
     "UnavailableCheckWarning",
