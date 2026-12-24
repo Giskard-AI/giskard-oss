@@ -1,28 +1,26 @@
 import asyncio
+import io
 import time
 from contextlib import nullcontext
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from giskard.checks import Equals, Scenario, Suite
 from giskard.checks.core.interaction import Interaction, Trace
+from giskard.checks.core.report import ShowTraces
 from giskard.checks.core.result import (
     CheckResult,
     GroupedSuiteResult,
     GroupStats,
     ScenarioResult,
-    ScenarioStatus,
     SuiteResult,
     TestCaseError,
 )
 from giskard.checks.core.result import (
     TestCaseResult as CheckTestCaseResult,
 )
-from giskard.checks.scenarios.suite import _OverallOnly, _SuiteProgress
 from giskard.checks.settings import MAX_REPORTED_FAILURES_ENV_VAR
 from rich.console import Console
-from rich.progress import MofNCompleteColumn, Progress
-from rich.text import Text
 
 
 @pytest.fixture
@@ -232,10 +230,9 @@ def test_suite_result_rich_console_respects_max_reported_failures_env(
     console.print(result)
 
     output = console.export_text()
-    assert "s1" in output
-    assert "s2" in output
-    assert "s3" not in output
-    assert "... and 1 more" in output
+    # one line per scenario, plus an end-section entry for the first two only
+    assert [output.count(f"✗ s{i}") for i in (1, 2, 3)] == [2, 2, 1]
+    assert "Failures  showing 2 of 3" in output
 
 
 def test_suite_result_rich_console_reports_all_failures_by_default(
@@ -254,7 +251,7 @@ def test_suite_result_rich_console_reports_all_failures_by_default(
     assert "s1" in output
     assert "s20" in output
     assert "s21" in output
-    assert "... and" not in output
+    assert "showing" not in output
 
 
 def test_suite_result_rich_console_can_hide_all_failure_details(
@@ -270,10 +267,8 @@ def test_suite_result_rich_console_can_hide_all_failure_details(
     console.print(result)
 
     output = console.export_text()
-    assert "s1" not in output
-    assert "s2" not in output
-    assert "s3" not in output
-    assert "... and 3 more" in output
+    assert [output.count(f"✗ s{i}") for i in (1, 2, 3)] == [1, 1, 1]
+    assert "Failures  showing 0 of 3" in output
 
 
 def test_suite_result_rich_console_ignores_invalid_failure_limit_env(
@@ -291,7 +286,7 @@ def test_suite_result_rich_console_ignores_invalid_failure_limit_env(
     output = console.export_text()
     assert "s20" in output
     assert "s21" in output
-    assert "... and" not in output
+    assert "showing" not in output
 
 
 @pytest.mark.parametrize(
@@ -347,14 +342,13 @@ def test_suite_result_rich_console_renders_markup_like_text_literally(field: str
 
 
 def test_grouped_suite_result_rich_console_renders_markup_like_key_literally():
-    # The grouping key is used as the table title and column header.
+    # The grouping key is used as the table title.
     console = Console(record=True, width=200)
 
     console.print(SuiteResult(results=[], duration_ms=0).group_by("[/INST]"))
 
     output = console.export_text()
-    assert "Results by [/INST]" in output
-    assert output.count("[/INST]") == 2
+    assert "BY [/INST]" in output
 
 
 @pytest.mark.asyncio
@@ -552,58 +546,6 @@ async def test_suite_rejects_invalid_max_concurrency(
         await simple_suite.run(parallel=parallel, max_concurrency=max_concurrency)
 
 
-def test_progress_counter_appears_only_on_the_overall_row():
-    """The counter shows on the overall summary row and is blank on scenario rows."""
-    column = _OverallOnly(MofNCompleteColumn())
-    with Progress(column, disable=True) as progress:
-        overall_id = progress.add_task("overall", total=3, completed=1, overall=True)
-        scenario_id = progress.add_task("scenario", total=None)
-        by_id = {task.id: task for task in progress.tasks}
-
-    overall = column.render(by_id[overall_id])
-    scenario = column.render(by_id[scenario_id])
-    assert isinstance(overall, Text)
-    assert isinstance(scenario, Text)
-    assert overall.plain == "1/3"
-    assert scenario.plain == ""
-
-
-@pytest.mark.asyncio
-async def test_suite_progress_can_be_disabled(monkeypatch):
-    """`verbose=False` builds a disabled bar so its calls are no-ops."""
-    bars = []
-    monkeypatch.setattr(Progress, "__enter__", lambda self: bars.append(self) or self)
-
-    suite = Suite(name="progress_off_suite", target=lambda inputs: inputs)
-    suite.append(Scenario("a").interact("a"))
-
-    await suite.run(verbose=False)
-
-    assert bars[0].disable is True
-
-
-@pytest.mark.asyncio
-async def test_suite_parallel_progress_shows_a_row_per_scenario(monkeypatch):
-    """Parallel mode adds one progress row per running scenario."""
-    rows = []
-    original_add_task = Progress.add_task
-
-    def record_row(self, description, **kwargs):
-        rows.append(description)
-        return original_add_task(self, description, **kwargs)
-
-    monkeypatch.setattr(Progress, "add_task", record_row)
-
-    suite = Suite(name="progress_rows_suite", target=lambda inputs: inputs)
-    for name in ("alpha", "beta"):
-        suite.append(Scenario(name).interact("hi"))
-
-    await suite.run(parallel=True)
-
-    assert "  ↳ alpha" in rows
-    assert "  ↳ beta" in rows
-
-
 @pytest.mark.parametrize("parallel", [False, True])
 @pytest.mark.asyncio
 async def test_suite_progress_renders_markup_like_scenario_names_literally(parallel):
@@ -616,63 +558,92 @@ async def test_suite_progress_renders_markup_like_scenario_names_literally(paral
     assert result.passed_count == 1
 
 
-@pytest.mark.parametrize(
-    ("records", "expected"),
-    [
-        ([], None),
-        (
-            [
-                ScenarioStatus.FAIL,
-                ScenarioStatus.PASS,
-                ScenarioStatus.PASS,
-                ScenarioStatus.PASS,
-            ],
-            "1 failed, 3 passed",
-        ),
-        (
-            [ScenarioStatus.ERROR]
-            + [ScenarioStatus.SKIP] * 2
-            + [ScenarioStatus.FAIL] * 5
-            + [ScenarioStatus.PASS] * 19,
-            "1 errored, 5 failed, 2 skipped, 19 passed",
-        ),
-    ],
-    ids=["empty", "omits_zero_counts", "all_nonzero_in_order"],
-)
-def test_progress_summary_renderable(records, expected):
-    """Live summary lists errored, failed, skipped, passed; omits zeros; absent when empty."""
-    progress = _SuiteProgress(disable=True)
-    for status in records:
-        progress.record(status)
-
-    summary = progress._summary_renderable()
-    if expected is None:
-        assert summary is None
-    else:
-        assert summary is not None
-        assert summary.plain.strip() == expected
+def _console() -> Console:
+    return Console(file=io.StringIO(), width=100)
 
 
-@pytest.mark.asyncio
-async def test_suite_progress_records_each_scenario_outcome(monkeypatch):
-    """Each finished scenario feeds its status into the live counts, in order."""
-    recorded = []
-    monkeypatch.setattr(
-        _SuiteProgress, "record", lambda self, status: recorded.append(status)
-    )
+def _out(console: Console) -> str:
+    return cast(io.StringIO, console.file).getvalue()
 
-    passing = Scenario("s1").interact("a", "a")
-    failing = (
-        Scenario("s2")
+
+def _mixed_suite():
+    suite = Suite(name="stream_suite", target=lambda inputs: inputs)
+    suite.append(Scenario("passing").interact("b", "b"))
+    suite.append(
+        Scenario("failing")
         .interact("b", "c")
         .check(Equals(expected_value="b", target_key="trace.last.outputs"))
     )
-    suite = Suite(name="record_suite")
-    suite.append(passing).append(failing)
+    return suite
 
-    await suite.run()
 
-    assert recorded == [ScenarioStatus.PASS, ScenarioStatus.FAIL]
+@pytest.mark.parametrize("parallel", [False, True])
+@pytest.mark.asyncio
+async def test_suite_run_prints_nothing_when_not_verbose(parallel):
+    console = _console()
+    await _mixed_suite().run(
+        parallel=parallel, verbose=False, show_traces="all", console=console
+    )
+    assert _out(console) == ""
+
+
+@pytest.mark.parametrize("show_traces", ["none", "failed", "all"])
+@pytest.mark.asyncio
+async def test_suite_run_streams_the_same_report_as_print_report(
+    show_traces: ShowTraces,
+):
+    console = _console()
+    result = await _mixed_suite().run(show_traces=show_traces, console=console)
+
+    expected = _console()
+    result.print_report(expected, show_traces=show_traces)
+    assert _out(console) == _out(expected)
+    assert ("Passed" in _out(console)) == (show_traces == "all")
+
+
+@pytest.mark.asyncio
+async def test_suite_run_non_tty_has_no_footer_escape_codes():
+    console = _console()
+    await _mixed_suite().run(parallel=True, console=console)
+    assert "\x1b" not in _out(console)
+
+
+@pytest.mark.asyncio
+async def test_suite_run_streams_lines_in_completion_order():
+    async def target(inputs):
+        await asyncio.sleep(0.2 if inputs == "slow" else 0)
+        return inputs
+
+    suite = Suite(name="order_suite", target=target)
+    suite.append(Scenario("slow_one").interact("slow"))
+    suite.append(Scenario("fast_one").interact("fast"))
+    console = _console()
+
+    result = await suite.run(parallel=True, console=console)
+
+    out = _out(console)
+    assert out.index("fast_one") < out.index("slow_one")
+    assert [r.scenario_name for r in result.results] == ["slow_one", "fast_one"]
+
+
+@pytest.mark.asyncio
+async def test_suite_run_streams_lines_before_the_run_finishes():
+    console = _console()
+    seen = []
+
+    async def target(inputs):
+        seen.append(_out(console))
+        return inputs
+
+    suite = Suite(name="live_suite", target=target)
+    suite.append(Scenario("first").interact("a")).append(
+        Scenario("second").interact("b")
+    )
+
+    await suite.run(console=console)
+
+    assert "first" not in seen[0]
+    assert "first" in seen[1]
 
 
 def test_group_stats_pass_rate_all_passed():
@@ -698,10 +669,20 @@ def test_group_stats_total_includes_errored():
     assert stats.total == 4
 
 
-def test_group_stats_pass_rate_zero_when_all_errored():
+def test_group_stats_pass_rate_none_when_all_errored():
     stats = GroupStats(name="X", passed=0, failed=0, errored=3)
     assert stats.total == 3
-    assert stats.pass_rate == pytest.approx(0.0)
+    assert stats.pass_rate is None
+
+
+def test_group_stats_pass_rate_excludes_errored_from_denominator():
+    stats = GroupStats(name="X", passed=1, failed=1, errored=5)
+    assert stats.pass_rate == pytest.approx(0.5)
+
+
+def test_group_stats_pass_rate_full_when_passed_and_only_errored():
+    stats = GroupStats(name="X", passed=2, failed=0, errored=3)
+    assert stats.pass_rate == 1.0
 
 
 def test_group_stats_total_includes_skipped():
@@ -712,6 +693,37 @@ def test_group_stats_total_includes_skipped():
 def test_group_stats_pass_rate_excludes_skipped_from_denominator():
     stats = GroupStats(name="X", passed=2, failed=1, errored=0, skipped=5)
     assert stats.pass_rate == pytest.approx(2 / 3)
+
+
+def _scenario_with(check_result):
+    from giskard.checks.core.interaction.trace import Trace
+    from giskard.checks.core.result import ScenarioResult, TestCaseResult
+
+    return ScenarioResult(
+        scenario_name="s",
+        steps=[TestCaseResult(results=[check_result], duration_ms=0)],
+        duration_ms=0,
+        final_trace=Trace(interactions=[]),
+    )
+
+
+def test_suite_pass_rate_excludes_errored_and_skipped():
+    from giskard.checks.core.result import CheckResult, SuiteResult
+    from giskard.checks.scenarios.suite import Suite
+
+    def make(*rs):
+        return SuiteResult(
+            results=[_scenario_with(r) for r in rs],
+            duration_ms=0,
+            suite=Suite(name="test"),
+        )
+
+    ok, ko = CheckResult.success(), CheckResult.failure(message="x")
+    err, skip = CheckResult.error(message="x"), CheckResult.skip(message="x")
+
+    assert make(ok, ko, err, skip).pass_rate == pytest.approx(0.5)
+    assert make(ok, err).pass_rate == 1.0
+    assert make(err, skip).pass_rate is None
 
 
 def test_suite_pass_rate_none_when_empty():
@@ -760,7 +772,7 @@ def test_suite_result_rich_console_renders_em_dash_when_pass_rate_none():
     console.print(result)
 
     output = console.export_text()
-    assert "Pass Rate:" in output
+    assert "pass rate" in output and "—" in output
     assert "—" in output
 
 
