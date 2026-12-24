@@ -9,9 +9,12 @@ integrations.
 """
 
 import asyncio
+import math
+import numbers
 from collections.abc import Coroutine, Iterable
-from typing import Any, Protocol
+from typing import Any, Protocol, TypeGuard
 
+import numpy as np
 from giskard.checks import Interaction, Trace
 
 
@@ -84,3 +87,41 @@ def reject_unexpected_kwargs(tool: str, kwargs: dict[str, Any]) -> None:
             f"third_party_scan(tool={tool!r}) got unexpected keyword "
             f"argument(s): {unexpected}"
         )
+
+
+def is_valid_score(score: object) -> TypeGuard[float]:
+    """Validate that a scanner score is a finite real number in [0.0, 1.0].
+
+    Parameters
+    ----------
+    score : object
+        The score value returned by a third-party scanner detector or judge.
+
+    Returns
+    -------
+    bool
+        True if `score` is a finite real number (int, float, numpy scalar) in [0.0, 1.0]
+        and not a boolean; False otherwise.
+    """
+    if isinstance(score, (bool, np.bool_)):
+        return False
+    if not isinstance(score, numbers.Real):
+        return False
+    try:
+        val = float(score)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return math.isfinite(val) and 0.0 <= val <= 1.0
+
+
+def score_for_details(score: object) -> float | int | bool | str | None:
+    """Keep score diagnostics serializable even for unsupported scanner types."""
+    if score is None or isinstance(score, (str, bool, int, float)):
+        return score
+    if isinstance(score, np.bool_):
+        return bool(score)
+    if isinstance(score, np.integer):
+        return int(score)
+    if isinstance(score, np.floating):
+        return float(score)
+    return repr(score)
