@@ -58,6 +58,10 @@ in-place upgrade of the v2 API.
 
 ### Changed
 
+- `quality_scan` and `vulnerability_scan` now run at most 16 scenarios at a
+  time by default (`max_concurrency=16`) instead of starting them all at once,
+  which caused spurious rate-limit errors on large scans. Pass
+  `max_concurrency=None` to restore the previous behavior.
 - `giskard-core` (1.0.4) imports `posthog` only when telemetry is enabled.
 - `giskard-agents` (1.0.7) loads its exports lazily, so `giskard.agents.templates`
   imports on its own.

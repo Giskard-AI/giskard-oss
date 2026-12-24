@@ -1,5 +1,12 @@
 from typing import TypedDict
 
+DEFAULT_MAX_CONCURRENCY = 16
+"""Default cap on concurrent scenarios in scans.
+
+Keeps large scans under typical provider rate limits. Pass
+``max_concurrency=None`` to run every scenario at once.
+"""
+
 
 class SharedScanOptions(TypedDict, total=False):
     """Optional execution settings shared by quality and vulnerability scans.
@@ -21,7 +28,7 @@ class SharedScanOptions(TypedDict, total=False):
             ``None`` runs all scenarios at once (provider rate limits become
             the effective cap). When ``parallel=False``, a valid value has no
             effect on scheduling, but invalid values are still rejected.
-            Defaults to ``None``.
+            Defaults to :data:`DEFAULT_MAX_CONCURRENCY` (16).
         return_exception: When ``True``, a scenario whose input generation fails
             is recorded as an errored result and the scan continues. When
             ``False``, the failure propagates and aborts the scan.
