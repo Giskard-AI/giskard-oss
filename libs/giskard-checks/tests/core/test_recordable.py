@@ -1,9 +1,17 @@
 from typing import override
+from xml.etree import ElementTree as ET
 
 import pytest
 from giskard.agents import WorkflowError
 from giskard.agents.generators.base import BaseGenerator
-from giskard.checks import Scenario, Suite, SuiteResult, is_recordable_error
+from giskard.checks import (
+    Scenario,
+    Suite,
+    SuiteResult,
+    Trace,
+    from_fn,
+    is_recordable_error,
+)
 from giskard.checks.generators.base import LLMGenerator
 from giskard.llm.errors import (
     AuthenticationError,
@@ -106,6 +114,15 @@ async def test_declared_outcomes_survive_save_load_and_exports():
     assert result.results[1].steps[0].results[0].message == "needs multi-turn"
     assert "rate limited" in result.to_junit_xml()
     assert "needs multi-turn" in result.to_junit_xml()
+    errored, skipped = result.results
+    assert errored.reason is not None and skipped.reason is not None
+    assert errored.reason.kind == "ScenarioNotGenerated"
+    assert skipped.reason.message == "needs multi-turn"
+    xml = ET.fromstring(result.to_junit_xml())
+    for tag, scenario in (("error", errored), ("skipped", skipped)):
+        node = xml.find(f"testcase/{tag}")
+        assert node is not None and scenario.reason is not None
+        assert node.get("message") == scenario.reason.message
     assert result.to_hub_format()
     SuiteResult.model_validate_json(result.model_dump_json())
 
@@ -203,3 +220,29 @@ async def test_invalid_answer_for_any_output_model_is_recordable():
         await workflow.run()
 
     assert is_recordable_error(raised.value)
+
+
+async def test_reason_matches_status_within_a_step():
+    def boom(trace: Trace[str, str]) -> bool:
+        raise ValueError("boom")
+
+    scenario = (
+        Scenario("mixed")
+        .interact("hi", "yo")
+        .check(from_fn(lambda trace: False, name="fails"))
+        .check(from_fn(boom, name="errors"))
+    )
+
+    result = await scenario.run(return_exception=True)
+
+    assert result.reason is not None
+    assert result.reason.kind == "errors"
+
+
+async def test_reason_of_passed_and_failed_scenarios():
+    scenario = Scenario("s").interact("hi", "yo")
+    passed = await scenario.check(from_fn(lambda trace: True, name="ok")).run()
+    failed = await scenario.check(from_fn(lambda trace: False, name="ko")).run()
+
+    assert passed.reason is None
+    assert failed.reason is not None and failed.reason.kind == "ko"

@@ -13,7 +13,7 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator, Mapping
 from enum import Enum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 
 if TYPE_CHECKING:
     from giskard.checks.scenarios.suite import Suite
@@ -218,6 +218,14 @@ class ScenarioStatus(str, Enum):
     SKIP = "skip"
 
 
+class ScenarioReason(NamedTuple):
+    """Why a scenario did not pass."""
+
+    kind: str
+    """Name of the check, or type of the execution error."""
+    message: str
+
+
 class ScenarioResult[TraceType: Trace](BaseResult, frozen=True):  # pyright: ignore[reportMissingTypeArgument]
     """Result of executing an entire scenario.
 
@@ -300,6 +308,28 @@ class ScenarioResult[TraceType: Trace](BaseResult, frozen=True):  # pyright: ign
     def skipped(self) -> bool:
         """True when all steps were skipped."""
         return self.status == ScenarioStatus.SKIP
+
+    @property
+    def reason(self) -> ScenarioReason | None:
+        """The first item explaining ``status``.
+
+        None when the scenario passed, or was skipped without a message.
+        """
+        if self.passed:
+            return None
+        for step in self.steps:
+            if self.errored and step.error is not None:
+                return ScenarioReason(step.error.exception_type, step.error.summary())
+            for check in step.results:
+                if check.status.value != self.status.value:
+                    continue
+                if self.skipped and not check.message:
+                    continue
+                kind = check.details.get("check_name") or check.details.get(
+                    "check_kind"
+                )
+                return ScenarioReason(str(kind or "check"), check.message or "")
+        return None
 
     @property
     def failures_and_errors(self) -> list["TestCaseResult"]:
