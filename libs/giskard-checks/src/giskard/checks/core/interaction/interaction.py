@@ -6,6 +6,9 @@ from rich.pretty import Pretty
 from rich.table import Table
 from rich.text import Text
 
+# Reserved metadata key. Checks read target-call latency from here.
+DURATION_MS_KEY = "__gsk_duration_ms"
+
 
 class Interaction[InputType, OutputType](BaseModel, frozen=True):
     """An immutable record of a single exchange in a chat or workflow.
@@ -24,6 +27,9 @@ class Interaction[InputType, OutputType](BaseModel, frozen=True):
     metadata : dict[str, Any]
         Optional metadata associated with this interaction. Can include timing
         information, tool calls, intermediate states, or any other relevant data.
+        After a target call, the runner stores the call duration in milliseconds
+        under ``__gsk_duration_ms``. Static outputs make no target call, so they
+        leave that key unset.
     session : str
         Session this interaction ran in. Set by the runner (``"default"`` unless
         the scenario names sessions). A target sees only the interactions of its

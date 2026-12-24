@@ -1,3 +1,4 @@
+import time
 from collections.abc import AsyncGenerator, Awaitable
 from typing import Any, cast, override
 
@@ -14,7 +15,7 @@ from ..exceptions import (
 from ..input_generator import InputsSource
 from ..types import Target
 from .base import InteractionSpec
-from .interaction import Interaction
+from .interaction import DURATION_MS_KEY, Interaction
 from .trace import Trace
 
 # A static dict input with a top-level ``kind`` is wire-identical to a serialized
@@ -319,8 +320,16 @@ class Interact[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
                     )
                 # Execute user-provided logic to transform inputs into either raw outputs
                 # or a fully constructed Interaction instance.
+                # Time only the target call. Input generation already finished.
+                target_call = callable(self.outputs)
+                started = time.perf_counter() if target_call else None
                 outputs = await self._output_injectable(
                     inputs=inputs, trace=trace.full._scoped_to(session)
+                )
+                duration_ms = (
+                    int((time.perf_counter() - started) * 1000)
+                    if started is not None
+                    else None
                 )
                 # Yield the interaction back to the caller and wait for an updated trace
                 # that captures the evaluation of this iteration.
@@ -328,6 +337,7 @@ class Interact[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
                     inputs,
                     cast(OutputType | Interaction[InputType, OutputType], outputs),
                     session,
+                    duration_ms,
                 )
                 # Feed the updated trace to the input generator to produce the next inputs.
                 inputs = await _generator_step(
@@ -343,9 +353,19 @@ class Interact[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
         inputs: InputType,
         outputs: OutputType | Interaction[InputType, OutputType],
         session: str,
+        duration_ms: int | None = None,
     ) -> Interaction[InputType, OutputType]:
         if isinstance(outputs, Interaction):
-            return outputs.model_copy(update={"session": session})
+            update: dict[str, Any] = {"session": session}
+            if duration_ms is not None:
+                update["metadata"] = {
+                    **outputs.metadata,
+                    DURATION_MS_KEY: duration_ms,
+                }
+            return outputs.model_copy(update=update)
+        metadata = dict(self.metadata)
+        if duration_ms is not None:
+            metadata[DURATION_MS_KEY] = duration_ms
         return Interaction(
-            inputs=inputs, outputs=outputs, metadata=self.metadata, session=session
+            inputs=inputs, outputs=outputs, metadata=metadata, session=session
         )
