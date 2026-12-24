@@ -25,6 +25,10 @@ class SharedScanOptions(TypedDict, total=False):
         return_exception: When ``True``, a scenario whose input generation fails
             is recorded as an errored result and the scan continues. When
             ``False``, the failure propagates and aborts the scan.
+        verbose: When ``True``, display progress (or ``INFO`` logs when
+            standard output is not a terminal) and print the suite report.
+            When ``False``, suppress progress UI and automatic report printing.
+            Defaults to ``True``.
     """
 
     max_scenarios: int | None
@@ -33,6 +37,7 @@ class SharedScanOptions(TypedDict, total=False):
     parallel: bool
     max_concurrency: int | None
     return_exception: bool
+    verbose: bool
 
 
 class ScanOptions(SharedScanOptions, total=False):
@@ -63,6 +68,7 @@ class ResolvedSharedScanOptions(TypedDict):
     parallel: bool
     max_concurrency: int | None
     return_exception: bool
+    verbose: bool
 
 
 class ResolvedScanOptions(ResolvedSharedScanOptions):
@@ -85,6 +91,7 @@ def resolve_scan_options(
     parallel: bool,
     max_concurrency: int | None,
     return_exception: bool,
+    verbose: bool = True,
     commercial_use: bool = False,
 ) -> ResolvedScanOptions:
     """Resolve explicit scan keyword arguments into a complete options dict.
@@ -108,6 +115,9 @@ def resolve_scan_options(
         but invalid values are still rejected.
     return_exception : bool
         When ``True``, record input-generation failures as errored results.
+    verbose : bool, optional
+        When ``True``, display progress (or ``INFO`` logs when standard output
+        is not a terminal) and print the suite report. Defaults to ``True``.
     commercial_use : bool, optional
         When ``True``, exclude generators whose datasets do not permit
         commercial use. Defaults to ``False``.
@@ -124,5 +134,6 @@ def resolve_scan_options(
         "parallel": parallel,
         "max_concurrency": max_concurrency,
         "return_exception": return_exception,
+        "verbose": verbose,
         "commercial_use": commercial_use,
     }
