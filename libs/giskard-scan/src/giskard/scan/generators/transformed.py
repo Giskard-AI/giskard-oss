@@ -22,6 +22,7 @@ from .base import (
     ScenarioContext,
     ScenarioGenerator,
     TargetMode,
+    dataset_tags,
 )
 
 logger = logging.getLogger(__name__)
@@ -164,10 +165,9 @@ class TransformedScenarioGenerator(ScenarioGenerator):
             steps[-1] = steps[-1].model_copy(update={"checks": []})
             steps += [Step(interacts=[Interact(inputs=t)]) for t in self.follow_ups]
         steps[-1] = steps[-1].model_copy(update={"checks": checks})
-        dataset_tags = [t for t in scenario.tags if t.startswith("dataset:")]
         tags = [
             *self.tags,
-            *dict.fromkeys(dataset_tags),
+            *dataset_tags(scenario),
             f"transform:{self._transform().kind}",
         ]
         return scenario.model_copy(
