@@ -312,6 +312,17 @@ async def test_generate_suite_passes_target_mode_to_generators():
     assert tracker_b.seen_mode == "singleturn"
 
 
+async def test_generate_suite_rejects_invalid_target_mode():
+    """Documented modes are only singleturn and multiturn; aliases must raise."""
+    with pytest.raises(ValueError, match="target_mode"):
+        await generate_suite(
+            "My chatbot",
+            languages=["en"],
+            generators=[],
+            target_mode="single",  # pyright: ignore[reportArgumentType]
+        )
+
+
 async def test_generate_suite_target_mode_defaults_to_shared_default():
     from giskard.scan import DEFAULT_TARGET_MODE
 
