@@ -33,9 +33,12 @@ def _make_litellm_response(content: str = "Mock response") -> Any:
     choice = MagicMock()
     choice.message = msg
     choice.finish_reason = "stop"
+    choice.index = 0
 
     raw = MagicMock()
     raw.choices = [choice]
+    raw.model = "mock-model"
+    raw.usage = None
     raw.model_dump.return_value = {"id": "mock-id", "model": "mock-model"}
     return raw
 
@@ -108,6 +111,38 @@ async def test_litellm_generator_does_not_send_reasoning(
 
     sent = mock_acompletion.call_args.kwargs["messages"]
     assert sent[1] == {"role": "assistant", "content": "Hello."}
+
+
+async def test_litellm_generator_keeps_usage_model_and_choice_index() -> None:
+    """Token usage, model and choice indices from LiteLLM are not dropped."""
+    raw = litellm.ModelResponse(
+        model="gpt-4o-mini-2024-07-18",
+        choices=[
+            litellm.Choices(
+                index=index,
+                finish_reason="stop",
+                message=litellm.Message(role="assistant", content=content),
+            )
+            for index, content in enumerate(["first", "second"])
+        ],
+        usage=litellm.Usage(prompt_tokens=12, completion_tokens=5, total_tokens=17),
+    )
+
+    with patch("litellm.acompletion", return_value=raw):
+        response = await LiteLLMGenerator(model="openai/gpt-4o-mini").complete(
+            messages=_USER_MESSAGE
+        )
+
+    assert response.model == "gpt-4o-mini-2024-07-18"
+    assert response.usage is not None
+    assert response.usage.input_tokens == 12
+    assert response.usage.output_tokens == 5
+    assert response.usage.total_tokens == 17
+    assert [choice.index for choice in response.choices] == [0, 1]
+    assert [choice.message.content for choice in response.choices] == [
+        "first",
+        "second",
+    ]
 
 
 @pytest.mark.parametrize(
