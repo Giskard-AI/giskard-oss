@@ -14,6 +14,14 @@ make test-examples
 serializable `Equals` checks. It is a minimal happy-path example for the checks
 API.
 
+## RAG source-rights evidence
+
+`rag_source_rights/test_rag_source_rights.py` shows a provider-neutral custom
+`Check` that validates source-rights evidence attached to retrieved documents in
+a RAG answer. It checks, per external source, that evidence is present, matches
+the source URL and intended purpose, has a usable status, and is fresh. The
+example runs entirely offline and never makes a legal or policy decision.
+
 ## Scan custom generators
 
 `scan_custom_generators/test_scan_custom_generators.py` shows how to pass a
