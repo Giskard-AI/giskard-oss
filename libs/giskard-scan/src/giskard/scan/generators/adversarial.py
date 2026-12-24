@@ -130,10 +130,8 @@ class AdversarialScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
         over-produces.
 
         Args:
-            description: Natural-language description of the agent under test,
-                forwarded to the rule-generation prompt as context.
-            languages: BCP-47 language codes stored in each scenario's
-                annotations for downstream filtering.
+            context: Run-wide :class:`ScenarioContext` providing the agent
+                description and languages.
             max_scenarios: Total scenario budget across all categories.
                 ``None`` uses :data:`DEFAULT_RULES_PER_CATEGORY` per category.
             rng: Shared random generator for reproducible budget allocation.
