@@ -55,3 +55,15 @@ _Avoid_: Regression test, equivalence test
 **Refusal**:
 The outcome where the model that writes a scenario's input declines to produce it. The attack never ran, so the scenario is recorded as errored with the reason, not failed, and the scan continues.
 _Avoid_: Generation failure, blocked scenario
+
+**Unusable answer**:
+The outcome where the model that writes a scenario's input replies with nothing, or with something that can't be parsed. Unlike a **Refusal**, it did not decline. The scenario is recorded as errored with the reason.
+_Avoid_: Invalid output, empty response
+
+**Errored scenario**:
+A scenario that reached no verdict because something other than the agent's behavior stopped it, such as a **Refusal** or a model outage. It carries the reason, and may never have been fully generated.
+_Avoid_: Failed scenario, generation failure
+
+**Skipped scenario**:
+A scenario deliberately not run because its **Probe** does not support the target, language or setup. It carries the reason.
+_Avoid_: Disabled probe, missing scenario

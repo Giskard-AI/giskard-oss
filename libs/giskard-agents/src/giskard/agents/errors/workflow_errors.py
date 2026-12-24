@@ -19,6 +19,13 @@ class WorkflowError(RuntimeError):
         self.last_step = last_step
 
 
+class UnusableAnswerError(WorkflowError):
+    """The model replied with nothing, or with something that can't be parsed.
+
+    ``exception`` holds the underlying error.
+    """
+
+
 class ModelRefusalError(RuntimeError):
     """Raised when the model explicitly refuses to generate content.
 
