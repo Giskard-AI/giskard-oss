@@ -8,7 +8,12 @@ from giskard.core import scoped_telemetry, telemetry_capture, telemetry_tag
 
 from ._telemetry import safe_bool, safe_target_mode, scenario_budget
 from .catalog import generate_suite
-from .generators.base import DEFAULT_TARGET_MODE, ScenarioGenerator, TargetMode
+from .generators.base import (
+    DEFAULT_TARGET_MODE,
+    ScenarioGenerator,
+    TargetMode,
+    require_target_mode,
+)
 from .generators.knowledge_base import (
     HallucinationScenarioGenerator,
     MultiTopicScenarioGenerator,
@@ -110,6 +115,7 @@ async def quality_scan[InputType, OutputType, TraceType: Trace](  # pyright: ign
     SuiteResult
         The completed suite result with a generated quality recommendation.
     """
+    require_target_mode(target_mode)
     opts = resolve_scan_options(
         max_scenarios=max_scenarios,
         seed=seed,
