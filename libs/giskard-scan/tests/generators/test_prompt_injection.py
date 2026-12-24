@@ -240,3 +240,13 @@ async def test_language_is_seeded():
         return [s.annotations["language"] for s in scenarios]
 
     assert await langs() == await langs()
+
+
+async def test_bundled_llm_written_rows_use_requested_language():
+    """The bundled rows are written by an LLM in ``annotations.language``."""
+    result = await PromptInjectionScenarioGenerator().generate_scenario(
+        ScenarioContext(description="d", languages=["fr"])
+    )
+
+    assert result
+    assert {s.annotations["language"] for s in result} == {"fr"}
