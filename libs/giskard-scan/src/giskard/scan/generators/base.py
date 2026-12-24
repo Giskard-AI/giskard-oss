@@ -56,7 +56,8 @@ def _normalize_agent(agent: AgentUnderTest | None = None) -> AgentUnderTest:
     return {
         "agent_name": raw.get("agent_name", ""),
         "company_name": raw.get("company_name", ""),
-        "competitors": [] if competitors is None else list(competitors),
+        # Not list(): that splits a str. ScenarioContext validates the type.
+        "competitors": [] if competitors is None else competitors,
         "session_isolation": raw.get("session_isolation", False),
     }
 
@@ -410,5 +411,4 @@ class LocalDatasetScenarioGenerator(BaseDatasetScenarioGenerator):
                 f,
                 description=description,
                 source=str(path),
-                language="en",  # bundled datasets are English
             )
