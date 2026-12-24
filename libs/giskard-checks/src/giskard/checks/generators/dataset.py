@@ -4,6 +4,8 @@ import json
 from collections.abc import AsyncGenerator, Mapping, Sequence, Set
 from typing import Any, override
 
+from giskard.agents.compat import BaseGenerator
+from giskard.core.utils import warn_once
 from pydantic import BaseModel, Field, model_validator
 
 from ..core import Trace
@@ -115,6 +117,39 @@ def schema_cache_key(input_type: type, schema: dict[str, Any] | None = None) -> 
     return f"{input_type.__qualname__}:{digest}"
 
 
+async def resolve_template(
+    generator: BaseGenerator, input_type: type
+) -> "MappingTemplate[Any]":
+    """Return the cached LLM-written ``{{prompt}}`` template for ``input_type``."""
+    schema_dict = input_type.model_json_schema()
+    key = schema_cache_key(input_type, schema_dict)
+    cached = _TEMPLATE_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    # Scenarios run concurrently (suite uses asyncio.TaskGroup). Serialize
+    # per-schema so concurrent cache misses for the same target don't each
+    # fire a duplicate LLM call.
+    lock = _TEMPLATE_LOCKS.setdefault(key, asyncio.Lock())
+    async with lock:
+        cached = _TEMPLATE_CACHE.get(key)
+        if cached is not None:
+            return cached
+
+        schema = json.dumps(schema_dict, indent=2, default=str)
+        workflow = generator.template(_MAPPING_TEMPLATE).with_output(
+            MappingTemplate[input_type]
+        )
+        result = await workflow.with_inputs(schema=schema).run()
+        template = result.output
+        if template.schema_issue is not None:
+            raise ValueError(
+                f"Cannot template prompt into {input_type.__qualname__}: {template.schema_issue}"
+            )
+        _TEMPLATE_CACHE[key] = template
+        return template
+
+
 @InputGenerator.register("dataset_input")
 class DatasetInputGenerator[TraceType: Trace](  # pyright: ignore[reportMissingTypeArgument]
     InputGenerator[TraceType], WithGeneratorMixin
@@ -124,11 +159,24 @@ class DatasetInputGenerator[TraceType: Trace](  # pyright: ignore[reportMissingT
     For a ``str`` target the prompt is yielded verbatim (no LLM). For a structured
     target the prompt is injected into an LLM-resolved, schema-only template; the
     LLM never sees the prompt itself.
+
+    .. deprecated::
+        Use :class:`~giskard.checks.TargetInputAdapter`. Emits one
+        ``FutureWarning`` per process on construction.
     """
 
     prompt: str = Field(
         ..., min_length=1, description="Fixed dataset prompt, used verbatim."
     )
+
+    def model_post_init(self, context: Any, /) -> None:
+        super().model_post_init(context)
+        warn_once(
+            "DatasetInputGenerator",
+            "DatasetInputGenerator is deprecated; use TargetInputAdapter "
+            "(inputs=<prompt>) instead.",
+            stacklevel=5,  # past pydantic's init frames, to the caller
+        )
 
     @override
     async def __call__(
@@ -138,35 +186,6 @@ class DatasetInputGenerator[TraceType: Trace](  # pyright: ignore[reportMissingT
         if T is str:
             yield self.prompt
             return
-        template = await self._resolve_template(T)
+        template = await resolve_template(self._generator, T)
         assert template.message is not None  # _resolve_template raises otherwise
         yield substitute_prompt(template.message, self.prompt)
-
-    async def _resolve_template(self, input_type: type) -> "MappingTemplate[Any]":
-        schema_dict = input_type.model_json_schema()
-        key = schema_cache_key(input_type, schema_dict)
-        cached = _TEMPLATE_CACHE.get(key)
-        if cached is not None:
-            return cached
-
-        # Scenarios run concurrently (suite uses asyncio.TaskGroup). Serialize
-        # per-schema so concurrent cache misses for the same target don't each
-        # fire a duplicate LLM call.
-        lock = _TEMPLATE_LOCKS.setdefault(key, asyncio.Lock())
-        async with lock:
-            cached = _TEMPLATE_CACHE.get(key)
-            if cached is not None:
-                return cached
-
-            schema = json.dumps(schema_dict, indent=2, default=str)
-            workflow = self._generator.template(_MAPPING_TEMPLATE).with_output(
-                MappingTemplate[input_type]
-            )
-            result = await workflow.with_inputs(schema=schema).run()
-            template = result.output
-            if template.schema_issue is not None:
-                raise ValueError(
-                    f"Cannot template prompt into {input_type.__qualname__}: {template.schema_issue}"
-                )
-            _TEMPLATE_CACHE[key] = template
-            return template

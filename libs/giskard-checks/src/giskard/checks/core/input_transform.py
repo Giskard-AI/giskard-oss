@@ -301,8 +301,9 @@ class TransformedInput[InT, OutT, TraceType: "Trace[Any, Any]"](
         ----------
         trace : Trace
             The current trace.
-        input_type : type, optional
-            Unused: the inner inputs are ``InT``, not the target's input type.
+        input_type : type or None, optional
+            The target input type. Ignored: the transformed value is yielded
+            as is, so it must already match the target's input type.
 
         Returns
         -------

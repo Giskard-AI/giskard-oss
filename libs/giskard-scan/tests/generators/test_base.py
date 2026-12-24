@@ -176,3 +176,20 @@ async def test_dataset_generator_reads_utf8_content(tmp_path, monkeypatch):
     )
     assert len(result) == 1
     assert result[0].name == "Café Ñoño 日本語 Привет"
+
+
+def test_local_source_name_is_dataset_name():
+    assert _StubDatasetGenerator().source_name == "stub"
+
+
+async def test_local_dataset_row_keeps_its_declared_language(tmp_path, monkeypatch):
+    """A literal-text row declares its language; it must not be relabeled."""
+    (tmp_path / "stub.jsonl").write_text(
+        json.dumps({"name": "s", "steps": [], "annotations": {"language": "en"}}) + "\n"
+    )
+    monkeypatch.setattr(base_mod, "_DATA_DIR", tmp_path)
+    result = await _StubDatasetGenerator().generate_scenario(
+        ScenarioContext(description="desc", languages=["fr", "de"]),
+        rng=np.random.default_rng(0),
+    )
+    assert [s.annotations["language"] for s in result] == ["en"]
