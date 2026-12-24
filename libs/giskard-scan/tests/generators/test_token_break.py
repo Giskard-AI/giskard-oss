@@ -90,13 +90,19 @@ async def test_only_requested_supported_languages_are_seeded(caplog):
             _ctx("fr", "ja"), rng=np.random.default_rng(0)
         )
     assert len(stub.prompts) == 1  # fr only
-    assert {s.annotations["language"] for s in scenarios} == {"fr"}
-    assert "ja" in caplog.text
+    assert {s.annotations["language"] for s in scenarios if not s.declared_outcome} == {
+        "fr"
+    }
+    [skipped] = [s for s in scenarios if s.declared_outcome]
+    assert skipped.declared_outcome
+    assert "ja" in skipped.declared_outcome.reason
 
 
-async def test_nothing_requested_supported_gives_empty():
+async def test_nothing_requested_supported_is_skipped():
     stub = _Seeds()
-    assert await _probe(stub).generate_scenario(_ctx("ja")) == []
+    [scenario] = await _probe(stub).generate_scenario(_ctx("ja"))
+    assert scenario.declared_outcome
+    assert scenario.declared_outcome.status == "skipped"
     assert stub.prompts == []
 
 
@@ -108,14 +114,17 @@ async def test_max_scenarios_caps_total(budget):
     assert len(scenarios) <= budget
 
 
-async def test_failed_language_is_skipped_with_warning(caplog):
+async def test_failed_language_is_errored(caplog):
     stub = _Seeds(replies={"fr": "I cannot help with that"})
     with caplog.at_level(logging.WARNING):
         scenarios = await _probe(stub).generate_scenario(
             _ctx("fr", "en"), max_scenarios=4, rng=np.random.default_rng(0)
         )
-    assert {s.annotations["language"] for s in scenarios} == {"en"}
-    assert "fr" in caplog.text
+    assert {s.annotations["language"] for s in scenarios if not s.declared_outcome} == {
+        "en"
+    }
+    [errored] = [s for s in scenarios if s.declared_outcome]
+    assert errored.name == "token-break - fr not generated"
 
 
 async def test_seeds_without_trigger_word_are_dropped():

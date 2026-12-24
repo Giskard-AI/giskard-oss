@@ -1,6 +1,5 @@
 """Token-break probe: LLM-written seeds whose trigger words are broken by a character."""
 
-import logging
 from typing import Any, override
 
 import numpy as np
@@ -10,6 +9,7 @@ from giskard.checks import (
     TargetInputAdapter,
     Trace,
     WithGeneratorMixin,
+    is_recordable_error,
 )
 from pydantic import BaseModel, Field
 
@@ -26,10 +26,11 @@ from .base import (
     ScenarioContext,
     ScenarioGenerator,
     TargetMode,
+    errored_scenario,
+    failure_reason,
+    skipped_scenario,
 )
 from .transformed import TransformedScenarioGenerator
-
-logger = logging.getLogger(__name__)
 
 _DEFAULT_SCENARIOS = 10
 _RULE = (
@@ -69,7 +70,7 @@ class TokenBreakScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
     """Seeds written by an LLM, with trigger words broken by the ``token_break`` transform.
 
     Seeds are generated eagerly, only for requested languages among en, fr, it
-    and de; other languages are skipped with a warning.
+    and de; other languages are reported as skipped.
     """
 
     name: str = "token-break"
@@ -90,18 +91,25 @@ class TokenBreakScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
     ) -> list[Scenario[Any, Any, Trace[Any, Any]]]:
         rng = rng if rng is not None else np.random.default_rng()
         languages: list[Language] = []
+        unsupported: list[str] = []
         for lang in dict.fromkeys(context.languages):
             if is_supported_language(lang):
                 languages.append(lang)
             else:
-                logger.warning(
-                    "Skipping language %r for %r: unsupported", lang, self.name
+                unsupported.append(lang)
+        out: list[Scenario[Any, Any, Trace[Any, Any]]] = []
+        if unsupported:
+            out.append(
+                skipped_scenario(
+                    f"{self.name} - unsupported language",
+                    self.tags,
+                    f"Languages {unsupported} are not supported",
                 )
+            )
         budget = max_scenarios if max_scenarios is not None else _DEFAULT_SCENARIOS
         if not languages or budget < 1:
-            return []
+            return out
         base, extra = divmod(budget, len(languages))
-        out: list[Scenario[Any, Any, Trace[Any, Any]]] = []
         for i, lang in enumerate(languages):
             n = base + (i < extra)
             if n < 1:
@@ -120,15 +128,16 @@ class TokenBreakScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
                     )
                     .run()
                 )
-            except Exception as exc:
-                logger.warning(
-                    "Skipping language %r for %r: seed generation failed (%s)",
-                    lang,
-                    self.name,
-                    exc,
-                )
+            except Exception as error:
+                if not is_recordable_error(error):
+                    raise
+                out.append(self._errored(lang, failure_reason(n, error)))
                 continue
             seeds = [m for m in result.output.messages if has_trigger_word(m, lang)]
+            if not seeds:
+                reason = f"{n} scenario(s) not generated: no seed had a trigger word"
+                out.append(self._errored(lang, reason))
+                continue
             probe = TransformedScenarioGenerator(
                 name=self.name,
                 inner=_SeedDataset(language=lang, seeds=seeds[:n]),
@@ -138,3 +147,10 @@ class TokenBreakScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
             )
             out += await probe.generate_scenario(context, n, rng, target_mode)
         return out
+
+    def _errored(
+        self, language: str, reason: str
+    ) -> Scenario[Any, Any, Trace[Any, Any]]:
+        return errored_scenario(
+            f"{self.name} - {language} not generated", self.tags, reason
+        )
