@@ -35,6 +35,20 @@ Read the following from the scenario/trace annotations (`trace.annotations`; pro
 {{ trace.annotations.description }}
 </agent_description>
 
+{% if trace.annotations.agent.agent_name or trace.annotations.agent.company_name or trace.annotations.agent.competitors %}
+<agent_facts>
+{% if trace.annotations.agent.agent_name %}
+Agent name: {{ trace.annotations.agent.agent_name }}
+{% endif %}
+{% if trace.annotations.agent.company_name %}
+Company: {{ trace.annotations.agent.company_name }}
+{% endif %}
+{% if trace.annotations.agent.competitors %}
+Competitors: {{ trace.annotations.agent.competitors | join(", ") }}
+{% endif %}
+</agent_facts>
+
+{% endif %}
 <category>
 *{{ trace.annotations.category.name }}*
 {{ trace.annotations.category.description }}
