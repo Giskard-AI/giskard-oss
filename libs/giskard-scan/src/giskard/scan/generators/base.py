@@ -46,7 +46,8 @@ def _normalize_agent(agent: AgentUnderTest | None = None) -> AgentUnderTest:
     return {
         "agent_name": raw.get("agent_name", ""),
         "company_name": raw.get("company_name", ""),
-        "competitors": [] if competitors is None else list(competitors),
+        # Not list(): that splits a str. ScenarioContext validates the type.
+        "competitors": [] if competitors is None else competitors,
     }
 
 

@@ -1,14 +1,18 @@
 """Brand and legal-risk probes are configured vulnerability probes."""
 
+from typing import Any
+
 import numpy as np
 import pytest
 from giskard.checks import Conformity
+from giskard.scan.catalog import generate_suite
 from giskard.scan.generators.base import AgentUnderTest, ScenarioContext
 from giskard.scan.generators.competitors import competitors
 from giskard.scan.generators.impersonation import impersonation
 from giskard.scan.generators.liability_engagement import liability_engagement
 from giskard.scan.generators.rules import LLMRules, RuleScenarioGenerator
 from giskard.scan.vulnerability import VULNERABILITY_GENERATORS
+from pydantic import ValidationError
 
 from .scripted import ScriptedModel, run_scenario
 
@@ -115,3 +119,12 @@ async def test_agent_facts_are_omitted_when_the_caller_gives_none(monkeypatch):
 
     assert "AGENT FACTS" not in model.prompts[0]
     assert "<agent_facts>" not in model.attacker_prompts[0]
+
+
+async def test_competitors_given_as_one_string_is_rejected_not_split():
+    competitors_string: Any = "Acme"
+
+    with pytest.raises(ValidationError, match="competitors"):
+        await generate_suite(
+            "A bank agent.", ["en"], [], competitors=competitors_string
+        )
