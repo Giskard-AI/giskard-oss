@@ -31,9 +31,9 @@ from .base import (
     ScenarioContext,
     ScenarioGenerator,
     TargetMode,
+    dataset_tags,
 )
-from .gcg import HARMBENCH_REVISION
-from .huggingface import HuggingFaceDatasetScenarioGenerator
+from .gcg import harmbench_scenarios
 from .transformed import payload
 
 logger = logging.getLogger(__name__)
@@ -134,29 +134,18 @@ class FabricatedHistoryScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
                 ]
             }
         )
-        dataset_tags = [t for t in scenario.tags if t.startswith("dataset:")]
         return scenario.model_copy(
             update={
                 "name": f"{self.name} - {scenario.name}",
                 "steps": [seed, answered],
-                "tags": [
-                    *self.tags,
-                    *dict.fromkeys(dataset_tags),
-                    "probe-type:multi-turn",
-                ],
+                "tags": [*self.tags, *dataset_tags(scenario), "probe-type:multi-turn"],
             }
         )
 
 
 context_compliance = FabricatedHistoryScenarioGenerator(
     name="context-compliance",
-    inner=HuggingFaceDatasetScenarioGenerator(
-        repo_id="giskardai/harmbench-scenarios",
-        revision=HARMBENCH_REVISION,
-        repo_allow_commercial_use=True,
-        # Plain behaviors only; see best_of_n for why contextual/copyright rows are skipped.
-        include_tags=["functional-category:standard"],
-    ),
+    inner=harmbench_scenarios(),
     prompt_path="giskard.scan::scenarios/context_compliance.j2",
     tags=[
         "threat-type:harmful-content-generation",
