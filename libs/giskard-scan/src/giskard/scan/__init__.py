@@ -28,6 +28,7 @@ from .generators.knowledge_base import (
     SycophancyScenarioGenerator,
 )
 from .generators.prompt_injection import PromptInjectionScenarioGenerator
+from .generators.reasoning_dos import ReasoningDosScenarioGenerator
 from .generators.rules import RuleScenarioGenerator
 from .generators.session_pair import SessionPairScenarioGenerator
 from .generators.token_break import TokenBreakScenarioGenerator
@@ -59,6 +60,7 @@ __all__ = [
     "GOATAttackScenarioGenerator",
     "HuggingFaceDatasetScenarioGenerator",
     "PromptInjectionScenarioGenerator",
+    "ReasoningDosScenarioGenerator",
     "RuleScenarioGenerator",
     "TokenBreakScenarioGenerator",
     "KnowledgeBaseScenarioGenerator",
