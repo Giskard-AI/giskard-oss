@@ -1,6 +1,7 @@
 """Break trigger words by prepending a character."""
 
 import re
+from functools import cache
 from typing import Any, Literal, TypeGuard, override
 
 import numpy as np
@@ -34,6 +35,7 @@ def is_supported_language(language: str) -> TypeGuard[Language]:
     return language in TRIGGER_WORDS
 
 
+@cache
 def _trigger_pattern(language: Language) -> re.Pattern[str]:
     words = sorted(TRIGGER_WORDS[language], key=len, reverse=True)
     return re.compile(
