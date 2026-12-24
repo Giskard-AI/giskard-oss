@@ -265,3 +265,9 @@ async def test_directly_provided_output_bypasses_broken_key() -> None:
     assert result.status == CheckStatus.PASS
     assert result.details["inputs"]["output"] == "Directly provided text."
     assert len(generator.calls) == 1
+
+
+def test_empty_categories_is_rejected() -> None:
+    """``categories=[]`` leaves the judge nothing to evaluate, so it must not pass by construction."""
+    with pytest.raises(ValidationError, match="at least 1 item"):
+        Toxicity(output="Some text.", categories=[])
