@@ -7,10 +7,7 @@ from any_llm import AnyLLM
 from any_llm.exceptions import (
     ContentFilterError,
     ContentFilterFinishReasonError,
-    GatewayTimeoutError,
-    ProviderError,
-    RateLimitError,
-    UpstreamProviderError,
+    LengthFinishReasonError,
 )
 from any_llm.types.completion import ChatCompletion
 from giskard.core import BaseRateLimiter
@@ -19,7 +16,7 @@ from giskard.llm.utils import sanitize_schema_name
 from pydantic import ConfigDict, Field, PrivateAttr, field_validator
 
 from .._llm_base import BaseLLMGenerator
-from ..errors import ModelRefusalError
+from ..errors import ModelRefusalError, UnusableAnswerError, is_transient_error
 from ..generators._types import GenerationParams
 from ..generators.middleware import (
     CompletionMiddleware,
@@ -35,16 +32,14 @@ from .chat import Chat, Message, to_wire
 # incl. keyless loopback ones); make it configurable when a new provider is needed.
 _PROVIDERS = frozenset({"openai", "gemini", "anthropic", "azure", "azureopenai"})
 
-_RETRYABLE = (RateLimitError, ProviderError, UpstreamProviderError, GatewayTimeoutError)
-
 
 @CompletionMiddleware.register("any_llm_retry")
 class AnyLLMRetryMiddleware(RetryMiddleware):
-    """Retries transient any-llm errors (rate limit, provider/upstream failure, timeout)."""
+    """Retries errors for which ``is_transient_error`` is true."""
 
     @override
     def _should_retry(self, err: Exception) -> bool:
-        return isinstance(err, _RETRYABLE)
+        return is_transient_error(err)
 
 
 if TYPE_CHECKING:
@@ -194,6 +189,8 @@ class LLMGenerator(BaseLLMGenerator):
         except (ContentFilterError, ContentFilterFinishReasonError) as e:
             # Provider safety block: same outcome as a model refusal for callers.
             raise ModelRefusalError(str(e), model=self.model) from e
+        except LengthFinishReasonError as e:
+            raise UnusableAnswerError(str(e), exception=e) from e
         if not isinstance(response, ChatCompletion):  # stream is never requested
             raise TypeError(f"Unexpected any-llm response: {type(response).__name__}")
         return response

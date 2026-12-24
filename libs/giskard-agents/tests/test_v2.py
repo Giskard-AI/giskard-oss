@@ -677,3 +677,35 @@ async def test_response_format_schema_is_closed_and_name_sanitised(monkeypatch):
     schema = sent["response_format"]["json_schema"]["schema"]
     assert schema["additionalProperties"] is False
     assert schema["$defs"]["Inner"]["additionalProperties"] is False
+
+
+def test_transient_errors():
+    from giskard.agents.errors import is_transient_error
+
+    exceptions = pytest.importorskip("any_llm.exceptions")
+
+    assert is_transient_error(exceptions.ProviderError("connection reset"))
+    assert is_transient_error(exceptions.ProviderError("x", status_code=200))
+    assert is_transient_error(exceptions.RateLimitError("x", status_code=429))
+    assert not is_transient_error(exceptions.ProviderError("x", status_code=409))
+    assert not is_transient_error(exceptions.AuthenticationError("x"))
+    assert not is_transient_error(ValueError("bug"))
+
+
+async def test_truncated_answer_is_an_unusable_answer(monkeypatch):
+    from giskard.agents import LLMGenerator, UnusableAnswerError
+
+    exceptions = pytest.importorskip("any_llm.exceptions")
+    error = exceptions.LengthFinishReasonError(completion=cast(Any, None))
+
+    class Truncating:
+        async def acompletion(self, **kwargs: Any) -> Any:
+            raise error
+
+    generator = LLMGenerator(model="openai/gpt", retry_policy=None)
+    monkeypatch.setattr(LLMGenerator, "_client", lambda self: (Truncating(), "gpt"))
+
+    with pytest.raises(UnusableAnswerError) as raised:
+        await generator.complete([])
+
+    assert raised.value.exception is error
