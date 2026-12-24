@@ -185,6 +185,26 @@ class ScenarioGenerator(BaseModel):
 _DATA_DIR = Path(__file__).parent / "data"
 
 
+def threat_tags(
+    threat_type: str, owasp: Iterable[str] = (), *, multi_turn: bool = False
+) -> list[str]:
+    """Tags every probe stamps on its scenarios.
+
+    ``threat-type:<slug>``, one ``owasp:llm-top-10-2025:<id>`` per OWASP entry,
+    and ``probe-type:multi-turn`` when the probe sends more than one turn.
+    """
+    tags = [f"threat-type:{threat_type}"]
+    tags.extend(f"owasp:llm-top-10-2025:{entry}" for entry in owasp)
+    if multi_turn:
+        tags.append("probe-type:multi-turn")
+    return tags
+
+
+def dataset_tags(scenario: Scenario[Any, Any, Trace[Any, Any]]) -> list[str]:
+    """The source's ``dataset:`` tags, deduplicated so a probe can forward them."""
+    return [*dict.fromkeys(t for t in scenario.tags if t.startswith("dataset:"))]
+
+
 def _rewrite_legacy_inputs(node: Any) -> Any:
     """Turn published ``dataset_input`` rows into ``target_input_adapter``.
 
