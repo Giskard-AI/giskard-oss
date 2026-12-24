@@ -8,7 +8,12 @@ if TYPE_CHECKING:
     from .chat import Chat, LegacyChat
     from .context import RunContext
     from .embeddings import BaseEmbeddingModel, EmbeddingModel
-    from .errors import Error, ModelRefusalError, WorkflowError
+    from .errors import (
+        Error,
+        ModelRefusalError,
+        UnusableAnswerError,
+        WorkflowError,
+    )
     from .generators import (
         BaseGenerator,
         GenerationParams,
@@ -38,6 +43,7 @@ _LAZY: dict[str, str] = {
     "EmbeddingModel": ".embeddings",
     "Error": ".errors",
     "ModelRefusalError": ".errors",
+    "UnusableAnswerError": ".errors",
     "WorkflowError": ".errors",
     "BaseGenerator": ".generators",
     "GenerationParams": ".generators",
@@ -97,6 +103,7 @@ __all__ = [
     "ErrorPolicy",
     "WorkflowError",
     "ModelRefusalError",
+    "UnusableAnswerError",
     "Error",
     "BaseEmbeddingModel",
     "EmbeddingModel",

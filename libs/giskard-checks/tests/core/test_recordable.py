@@ -5,6 +5,7 @@ import pytest
 from giskard.agents import WorkflowError
 from giskard.agents.generators.base import BaseGenerator
 from giskard.checks import (
+    RecordableInputError,
     Scenario,
     Suite,
     SuiteResult,
@@ -90,6 +91,17 @@ async def test_unusable_model_answer_is_recorded(choices):
     )
 
     assert (await scenario.run()).errored
+
+
+async def test_custom_generator_can_declare_its_error_recordable():
+    def inputs():
+        raise RecordableInputError("dataset offline")
+
+    result = await Scenario("s").interact(inputs, lambda inputs: inputs).run()
+
+    assert result.reason is not None
+    assert result.reason.kind == "RecordableInputError"
+    assert result.reason.message.endswith("dataset offline")
 
 
 async def test_temporary_target_error_still_raises():

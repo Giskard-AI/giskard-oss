@@ -30,6 +30,13 @@ in-place upgrade of the v2 API.
 - `Scenario.errored(reason)` and `Scenario.skipped(reason)` declare a scenario
   that is reported without being run, and `giskard.checks.is_recordable_error`
   tells a refusal or temporary model failure from an error that would repeat.
+- `giskard.agents.UnusableAnswerError`, a `WorkflowError` raised when the model's
+  answer is empty or can't be parsed. `ChatWorkflow.steps()` raises it instead of
+  the underlying pydantic `ValidationError`, which is on `.exception`.
+- `giskard.checks.RecordableInputError`, which a custom `InteractionSpec` raises
+  to record an input generation failure instead of aborting the run. An `Interact`
+  input generator's recordable errors are chained under it when a trace is built
+  outside `Scenario.run`.
 - `Suite.run` and `Scenario.run` now record a temporary or unusable-answer
   failure of an input generator (rate limit, 5xx, timeout, dropped connection,
   invalid answer) as an errored scenario instead of raising, even with

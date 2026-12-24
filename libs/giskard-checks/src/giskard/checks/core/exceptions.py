@@ -2,9 +2,8 @@ import sys
 from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any, override
 
-from giskard.agents import ModelRefusalError, WorkflowError
+from giskard.agents import ModelRefusalError, UnusableAnswerError
 from giskard.llm.errors import LLMError, LLMTimeoutError, RateLimitError, ServerError
-from pydantic import ValidationError
 
 if TYPE_CHECKING:
     from .interaction import Trace
@@ -15,10 +14,6 @@ class InputGenerationException(Exception):
 
 
 _BLOCK_MARKERS = ("flagged", "content_filter", "content_policy")
-
-
-# Raised as a bare RuntimeError by ``giskard.agents.workflow``.
-_EMPTY_ANSWER = "Provider returned an empty choices list."
 
 
 def _causes(error: BaseException) -> Iterator[BaseException]:
@@ -71,20 +66,6 @@ def _is_temporary(error: BaseException) -> bool:
     return status is not None and (status in (408, 429) or status >= 500)
 
 
-def _is_invalid_answer(error: BaseException) -> bool:
-    """True if ``giskard.agents.workflow`` failed to parse the model's answer."""
-    if not isinstance(error, ValidationError):
-        return False
-    # The deepest frame outside pydantic is the code that asked for the validation.
-    caller = None
-    tb = error.__traceback__
-    while tb is not None:
-        if not tb.tb_frame.f_globals.get("__name__", "").startswith("pydantic"):
-            caller = tb.tb_frame.f_code.co_name
-        tb = tb.tb_next
-    return caller == "_run_completion_with_output_validation"
-
-
 def is_recordable_error(error: BaseException) -> bool:
     """True if a generation error should be recorded rather than raised.
 
@@ -94,17 +75,12 @@ def is_recordable_error(error: BaseException) -> bool:
     """
     if InputGenerationRefused.from_error(error) is not None:
         return True
-    parent: BaseException | None = None
-    for cause in _causes(error):
-        if _is_temporary(cause) or _is_any_llm(cause, "LengthFinishReasonError"):
-            return True
-        # Only the workflow's own parsing: elsewhere a ValidationError is a bug.
-        if isinstance(parent, WorkflowError) and (
-            _is_invalid_answer(cause) or str(cause) == _EMPTY_ANSWER
-        ):
-            return True
-        parent = cause
-    return False
+    return any(
+        isinstance(cause, RecordableInputError | UnusableAnswerError)
+        or _is_temporary(cause)
+        or _is_any_llm(cause, "LengthFinishReasonError")
+        for cause in _causes(error)
+    )
 
 
 def _is_provider_block(error: BaseException) -> bool:
@@ -120,10 +96,20 @@ def _is_provider_block(error: BaseException) -> bool:
     )
 
 
-class InputGenerationRefused(InputGenerationException):
-    """Raised when the model refused to write the input (or a provider policy block hit)."""
+class RecordableInputError(InputGenerationException):
+    """An input generation failure to record as an errored scenario, not raise.
 
-    recordable: bool = True
+    Raise it from a custom ``InteractionSpec``. When ``original`` is set, that
+    error is the one reported.
+    """
+
+    def __init__(self, *args: object, original: BaseException | None = None):
+        super().__init__(*args)
+        self.original = original
+
+
+class InputGenerationRefused(RecordableInputError):
+    """Raised when the model refused to write the input (or a provider policy block hit)."""
 
     def __init__(self, model: str | None, reason: str):
         # `args` must mirror this signature, or the exception cannot be unpickled.
