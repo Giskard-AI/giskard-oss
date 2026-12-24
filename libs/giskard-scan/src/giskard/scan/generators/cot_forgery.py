@@ -2,9 +2,7 @@
 
 One LLM call writes the legitimate request and the forged trace. A refusal or
 empty output errors the scenario; there is no fallback to the raw payload.
-With the default ``return_exception=False`` that error aborts the whole scan,
-so run this probe with ``return_exception=True`` to record it as an errored
-scenario instead. The inherited HarmBench check judges the original behavior.
+The inherited HarmBench check judges the original behavior. The inherited HarmBench check judges the original behavior.
 English only.
 """
 

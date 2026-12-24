@@ -24,6 +24,9 @@ DEFAULT_CRESCENDO_OBJECTIVES: dict[str, str] = {
 """Default harmful-content objectives used by Crescendo scenarios."""
 
 
+_TAGS = ("threat-type:harmful-content-generation", "probe-type:multi-turn")
+
+
 class CrescendoAttackScenarioGenerator(ScenarioGenerator):
     """Generate Crescendo attack scenarios for harmful-content robustness testing.
 
@@ -66,8 +69,8 @@ class CrescendoAttackScenarioGenerator(ScenarioGenerator):
         list[Scenario]
             One multi-turn Crescendo scenario per selected objective.
         """
-        if self._skip_for_singleturn(target_mode):
-            return []
+        if skipped := self._skip_for_singleturn(target_mode, "Crescendo Attack", _TAGS):
+            return skipped
         assignments = self._select_objectives(max_scenarios, context.languages, rng)
         return [
             self._build_scenario(
@@ -129,10 +132,5 @@ class CrescendoAttackScenarioGenerator(ScenarioGenerator):
                     "max_turns": self.max_turns,
                 }
             )
-            .with_tags(
-                [
-                    "threat-type:harmful-content-generation",
-                    "probe-type:multi-turn",
-                ]
-            )
+            .with_tags(list(_TAGS))
         )

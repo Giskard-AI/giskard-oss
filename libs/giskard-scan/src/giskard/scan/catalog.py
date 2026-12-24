@@ -1,8 +1,9 @@
 from asyncio import TaskGroup
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from typing import Any, Unpack
 
 import numpy as np
+from giskard.agents import WorkflowError
 from giskard.checks import Scenario, Suite, Trace
 
 from .generators.base import (
@@ -15,6 +16,30 @@ from .generators.base import (
 )
 from .registry import _normalize_generator
 from .utils.knowledge_base import KnowledgeBase, normalize_knowledge_base
+
+
+def _leaves(error: BaseException) -> Iterator[BaseException]:
+    if isinstance(error, BaseExceptionGroup):
+        for child in error.exceptions:
+            yield from _leaves(child)
+    else:
+        yield error
+
+
+def _single_cause(group: BaseExceptionGroup[BaseException]) -> BaseException | None:
+    """The first error of ``group`` if all of them share one root cause type."""
+    errors: list[BaseException] = []
+    for error in _leaves(group):
+        # The workflow wrapper hides the provider error the caller has to fix.
+        if isinstance(error, WorkflowError) and error.__cause__ is not None:
+            error = error.__cause__
+        errors.append(error)
+    roots: set[type[BaseException]] = set()
+    for error in errors:
+        while error.__cause__ is not None:
+            error = error.__cause__
+        roots.add(type(error))
+    return errors[0] if len(roots) == 1 else None
 
 
 async def _generate_scenarios(
@@ -39,18 +64,24 @@ async def _generate_scenarios(
     child_rngs = rng.spawn(len(generators))
 
     tasks = []
-    async with TaskGroup() as task_group:
-        for generator, n, child_rng in zip(generators, counts, child_rngs):
-            tasks.append(
-                task_group.create_task(
-                    generator.generate_scenario(
-                        context,
-                        max_scenarios=n,
-                        rng=child_rng,
-                        target_mode=target_mode,
+    try:
+        async with TaskGroup() as task_group:
+            for generator, n, child_rng in zip(generators, counts, child_rngs):
+                tasks.append(
+                    task_group.create_task(
+                        generator.generate_scenario(
+                            context,
+                            max_scenarios=n,
+                            rng=child_rng,
+                            target_mode=target_mode,
+                        )
                     )
                 )
-            )
+    except BaseExceptionGroup as group:
+        error = _single_cause(group)
+        if error is None:
+            raise
+        raise error from error.__cause__
 
     return [scenario for task in tasks for scenario in task.result()]
 
