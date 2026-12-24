@@ -27,6 +27,13 @@ in-place upgrade of the v2 API.
 
 ### Added
 
+- `Scenario.errored(reason)` and `Scenario.skipped(reason)` declare a scenario
+  that is reported without being run, and `giskard.checks.is_recordable_error`
+  tells a refusal or temporary model failure from an error that would repeat.
+- `Suite.run` and `Scenario.run` now record a temporary or unusable-answer
+  failure of an input generator (rate limit, 5xx, timeout, dropped connection,
+  invalid answer) as an errored scenario instead of raising, even with
+  `return_exception=False`. Target and check errors are unchanged.
 - A modular Python workspace with five public libraries:
   `giskard-core`, `giskard-llm`, `giskard-agents`, `giskard-checks`, and
   `giskard-scan`.

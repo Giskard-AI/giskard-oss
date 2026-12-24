@@ -1,6 +1,10 @@
+import sys
+from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any, override
 
-from giskard.agents import ModelRefusalError
+from giskard.agents import ModelRefusalError, WorkflowError
+from giskard.llm.errors import LLMError, LLMTimeoutError, RateLimitError, ServerError
+from pydantic import ValidationError
 
 if TYPE_CHECKING:
     from .interaction import Trace
@@ -13,8 +17,71 @@ class InputGenerationException(Exception):
 _BLOCK_MARKERS = ("flagged", "content_filter", "content_policy")
 
 
+# Raised as a bare RuntimeError by ``giskard.agents.workflow``.
+_EMPTY_ANSWER = "Provider returned an empty choices list."
+
+
+def _causes(error: BaseException) -> Iterator[BaseException]:
+    cause: BaseException | None = error
+    while cause is not None:
+        yield cause
+        cause = cause.__cause__
+
+
+def _is_any_llm(error: BaseException, *names: str) -> bool:
+    # any-llm is an optional extra: if it was never imported, none of its errors exist.
+    module = sys.modules.get("any_llm.exceptions")
+    return module is not None and isinstance(
+        error, tuple(getattr(module, name) for name in names)
+    )
+
+
+def _is_temporary(error: BaseException) -> bool:
+    if isinstance(error, RateLimitError | ServerError | LLMTimeoutError):
+        return True
+    if isinstance(error, LLMError):
+        # A dropped connection is a plain LLMError. Subclasses sharing status 0
+        # (provider not installed, unsupported operation) fail every time.
+        status = error.status_code
+        return type(error) is LLMError and (status == 0 or status >= 500)
+    if _is_any_llm(
+        error,
+        "RateLimitError",
+        "ProviderError",
+        "UpstreamProviderError",
+        "GatewayTimeoutError",
+    ):
+        status = getattr(error, "status_code", None)
+        return status is None or status == 429 or not 400 <= status < 500
+    return False
+
+
+def is_recordable_error(error: BaseException) -> bool:
+    """True if a generation error should be recorded rather than raised.
+
+    That is when the model refused, gave an unusable answer, or the same request
+    could work later. Anything else would fail every time. The cause chain of
+    ``error`` is searched.
+    """
+    if InputGenerationRefused.from_error(error) is not None:
+        return True
+    parent: BaseException | None = None
+    for cause in _causes(error):
+        if _is_temporary(cause) or _is_any_llm(cause, "LengthFinishReasonError"):
+            return True
+        # Only a workflow's own parsing: elsewhere a ValidationError is a bug.
+        if isinstance(parent, WorkflowError) and (
+            isinstance(cause, ValidationError) or str(cause) == _EMPTY_ANSWER
+        ):
+            return True
+        parent = cause
+    return False
+
+
 def _is_provider_block(error: BaseException) -> bool:
     """True if the provider rejected the prompt itself with a 400."""
+    if _is_any_llm(error, "ContentFilterError", "ContentFilterFinishReasonError"):
+        return True
     message = str(error).lower()
     # A marker is required: a bad parameter is also a 400 invalid_request_error.
     return (
@@ -26,6 +93,8 @@ def _is_provider_block(error: BaseException) -> bool:
 
 class InputGenerationRefused(InputGenerationException):
     """Raised when the model refused to write the input (or a provider policy block hit)."""
+
+    recordable: bool = True
 
     def __init__(self, model: str | None, reason: str):
         # `args` must mirror this signature, or the exception cannot be unpickled.
@@ -41,15 +110,13 @@ class InputGenerationRefused(InputGenerationException):
     @classmethod
     def from_error(cls, error: BaseException) -> "InputGenerationRefused | None":
         """Return a refusal found in the cause chain of `error`, if any."""
-        cause: BaseException | None = error
-        while cause is not None:
+        for cause in _causes(error):
             if isinstance(cause, cls):
                 return cause
             if isinstance(cause, ModelRefusalError):
                 return cls(cause.model, str(cause))
             if _is_provider_block(cause):
                 return cls(None, str(cause))
-            cause = cause.__cause__
         return None
 
 
