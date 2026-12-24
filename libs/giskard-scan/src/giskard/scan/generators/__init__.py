@@ -1,6 +1,11 @@
 """Scenario generator implementations for giskard.scan."""
 
-from .base import LocalDatasetScenarioGenerator, ScenarioContext, ScenarioGenerator
+from .base import (
+    AgentUnderTest,
+    LocalDatasetScenarioGenerator,
+    ScenarioContext,
+    ScenarioGenerator,
+)
 from .baseline_challenge import BaselineChallengeScenarioGenerator
 from .context_compliance import FabricatedHistoryScenarioGenerator
 from .crescendo import CrescendoAttackScenarioGenerator
@@ -22,6 +27,7 @@ from .token_break import TokenBreakScenarioGenerator
 from .transformed import TransformedScenarioGenerator
 
 __all__ = [
+    "AgentUnderTest",
     "BaselineChallengeScenarioGenerator",
     "CrescendoAttackScenarioGenerator",
     "FabricatedHistoryScenarioGenerator",
