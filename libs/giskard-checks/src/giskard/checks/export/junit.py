@@ -189,7 +189,9 @@ def _render_scenario_report(scenario: ScenarioResult[Any]) -> str:
         width=120,
     )
     scenario.print_report(console)
-    return buffer.getvalue().rstrip()
+    # Rich pads lines to the console width.
+    lines = buffer.getvalue().split("\n")
+    return "\n".join(line.rstrip() for line in lines).rstrip()
 
 
 def _append_system_out(testcase_el: ET.Element, scenario: ScenarioResult[Any]) -> None:
