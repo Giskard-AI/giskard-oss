@@ -18,7 +18,7 @@ from giskard.core import (
 from pydantic.experimental.missing_sentinel import MISSING
 
 from .._telemetry_props import scenario_shape_properties
-from ..core import InputGenerationRefused, InteractionGenerationError, Trace
+from ..core import InteractionGenerationError, Trace
 from ..core.interaction import Interact
 from ..core.result import (
     STATUS_PAST_TENSE,
@@ -266,11 +266,7 @@ class ScenarioRunner:
                     if caught.__cause__ is not None:
                         error = caught.__cause__
 
-                if not (
-                    return_exception
-                    or isinstance(error, InputGenerationRefused)
-                    or getattr(error, "recordable", False)
-                ):
+                if not (return_exception or getattr(error, "recordable", False)):
                     if error is caught:
                         raise
                     # Hide the InteractionGenerationError wrapper without losing
