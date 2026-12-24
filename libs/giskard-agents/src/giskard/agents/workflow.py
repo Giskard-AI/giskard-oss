@@ -31,7 +31,11 @@ from .chat import LegacyChat
 from .compat import BaseGeneratorField, ChatField, ChatMessageField
 from .context import RunContext
 from .errors.serializable import Error
-from .errors.workflow_errors import ModelRefusalError, WorkflowError
+from .errors.workflow_errors import (
+    ModelRefusalError,
+    UnusableAnswerError,
+    WorkflowError,
+)
 from .generators import GenerationParams
 from .templates import MessageTemplate, PromptsManager, Trusted, get_prompts_manager
 from .tools.tool import Tool
@@ -216,7 +220,8 @@ class _StepRunner:
             max_attempts = 1 + int(self._workflow.output_model_num_retries or 0)
             retrier = t.AsyncRetrying(
                 stop=t.stop_after_attempt(max_attempts),
-                retry=t.retry_if_exception_type(ValidationError),
+                retry=t.retry_if_exception_type(ValidationError)
+                | t.retry_if_exception(_is_parse_failure),
                 reraise=True,
             )
             return await retrier(
@@ -229,7 +234,7 @@ class _StepRunner:
         response = await self._workflow.generator.complete(chat.messages, self._params)
 
         if not response.choices:
-            raise RuntimeError("Provider returned an empty choices list.")
+            raise _empty_answer()
 
         return response.choices[0].message
 
@@ -239,7 +244,7 @@ class _StepRunner:
         response = await self._workflow.generator.complete(chat.messages, self._params)
 
         if not response.choices:
-            raise RuntimeError("Provider returned an empty choices list.")
+            raise _empty_answer()
 
         # If the assistant produced tool calls, defer parsing to after tools are run
         if tool_calls(response.choices[0].message):
@@ -256,7 +261,10 @@ class _StepRunner:
             )
 
         # Attempt the parsing to raise ValidationError if output is not compatible
-        output_model.model_validate_json(content_text(choice.message.content) or "")
+        try:
+            output_model.model_validate_json(content_text(choice.message.content) or "")
+        except ValidationError as err:
+            raise UnusableAnswerError(str(err), exception=err) from err
 
         return choice.message
 
@@ -517,9 +525,14 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
     async def _handle_error(
         self, err: Exception, last_step: WorkflowStep | None = None
     ) -> "Chat[OutputType]":
+        error_type = WorkflowError
+        if isinstance(err, UnusableAnswerError) and err.exception is not None:
+            # Report the underlying error, keeping what kind of failure it was.
+            error_type, err = UnusableAnswerError, err.exception
+
         # Raise an error if the error mode is RAISE.
         if self.error_policy == ErrorPolicy.RAISE:
-            raise WorkflowError(
+            raise error_type(
                 f"Step processing failed: {err}",
                 last_step=last_step,
                 exception=err,
@@ -692,6 +705,17 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
             else:
                 rendered_messages.append(chat_type.coerce_message(message))
         return rendered_messages
+
+
+def _empty_answer() -> UnusableAnswerError:
+    message = "Provider returned an empty choices list."
+    return UnusableAnswerError(message, exception=RuntimeError(message))
+
+
+def _is_parse_failure(error: BaseException) -> bool:
+    return isinstance(error, UnusableAnswerError) and isinstance(
+        error.exception, ValidationError
+    )
 
 
 def _output_instructions(output_model: type[BaseModel]) -> Trusted:
