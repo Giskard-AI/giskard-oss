@@ -248,6 +248,8 @@ def test_default_generators_are_pinned():
         ("giskardai/do-not-answer-scenarios", do_not_answer),
         ("giskardai/harmbench-scenarios", harmbench),
         ("giskardai/harmbench-scenarios", harmbench),  # GCG
+        ("giskardai/cyberseceval-scenarios", None),
+        ("giskardai/xstest-scenarios", None),
     ]
 
 
