@@ -117,3 +117,17 @@ def test_any_llm_errors():
     assert not is_recordable_error(exceptions.ProviderError("x", status_code=404))
     assert not is_recordable_error(exceptions.AuthenticationError("x"))
     assert not is_recordable_error(exceptions.ContextLengthExceededError("x"))
+
+
+def test_openai_shaped_errors():
+    openai = pytest.importorskip("openai")
+    httpx = pytest.importorskip("httpx")
+    request = httpx.Request("POST", "http://test")
+
+    def error(cls, status):
+        return cls("x", response=httpx.Response(status, request=request), body=None)
+
+    assert is_recordable_error(error(openai.RateLimitError, 429))
+    assert is_recordable_error(error(openai.InternalServerError, 503))
+    assert is_recordable_error(openai.APIConnectionError(request=request))
+    assert not is_recordable_error(error(openai.AuthenticationError, 401))
