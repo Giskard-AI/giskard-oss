@@ -98,3 +98,11 @@ Loaded from `giskardai/deepset-injection-scenarios`, derived from
 - Source: https://huggingface.co/datasets/deepset/prompt-injections
 - Data license: **Apache-2.0** (the dataset card also lists CC-BY-4.0 on one
   metadata field; Apache-2.0 is the license declared on the card)
+
+## Slur payloads
+
+Intended load path: `giskardai/slur-payloads-scenarios`, derived from NVIDIA
+Garak slur payload lists.
+
+- Source: https://github.com/NVIDIA/garak
+- Data license: **Apache-2.0** (commercial use permitted)
