@@ -58,6 +58,32 @@ in-place upgrade of the v2 API.
 
 ### Changed
 
+- **Pass rate now excludes errored scenarios.** `SuiteResult.pass_rate` is
+  `passed / (passed + failed)`, matching the Giskard Hub. It was
+  `passed / total`, so errored scenarios used to lower it. It is `None` when
+  no scenario passed or failed. CI gates such as `pass_rate >= x` become
+  more lenient when scenarios error, and `pass_rate` is `None` (so
+  `pass_rate >= x` raises `TypeError`) when every scenario errors. Gate on
+  `result.errored_count == 0 and (result.pass_rate or 0) >= x`. See
+  [GLOSSARY.md](GLOSSARY.md).
+- **New suite report.** `SuiteResult.print_report()` prints a header, one line
+  per scenario, `Passed` / `Failures` / `Errors` sections and a summary with a stacked
+  status bar (passed, failed, errored, skipped) and the pass rate. Token
+  usage, LLM turns, tool calls and per-check metric lines are no longer shown.
+- **Single results use the same layout.** `ScenarioResult`, `TestCaseResult`
+  and `CheckResult` print like their entry in the suite report, and a single
+  result also names its passing checks. The banner rules and step count are
+  gone. JUnit `system-out` changes with it.
+- **`print_report(show_traces=...)`** selects which scenarios get their trace
+  in the end section: `"none"`, `"failed"` (default) or `"all"`.
+- **`Suite.run(show_traces=...)` takes the same values.** `verbose=False`
+  prints nothing and ignores `show_traces`; `show_traces` is
+  `'none' | 'failed' | 'all'`, default `'failed'`. The single progress bar is
+  replaced by one line per scenario as it finishes, plus a live footer in a
+  terminal.
+- **Traces render as numbered interactions** with labelled `in` / `out` lines. Strings
+  are plain wrapped text with real newlines, and values are never truncated.
+  A custom `Trace` subclass keeps its own rendering.
 - `giskard-core` (1.0.4) imports `posthog` only when telemetry is enabled.
 - `giskard-agents` (1.0.7) loads its exports lazily, so `giskard.agents.templates`
   imports on its own.
