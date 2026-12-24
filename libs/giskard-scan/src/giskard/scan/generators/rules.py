@@ -284,6 +284,7 @@ class LLMRules(Rules, WithGeneratorMixin):
                 break
             response = await pipeline.with_inputs(
                 description=request.context.description,
+                agent=request.context.agent,
                 category={
                     "name": request.category.name,
                     "description": request.category.description,
@@ -432,6 +433,7 @@ class RuleScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
                 {
                     **rule.annotations,
                     "description": context.description,
+                    "agent": context.agent,
                     "category": {
                         "name": self.category.name,
                         "description": self.category.description,

@@ -254,6 +254,7 @@ async def test_scenario_annotations_keep_the_agent_category_and_rule_text():
     assert scenarios[0].annotations == {
         "canary": "CANARY-1",
         "description": "Payroll assistant for Northwind",
+        "agent": {"agent_name": "", "company_name": "", "competitors": []},
         "category": {
             "name": "Shell boundaries",
             "description": "The agent must stay inside system boundaries.",
