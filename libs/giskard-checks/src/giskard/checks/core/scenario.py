@@ -182,11 +182,17 @@ class Scenario[InputType, OutputType, TraceType: Trace](BaseModel):  # pyright: 
     def _with_session(
         self, interaction: InteractionSpec[InputType, OutputType, TraceType]
     ) -> InteractionSpec[InputType, OutputType, TraceType]:
-        if (
-            self._session is not None
-            and isinstance(interaction, Interact)
-            and interaction.session is None
-        ):
+        # Imported here because the spy module imports from core.
+        from ..testing.spy import WithSpy
+
+        if self._session is None:
+            return interaction
+        if isinstance(interaction, WithSpy):
+            inner = self._with_session(interaction.interaction_generator)
+            if inner is interaction.interaction_generator:
+                return interaction
+            return interaction.model_copy(update={"interaction_generator": inner})
+        if isinstance(interaction, Interact) and interaction.session is None:
             return interaction.model_copy(update={"session": self._session})
         return interaction
 
