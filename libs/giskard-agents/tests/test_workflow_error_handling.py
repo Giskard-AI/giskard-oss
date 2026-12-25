@@ -369,3 +369,39 @@ async def test_stream_batch_skips_error():
     assert len(results[0].messages) == 2
     assert results[0].last.role == "assistant"
     assert results[0].last.content == "Test response 1"
+
+
+@pytest.mark.parametrize("policy", [ErrorPolicy.RETURN, ErrorPolicy.SKIP])
+async def test_run_returns_failed_chat_when_rendering_fails(policy: ErrorPolicy):
+    generator = FailingGenerator(fail_after=10)
+    workflow = generator.chat("Hello {{ name }}!", as_template=True).on_error(policy)
+
+    chat = await workflow.run()
+
+    assert chat.failed
+    assert chat.error is not None
+    assert "'name' is undefined" in chat.error.message
+    assert chat.messages == []
+    assert generator._num_calls == 0
+
+
+async def test_run_raises_workflow_error_when_rendering_fails():
+    workflow = FailingGenerator(fail_after=10).chat(
+        "Hello {{ name }}!", as_template=True
+    )
+
+    with pytest.raises(WorkflowError, match="'name' is undefined"):
+        _ = await workflow.run()
+
+
+async def test_run_batch_keeps_other_rows_when_rendering_fails():
+    workflow = FailingGenerator(fail_after=10).chat(
+        "Hello {{ name }}!", as_template=True
+    )
+    rows = [{"name": "Ada"}, {"wrong_key": "Bob"}, {"name": "Cleo"}]
+
+    returned = await workflow.on_error(ErrorPolicy.RETURN).run_batch(rows)
+    assert [chat.failed for chat in returned] == [False, True, False]
+
+    kept = await workflow.on_error(ErrorPolicy.SKIP).run_batch(rows)
+    assert [chat.messages[0].content for chat in kept] == ["Hello Ada!", "Hello Cleo!"]

@@ -117,6 +117,9 @@ in-place upgrade of the v2 API.
 - `Interact.generate()` now uses the live `inputs`/`outputs` fields after
   `model_copy(update=...)`. GCG scans previously sent the unsuffixed HarmBench
   prompt because the copied Interact kept a stale input provider.
+- `ErrorPolicy.RETURN` and `ErrorPolicy.SKIP` now cover messages that fail to
+  render, such as a template with a missing variable. One such row previously
+  aborted the whole `run_batch` with the raw Jinja2 error.
 
 ### Installation
 

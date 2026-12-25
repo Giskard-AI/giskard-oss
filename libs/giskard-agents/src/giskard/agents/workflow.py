@@ -479,10 +479,13 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
             await agen.aclose()
 
     async def _init_chat(self) -> "Chat[OutputType]":
+        return self._new_chat(await self._render_messages())
+
+    def _new_chat(self, messages: "list[ChatMessage]") -> "Chat[OutputType]":
         context = self.context.model_copy(deep=True)
         context.inputs = self.inputs.copy()
         return self._chat_type()(
-            messages=await self._render_messages(),
+            messages=messages,
             output_model=self.output_model,
             context=context,
         )
@@ -542,7 +545,11 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
         if last_step and last_step.chat is not None:
             chat = last_step.chat.clone()
         else:
-            chat = await self._init_chat()
+            try:
+                chat = await self._init_chat()
+            except Exception:
+                # Rendering the messages is what failed, so there are none to return.
+                chat = self._new_chat([])
 
         # Set the error on the chat, this will make it "failed".
         chat.error = Error(message=str(err))
