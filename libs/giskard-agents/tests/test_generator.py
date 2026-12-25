@@ -18,7 +18,7 @@ from giskard.llm.types import (
     ToolCall,
     ToolCallFunction,
 )
-from pydantic import Field
+from pydantic import BaseModel, Field
 
 
 @pytest.fixture
@@ -371,3 +371,37 @@ async def test_subclass_controls_tool_serialization():
     )
 
     assert chat.last.content == "custom_my_tool"
+
+
+async def test_workflow_keeps_generator_response_format():
+    """A workflow without with_output() must not reset the generator's response_format."""
+
+    class Answer(BaseModel):
+        text: str
+
+    gen = SpyGenerator().with_params(response_format=Answer)
+    await ChatWorkflow(generator=gen).chat("hi", role="user").run()
+    await gen.chat("hi").with_inputs(name="x").run()
+
+    assert [c["params"].response_format for c in gen.calls] == [Answer, Answer]
+
+
+async def test_workflow_explicit_output_model_overrides_generator_response_format():
+    """An explicit output_model, even None, replaces the generator's response_format."""
+
+    class Answer(BaseModel):
+        text: str
+
+    gen = SpyGenerator(canned_response='{"text": "ok"}').with_params(
+        response_format=Answer
+    )
+    cleared = ChatWorkflow(generator=gen, output_model=None).chat("hi", role="user")
+    await cleared.run()
+    await cleared.with_inputs(name="x").run()
+
+    class Other(BaseModel):
+        text: str
+
+    await cleared.with_output(Other).run()
+
+    assert [c["params"].response_format for c in gen.calls] == [None, None, Other]
