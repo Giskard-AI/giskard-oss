@@ -377,7 +377,7 @@ You can specify the error handling policy for the workflow. By default, the work
 You can choose to:
 
 - Raise an error (`ErrorPolicy.RAISE`)
-- Return the chat with the error (`ErrorPolicy.RETURN`). The chat will have a `failed` attribute set to `True`, and an `error` attribute with a serializable error message.
+- Return the chat with the error (`ErrorPolicy.RETURN`). The chat will have a `failed` attribute set to `True`, and an `error` attribute with a serializable error message. If the messages themselves could not be rendered (e.g. a template variable is missing), the chat has no messages.
 - For multi-run methods (e.g. `run_many` or `run_batch`), you can discard the failed chats (`ErrorPolicy.SKIP`). You will then only get the successful chats (potentially an empty list).
 
 Note: when running a single chat (`workflow.run(...)`), error policy `SKIP` behaves as `RETURN`, returning a `Chat` object with the error.
