@@ -131,7 +131,8 @@ class AdversarialScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
 
         Args:
             context: Run-wide :class:`ScenarioContext` providing the agent
-                description and languages.
+                description and languages. Both are stored in each scenario's
+                annotations.
             max_scenarios: Total scenario budget across all categories.
                 ``None`` uses :data:`DEFAULT_RULES_PER_CATEGORY` per category.
             rng: Shared random generator for reproducible budget allocation.
