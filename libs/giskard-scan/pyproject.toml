@@ -35,7 +35,7 @@ deepteam = [
     # it (confident-ai/deepteam#263). deepeval 4.3+ dropped the transitive pin,
     # so a fresh extra install cannot `import deepteam` without this. Cap at 3:
     # deepteam 1.0.10 calls sentry_sdk.init(profiles_sample_rate=...), removed in 3.x.
-    "sentry-sdk>=2.8.0,<3",  # 2.8.0 is the last CVE fix; 2.x matches deepteam's init kwargs
+    "sentry-sdk>=2.8.0,<4",  # 2.8.0 is the last CVE fix; 2.x matches deepteam's init kwargs
 ]
 
 
