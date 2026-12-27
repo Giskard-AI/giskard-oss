@@ -108,6 +108,9 @@ in-place upgrade of the v2 API.
 
 ### Fixed
 
+- `LessThan`, `LessThanEquals`, `GreaterThan` and `GreaterThanEquals` return
+  ERROR when either side is NaN, directly or inside a `match` collection. They
+  returned FAIL, which `Not` and `match="none"` turned into PASS.
 - `giskard-scan[deepteam]` installs `sentry-sdk`, which `deepteam` imports at
   module level but does not declare. Without it, `import deepteam` fails after
   a fresh extra install (release unit tests on this extra failed the same way).

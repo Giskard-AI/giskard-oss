@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from numbers import Real
 from typing import Any, Literal, Self, override
 
 from pydantic import Field, model_validator
@@ -12,6 +13,12 @@ from ..utils.normalization import NormalizationForm, normalize_data
 
 MatchMode = Literal["any", "all", "none"]
 type MatchCollection[T] = list[T] | set[T] | tuple[T, ...]
+
+
+def _is_nan(value: Any) -> bool:
+    """Return True for a real-number NaN, which has no ordering."""
+    # Not math.isnan: it converts to float and overflows on large integers.
+    return isinstance(value, Real) and bool(value != value)
 
 
 class ComparisonCheck[InputType, OutputType, TraceType: Trace, ExpectedType](  # pyright: ignore[reportMissingTypeArgument]
@@ -96,6 +103,12 @@ class ComparisonCheck[InputType, OutputType, TraceType: Trace, ExpectedType](  #
         self, normalized_actual: Any, normalized_expected: ExpectedType
     ) -> bool | None:
         try:
+            if self._operator_symbol in ("<", ">", "<=", ">=") and (
+                _is_nan(normalized_actual) or _is_nan(normalized_expected)
+            ):
+                # NaN is unordered: a False here would be inverted to PASS by
+                # ``Not`` and ``match="none"`` although nothing was compared.
+                return None
             return self._compare(normalized_actual, normalized_expected)
         except Exception:
             return None
@@ -119,6 +132,10 @@ class ComparisonCheck[InputType, OutputType, TraceType: Trace, ExpectedType](  #
     def _unsupported_comparison_message(
         self, actual_value: Any, expected_value: ExpectedType
     ) -> str:
+        if _is_nan(expected_value) or any(_is_nan(item) for item in actual_value):
+            return (
+                f"Comparison not supported: NaN has no {self._operator_symbol} ordering"
+            )
         return (
             f"Comparison not supported: items in {type(actual_value).__name__} "
             f"do not support {self._operator_symbol} comparison with "
@@ -244,7 +261,11 @@ class ComparisonCheck[InputType, OutputType, TraceType: Trace, ExpectedType](  #
         compare_result = self._try_compare(actual_value, expected_value)
         if compare_result is None:
             return CheckResult.error(
-                message=f"Comparison not supported: {type(actual_value).__name__} does not support {self._operator_symbol} comparison with {type(expected_value).__name__}",
+                message=(
+                    f"Comparison not supported: NaN has no {self._operator_symbol} ordering"
+                    if _is_nan(actual_value) or _is_nan(expected_value)
+                    else f"Comparison not supported: {type(actual_value).__name__} does not support {self._operator_symbol} comparison with {type(expected_value).__name__}"
+                ),
                 details=details,
             )
         if compare_result:
