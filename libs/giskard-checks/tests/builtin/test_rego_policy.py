@@ -1,12 +1,13 @@
 """Tests for the RegoPolicy check."""
 
+import copy
 import importlib
 import importlib.util
 import json
 from typing import Any
 
 import pytest
-from giskard.checks import Check, CheckStatus, Interaction, RegoPolicy, Trace
+from giskard.checks import Check, CheckStatus, Interaction, RegoPolicy, Scenario, Trace
 from giskard.checks.utils import optional_deps
 from pydantic import ValidationError
 
@@ -326,3 +327,120 @@ allow if {
 async def test_invalid_policy_returns_error() -> None:
     with pytest.raises(ValidationError, match="Invalid Rego policy or data"):
         _check(policy=INVALID_POLICY)
+
+
+@_skip_if_no_regorus
+async def test_model_copy_with_updated_policy_recompiles_engine() -> None:
+    user_policy = """\
+package giskard
+
+default allow = false
+
+allow if {
+    input.role == "user"
+}
+"""
+    original = _check()
+    copied = original.model_copy(update={"policy": user_policy})
+    trace = await Trace.from_interactions(
+        Interaction(inputs="test", outputs={"role": "user"})
+    )
+
+    assert (await original.run(trace)).status == CheckStatus.FAIL
+    assert (await copied.run(trace)).status == CheckStatus.PASS
+
+
+@_skip_if_no_regorus
+async def test_model_copy_with_updated_data_recompiles_engine() -> None:
+    policy = """\
+package giskard
+
+default allow = false
+
+allow if {
+    input.role in data.allowed_roles
+}
+"""
+    original = _check(policy=policy, data={"allowed_roles": ["admin"]})
+    copied = original.model_copy(update={"data": {"allowed_roles": ["editor"]}})
+    trace = await Trace.from_interactions(
+        Interaction(inputs="test", outputs={"role": "editor"})
+    )
+
+    assert (await original.run(trace)).status == CheckStatus.FAIL
+    assert (await copied.run(trace)).status == CheckStatus.PASS
+
+
+@_skip_if_no_regorus
+async def test_mutating_policy_or_data_recompiles_engine() -> None:
+    policy = """\
+package giskard
+
+default allow = false
+
+allow if {
+    input.role in data.allowed_roles
+}
+"""
+    check = _check(policy=policy, data={"allowed_roles": ["admin"]})
+    trace = await Trace.from_interactions(
+        Interaction(inputs="test", outputs={"role": "editor"})
+    )
+
+    assert (await check.run(trace)).status == CheckStatus.FAIL
+
+    check.data["allowed_roles"].append("editor")
+    assert (await check.run(trace)).status == CheckStatus.PASS
+
+    check.policy = """\
+package giskard
+
+default allow = false
+"""
+    assert (await check.run(trace)).status == CheckStatus.FAIL
+
+
+@_skip_if_no_regorus
+async def test_deep_copy_and_scenario_deep_copy_succeed() -> None:
+    check = _check(data={"allowed_roles": ["admin"]})
+    trace = await Trace.from_interactions(
+        Interaction(inputs="test", outputs={"role": "admin"})
+    )
+
+    deep_copied = check.model_copy(deep=True)
+    assert (await deep_copied.run(trace)).status == CheckStatus.PASS
+
+    std_copied = copy.deepcopy(check)
+    assert (await std_copied.run(trace)).status == CheckStatus.PASS
+
+    deep_updated = check.model_copy(
+        deep=True,
+        update={
+            "policy": """\
+package giskard
+
+default allow = false
+"""
+        },
+    )
+    assert (await deep_updated.run(trace)).status == CheckStatus.FAIL
+
+    scenario = (
+        Scenario("rego_deep_copy").interact("test", {"role": "admin"}).check(check)
+    )
+    scenario_copy = scenario.model_copy(deep=True)
+    assert (await scenario_copy.run()).passed
+
+
+@_skip_if_no_regorus
+async def test_model_copy_with_invalid_policy_errors_on_run() -> None:
+    check = _check().model_copy(update={"policy": INVALID_POLICY})
+    trace = await Trace.from_interactions(
+        Interaction(inputs="test", outputs={"role": "admin"})
+    )
+
+    result = await check.run(trace)
+
+    assert result.status == CheckStatus.ERROR
+    assert result.message is not None
+    assert "Rego policy evaluation failed" in result.message
