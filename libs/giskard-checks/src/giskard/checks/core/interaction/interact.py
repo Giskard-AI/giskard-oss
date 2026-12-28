@@ -2,7 +2,7 @@ from collections.abc import AsyncGenerator, Awaitable
 from typing import Any, cast, override
 
 from giskard.checks.utils.injectable import ValueGenerator, ValueProvider
-from pydantic import Field, model_validator
+from pydantic import Field, field_serializer, field_validator, model_validator
 from pydantic.experimental.missing_sentinel import MISSING
 
 from ...utils.inference import _infer_input_type
@@ -16,6 +16,20 @@ from ..types import GeneratorType, Target
 from .base import InteractionSpec
 from .interaction import Interaction
 from .trace import Trace
+
+# A static dict input whose ``kind`` names a registered ``InputGenerator`` is
+# wire-identical to that generator; such dicts are escaped under this key.
+_STATIC_ESCAPE = "__static_inputs__"
+
+
+def _needs_escape(value: Any) -> bool:
+    """Whether a static dict input would not round-trip as itself."""
+    if not isinstance(value, dict):
+        return False
+    kind = value.get("kind")
+    return _STATIC_ESCAPE in value or (
+        isinstance(kind, str) and kind in InputGenerator.kinds()
+    )
 
 
 async def _generator_step[T](step: Awaitable[T]) -> T:
@@ -178,6 +192,20 @@ class Interact[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
         min_length=1,
         description="Session to run in; None continues the current session.",
     )
+
+    @field_serializer("inputs", mode="wrap")
+    def _escape_static_dict_inputs(self, value: Any, handler: Any):
+        # No return annotation: it would replace the serialization JSON schema.
+        if _needs_escape(value):
+            return {_STATIC_ESCAPE: handler(value)}
+        return handler(value)
+
+    @field_validator("inputs", mode="wrap")
+    @classmethod
+    def _unescape_static_dict_inputs(cls, value: Any, handler: Any) -> Any:
+        if isinstance(value, dict) and value.keys() == {_STATIC_ESCAPE}:
+            return value[_STATIC_ESCAPE]
+        return handler(value)
 
     @property
     def _input_value_generator_provider(
