@@ -30,6 +30,7 @@ _AGENT: AgentUnderTest = {
     "agent_name": "Acme Assistant",
     "company_name": "Acme Bank",
     "competitors": ["Rival Bank", "OtherCo"],
+    "session_isolation": False,
 }
 
 
@@ -131,6 +132,7 @@ async def test_empty_agent_dict_still_renders_the_rule_and_attacker_prompts(
         "agent_name": "",
         "company_name": "",
         "competitors": [],
+        "session_isolation": False,
     }
     assert "AGENT FACTS" not in model.prompts[0]
     assert "<agent_facts>" not in model.attacker_prompts[0]
@@ -152,6 +154,7 @@ async def test_partial_agent_dict_still_renders_the_rule_and_attacker_prompts(
         "agent_name": "",
         "company_name": "Acme Bank",
         "competitors": [],
+        "session_isolation": False,
     }
     for prompt in (model.prompts[0], model.attacker_prompts[0]):
         assert "Acme Bank" in prompt
