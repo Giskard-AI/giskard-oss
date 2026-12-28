@@ -315,15 +315,17 @@ class ScenarioResult[TraceType: Trace](BaseResult, frozen=True):  # pyright: ign
 
         None when the scenario passed, or was skipped without a message.
         """
-        if self.passed:
+        # Computing the status scans the steps and checks. Do it once per lookup.
+        status = self.status
+        if status == ScenarioStatus.PASS:
             return None
         for step in self.steps:
-            if self.errored and step.error is not None:
+            if status == ScenarioStatus.ERROR and step.error is not None:
                 return ScenarioReason(step.error.exception_type, step.error.summary())
             for check in step.results:
-                if check.status.value != self.status.value:
+                if check.status.value != status.value:
                     continue
-                if self.skipped and not check.message:
+                if status == ScenarioStatus.SKIP and not check.message:
                     continue
                 kind = check.details.get("check_name") or check.details.get(
                     "check_kind"
