@@ -1,5 +1,6 @@
 """Built-in check that evaluates Rego policies against trace data via regorus."""
 
+import copy
 import importlib
 import json
 from typing import Any, Self, override
@@ -19,6 +20,29 @@ _REGORUS_INSTALL_HINT = (
 )
 
 _POLICY_FILENAME = "giskard_policy.rego"
+
+
+def _data_key(data: dict[str, Any]) -> tuple[str, Any]:
+    try:
+        return ("json", json.dumps(data, sort_keys=True))
+    except TypeError:
+        return ("raw", copy.deepcopy(data))
+
+
+class _CompiledEngine:
+    """Cached compiled regorus engine paired with the policy and data it built."""
+
+    def __init__(self, policy: str, data: dict[str, Any], engine: Any) -> None:
+        self.policy = policy
+        self.data_key = _data_key(data)
+        self.engine = engine
+
+    def matches(self, policy: str, data: dict[str, Any]) -> bool:
+        return self.policy == policy and self.data_key == _data_key(data)
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> None:
+        # regorus.Engine is a non-picklable native object; copies recompile lazily.
+        return None
 
 
 def _result_from_boolean_rule(
@@ -111,7 +135,7 @@ class RegoPolicy[InputType, OutputType, TraceType: Trace](  # pyright: ignore[re
         description="Static data document merged into the policy engine.",
     )
 
-    _engine: Any | None = PrivateAttr(default=None)
+    _engine: _CompiledEngine | None = PrivateAttr(default=None)
 
     def _compile_engine(self, regorus: Any) -> Any:
         """Load policy and data into a regorus engine and cache it."""
@@ -119,13 +143,13 @@ class RegoPolicy[InputType, OutputType, TraceType: Trace](  # pyright: ignore[re
         engine.add_policy(_POLICY_FILENAME, self.policy)
         if self.data:
             engine.add_data(self.data)
-        self._engine = engine
+        self._engine = _CompiledEngine(self.policy, self.data, engine)
         return engine
 
     def _get_engine(self, regorus: Any) -> Any:
-        if self._engine is None:
+        if self._engine is None or not self._engine.matches(self.policy, self.data):
             return self._compile_engine(regorus)
-        return self._engine
+        return self._engine.engine
 
     @model_validator(mode="after")
     def _validate_rule_path(self) -> Self:
