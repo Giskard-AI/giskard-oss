@@ -26,7 +26,7 @@ _settings_generator: tuple[tuple[str, GeneratorBackend], BaseGenerator] | None =
 _default_judge: BaseJudge | None = None
 _default_embedding_model: BaseEmbeddingModel | None = None
 
-DEFAULT_MODEL = "openai/gpt-4o-mini"
+DEFAULT_MODEL = "openai/gpt-6-luna"
 DEFAULT_EMBEDDING_MODEL = "text-embedding-3-small"
 MAX_REPORTED_FAILURES_ENV_VAR = "GISKARD_CHECKS_MAX_REPORTED_FAILURES"
 
@@ -216,7 +216,7 @@ def get_default_generator() -> BaseGenerator:
     -------
     BaseGenerator
         The runtime override if set, otherwise a generator built from
-        :envvar:`GISKARD_CHECKS_DEFAULT_MODEL`, or a default GPT-4o-mini generator.
+        :envvar:`GISKARD_CHECKS_DEFAULT_MODEL`, or a default GPT-6 Luna generator.
     """
     global _settings_generator
     if _default_generator is not None:

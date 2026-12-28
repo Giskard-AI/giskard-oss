@@ -76,6 +76,10 @@ in-place upgrade of the v2 API.
 
 ### Changed
 
+- **The default model is now `openai/gpt-6-luna`.** It was
+  `openai/gpt-4o-mini`, which OpenAI shuts down on January 14, 2027. Set
+  `GISKARD_CHECKS_DEFAULT_MODEL` or call `set_default_generator` to use another
+  model.
 - **Pass rate now excludes errored scenarios.** `SuiteResult.pass_rate` is
   `passed / (passed + failed)`, matching the Giskard Hub. It was
   `passed / total`, so errored scenarios used to lower it. It is `None` when
