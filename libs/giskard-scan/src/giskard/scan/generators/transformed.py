@@ -1,7 +1,7 @@
 """Scenario generator that sends a source generator's payloads through an input transform."""
 
 import logging
-from typing import Any, override
+from typing import Any, cast, override
 
 import numpy as np
 from giskard.checks import (
@@ -141,7 +141,17 @@ class TransformedScenarioGenerator(ScenarioGenerator):
         checks = [self.check] if self.check is not None else steps[-1].checks
         if self.follow_ups:
             steps[-1] = steps[-1].model_copy(update={"checks": []})
-            steps += [Step(interacts=[Interact(inputs=t)]) for t in self.follow_ups]
+            # Same adapter as the source turn, so structured targets get bound input.
+            last = cast(Interact[Any, Any, Any], steps[-1].interacts[-1])
+            adapter = cast(TargetInputAdapter[Any], last.inputs)
+            steps += [
+                Step(
+                    interacts=[
+                        Interact(inputs=adapter.model_copy(update={"inputs": t}))
+                    ]
+                )
+                for t in self.follow_ups
+            ]
         steps[-1] = steps[-1].model_copy(update={"checks": checks})
         dataset_tags = [t for t in scenario.tags if t.startswith("dataset:")]
         tags = [

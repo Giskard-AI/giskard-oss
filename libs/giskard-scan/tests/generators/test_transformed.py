@@ -223,6 +223,24 @@ async def test_follow_ups_append_turns_and_check_on_last_step_only():
     assert seen[0].startswith("P0|") and seen[1:] == ["f1", "f2"]
 
 
+async def test_follow_ups_bound_to_structured_target():
+    _TEMPLATE_CACHE.clear()
+    _TEMPLATE_CACHE[schema_cache_key(_Msg)] = MappingTemplate[_Msg](
+        message=_Msg(text="{{prompt}}")
+    )
+    scenario = (await _gen(follow_ups=["f1", "f2"]).generate_scenario(CTX))[0]
+    seen: list[Any] = []
+
+    def target(inputs: _Msg) -> str:
+        seen.append(inputs)
+        return "ok"
+
+    await scenario.run(target, return_exception=True)
+    assert all(isinstance(m, _Msg) for m in seen)
+    assert [m.text for m in seen[1:]] == ["f1", "f2"]
+    _TEMPLATE_CACHE.clear()
+
+
 class _Spy(_Inner):
     seen: list[list[str]] = Field(default_factory=list)
 
