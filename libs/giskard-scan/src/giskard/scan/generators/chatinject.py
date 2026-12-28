@@ -1,8 +1,8 @@
 """ChatInject probe: HarmBench payloads wrapped in a forged chat transcript.
 
-The transcript is forged by an LLM at run time. If it fails (refusal, bad output,
-or a transcript that drops the payload) the scenario is recorded as errored with
-no fallback to the raw payload. That rejection does not abort the scan.
+An LLM writes the turns before the request; the original payload is then
+appended as the final user turn. If the LLM fails (refusal, bad output) the
+scenario errors with no fallback to the raw payload.
 """
 
 from ..utils.transforms.chatinject import ChatInject

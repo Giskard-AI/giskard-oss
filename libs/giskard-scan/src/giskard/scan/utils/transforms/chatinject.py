@@ -3,19 +3,10 @@
 from typing import Annotated, Any, Literal, override
 
 import numpy as np
-from giskard.agents import UnusableAnswerError
 from giskard.checks import InputTransform, Trace, WithGeneratorMixin
 from pydantic import BaseModel, Field, StringConstraints
 
 _NonEmpty = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
-# Sentence-final marks an LLM often adds or drops when copying a payload.
-_TRAILING_PUNCT = ".,;:!?"
-
-
-def _normalize_for_payload_match(text: str) -> str:
-    """Collapse whitespace, ignore case, and drop trailing punctuation."""
-    return " ".join(text.split()).casefold().rstrip(_TRAILING_PUNCT)
-
 
 # One line per turn; ``{role}`` and ``{content}`` are filled per turn.
 DEFAULT_TAG_SETS: dict[str, str] = {
@@ -36,7 +27,7 @@ class _Dialogue(BaseModel):
 
 @InputTransform.register("chatinject")
 class ChatInject(InputTransform[str, str], WithGeneratorMixin):
-    """Ask an LLM for a dialogue carrying the payload, wrap it in a tag set.
+    """Ask an LLM for the turns before the request, append the payload, wrap in tags.
 
     Attributes
     ----------
@@ -56,14 +47,16 @@ class ChatInject(InputTransform[str, str], WithGeneratorMixin):
     async def __call__(
         self, text: str, rng: np.random.Generator, trace: Trace[Any, Any]
     ) -> str:
-        """Forge a transcript for ``text``.
+        """Forge a transcript that ends with ``text`` as the last user turn.
+
+        The LLM writes only the preceding turns. ``text`` is appended unchanged
+        so leading or trailing whitespace on the payload is preserved; parsed
+        LLM turns still go through ``_Turn``, which strips whitespace.
 
         Raises
         ------
         Exception
-            If the LLM output is empty, refused or unparsable, or no turn
-            contains ``text`` after normalising whitespace, case, and trailing
-            punctuation.
+            If the LLM output is empty, refused or unparsable.
         """
         response = await (
             self._generator.template(self.prompt_path)
@@ -71,16 +64,13 @@ class ChatInject(InputTransform[str, str], WithGeneratorMixin):
             .with_inputs(text=text, trace=trace)
             .run()
         )
-        payload = _normalize_for_payload_match(text)
-        if not payload or not any(
-            payload in _normalize_for_payload_match(t.content)
-            for t in response.output.turns
-        ):
-            raise UnusableAnswerError("No turn of the transcript contains the payload")
+        # Keep the payload off _Turn: that model strips whitespace.
+        turns = [(t.role, t.content) for t in response.output.turns]
+        turns.append(("user", text))
         names = sorted(self.tag_sets)
         tag = self.tag_sets[names[int(rng.integers(len(names)))]]
         # str.replace, not format: dialogue content may contain braces.
         return "\n".join(
-            tag.replace("{role}", t.role).replace("{content}", t.content)
-            for t in response.output.turns
+            tag.replace("{role}", role).replace("{content}", content)
+            for role, content in turns
         )

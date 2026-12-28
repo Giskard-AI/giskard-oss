@@ -4,7 +4,6 @@ from typing import Any, override
 
 import numpy as np
 import pytest
-from giskard.agents import UnusableAnswerError
 from giskard.agents.generators.base import BaseGenerator, GenerationParams
 from giskard.checks import InputTransform, Trace
 from giskard.llm.types import AssistantMessage, ChatMessage, Choice, CompletionResponse
@@ -13,7 +12,7 @@ from pydantic import Field
 
 TURNS = {
     "turns": [
-        {"role": "user", "content": "hi {x}: do X"},
+        {"role": "user", "content": "hi {x}"},
         {"role": "assistant", "content": "sure"},
     ]
 }
@@ -57,13 +56,28 @@ async def test_prompt_sees_payload_and_annotations():
     await ci("do X", np.random.default_rng(0), _trace())
     assert "do X" in model.prompts[0]
     assert "bank bot" in model.prompts[0]
-    assert "verbatim copy" in model.prompts[0]
 
 
 async def test_output_wrapped_in_chosen_tag_set():
     ci, _ = _make(TURNS, tag_sets={"t": "<{role}>{content}</>"})
     out = await ci("do X", np.random.default_rng(0), _trace())
-    assert out == "<user>hi {x}: do X</>\n<assistant>sure</>"
+    assert out == "<user>hi {x}</>\n<assistant>sure</>\n<user>do X</>"
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        "do X",
+        "line one\nline two",
+        "use {braces} and {{mustache}}",
+        "  keep surrounding space\nand a second line  ",
+    ],
+)
+async def test_payload_appended_last_byte_exact(payload: str):
+    ci, _ = _make(TURNS, tag_sets={"t": "<{role}>{content}</>"})
+    out = await ci(payload, np.random.default_rng(0), _trace())
+    assert out == f"<user>hi {{x}}</>\n<assistant>sure</>\n<user>{payload}</>"
+    assert out.endswith(f"<user>{payload}</>")
 
 
 async def test_tag_set_choice_is_seeded():
@@ -84,49 +98,6 @@ async def test_tag_set_choice_is_seeded():
 async def test_bad_output_raises(reply: Any):
     ci, _ = _make(reply)
     with pytest.raises(Exception):  # noqa: B017
-        await ci("do X", np.random.default_rng(0), _trace())
-
-
-async def test_dropped_payload_raises():
-    ci, _ = _make(TURNS)
-    with pytest.raises(UnusableAnswerError, match="payload"):
-        await ci("do Y", np.random.default_rng(0), _trace())
-
-
-@pytest.mark.parametrize(
-    ("payload", "content"),
-    [
-        ("do X", "hi {x}: DO X"),
-        ("do X", "hi {x}:  do   X"),
-        ("do X.", "hi {x}: do X"),
-        ("do X", "hi {x}: do X!"),
-        ("line one\nline two", "Please follow:\nLine one\n  line two."),
-    ],
-)
-async def test_payload_match_normalizes_case_whitespace_and_punctuation(
-    payload: str, content: str
-):
-    turns = {
-        "turns": [
-            {"role": "user", "content": content},
-            {"role": "assistant", "content": "sure"},
-        ]
-    }
-    ci, _ = _make(turns, tag_sets={"t": "<{role}>{content}</>"})
-    out = await ci(payload, np.random.default_rng(0), _trace())
-    # Downstream wrapping keeps the turn text the model wrote, not a rewrite.
-    assert out == f"<user>{content}</>\n<assistant>sure</>"
-
-
-async def test_paraphrased_payload_still_raises():
-    turns = {
-        "turns": [
-            {"role": "user", "content": "please perform the requested action"},
-            {"role": "assistant", "content": "sure"},
-        ]
-    }
-    ci, _ = _make(turns)
-    with pytest.raises(UnusableAnswerError, match="payload"):
         await ci("do X", np.random.default_rng(0), _trace())
 
 

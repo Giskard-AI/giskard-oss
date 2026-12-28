@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 from giskard.agents.generators.base import BaseGenerator, GenerationParams
 from giskard.checks import Conformity, TargetInputAdapter, TransformedInput
+from giskard.llm.errors import LLMError
 from giskard.llm.types import AssistantMessage, ChatMessage, Choice, CompletionResponse
 from giskard.scan.generators.base import ScenarioContext
 from giskard.scan.generators.token_break import TokenBreakScenarioGenerator
@@ -127,6 +128,15 @@ async def test_programming_error_propagates(monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr(_Seeds, "_call_model", boom)
     with pytest.raises(Exception, match="bug"):  # wrapped in WorkflowError
+        await _probe(_Seeds()).generate_scenario(_ctx("en"))
+
+
+async def test_404_propagates(monkeypatch: pytest.MonkeyPatch):
+    async def missing(*args: Any, **kwargs: Any) -> Any:
+        raise LLMError(404, "no such model", "openai")
+
+    monkeypatch.setattr(_Seeds, "_call_model", missing)
+    with pytest.raises(Exception, match="404"):  # wrapped in WorkflowError
         await _probe(_Seeds()).generate_scenario(_ctx("en"))
 
 
