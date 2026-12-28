@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Sequence
 from typing import Any, override
 
@@ -369,3 +370,52 @@ async def test_stream_batch_skips_error():
     assert len(results[0].messages) == 2
     assert results[0].last.role == "assistant"
     assert results[0].last.content == "Test response 1"
+
+
+class _CancelTrackingGenerator(agents.generators.BaseGenerator):
+    _started: asyncio.Event = PrivateAttr(default_factory=asyncio.Event)
+    _cancelled_count: int = PrivateAttr(default=0)
+    _num_calls: int = PrivateAttr(default=0)
+
+    @override
+    async def _call_model(
+        self,
+        messages: Sequence[ChatMessage],
+        params: agents.generators.GenerationParams,
+        metadata: dict[str, Any] | None = None,
+    ) -> CompletionResponse:
+        self._num_calls += 1
+        call_index = self._num_calls
+        if call_index == 1:
+            self._started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                self._cancelled_count += 1
+                raise
+        await self._started.wait()
+        raise ValueError("Test error")
+
+
+async def test_run_many_cancels_siblings_on_failure():
+    generator = _CancelTrackingGenerator(
+        retry_policy=agents.generators.middleware.RetryPolicy(max_attempts=1)
+    )
+    workflow = agents.ChatWorkflow(generator=generator)
+
+    with pytest.raises(WorkflowError):
+        _ = await workflow.chat("Hello!", role="user").run_many(n=2)
+
+    assert generator._cancelled_count == 1
+
+
+async def test_run_batch_cancels_siblings_on_failure():
+    generator = _CancelTrackingGenerator(
+        retry_policy=agents.generators.middleware.RetryPolicy(max_attempts=1)
+    )
+    workflow = agents.ChatWorkflow(generator=generator)
+
+    with pytest.raises(WorkflowError):
+        _ = await workflow.chat("Hello!", role="user").run_batch(inputs=[{}, {}])
+
+    assert generator._cancelled_count == 1

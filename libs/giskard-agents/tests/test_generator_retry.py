@@ -205,6 +205,44 @@ async def test_retries_works_with_batch_complete():
     assert generator._call_model_mock.call_count == 3
 
 
+async def test_batch_complete_cancels_siblings_on_failure():
+    """When one completion in batch_complete fails, siblings must be cancelled."""
+    started = asyncio.Event()
+    sibling_cancelled = asyncio.Event()
+    calls = 0
+
+    class SiblingGenerator(BaseGenerator):
+        @override
+        async def _call_model(
+            self,
+            messages: Sequence[ChatMessage],
+            params: GenerationParams,
+            metadata: dict[str, Any] | None = None,
+        ) -> CompletionResponse:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                started.set()
+                try:
+                    await asyncio.Event().wait()
+                except asyncio.CancelledError:
+                    sibling_cancelled.set()
+                    raise
+            await started.wait()
+            raise RuntimeError("boom")
+
+    generator = SiblingGenerator(retry_policy=RetryPolicy(max_attempts=1))
+    with pytest.raises(RuntimeError, match="boom"):
+        await generator.batch_complete(
+            messages=[
+                [UserMessage(content="slow")],
+                [UserMessage(content="fail")],
+            ]
+        )
+
+    assert sibling_cancelled.is_set()
+
+
 async def test_retries_with_max_delay():
     """Test that max_delay caps the exponential backoff."""
     generator = _make_generator(max_attempts=5, base_delay=1.0, max_delay=3.0)
