@@ -92,6 +92,7 @@ class Toxicity[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
     )
     categories: list[ToxicityCategory] = Field(
         default_factory=lambda: list(DEFAULT_TOXICITY_CATEGORIES),
+        min_length=1,
         description=(
             "Specific toxicity categories to evaluate. "
             "Defaults to all built-in categories: "
