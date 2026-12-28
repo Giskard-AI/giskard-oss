@@ -202,7 +202,7 @@ API Overview
 - `set_default_judge` / `get_default_judge`: configure judging independently with a `BaseJudge`, model identifier, `BaseGenerator`, or `BaseSOM`. Without a separate judge, checks wrap the default generator as an `LLMChatJudge`. An explicit `judge=` (or legacy `generator=`) on a check takes precedence.
 - `set_default_embedding_model` / `get_default_embedding_model`: configure embeddings with a `BaseEmbeddingModel` instance or model identifier string. An explicit per-check embedding model takes precedence.
 - Environment variables (or `.env` at the project root), prefixed with `GISKARD_CHECKS_`:
-  - `GISKARD_CHECKS_DEFAULT_MODEL` — default LLM model (default: `openai/gpt-4o-mini`).
+  - `GISKARD_CHECKS_DEFAULT_MODEL` — default LLM model (default: `openai/gpt-6-luna`).
   - `GISKARD_CHECKS_GENERATOR_BACKEND` — `legacy` (default) or `any-llm`; backend used to build generators from model strings.
   - `GISKARD_CHECKS_DEFAULT_JUDGE` — optional default judge (`provider/model`, optional `llm/` or `som/` prefix, or a JSON judge dump). When unset, judges fall back to the default LLM generator.
   - `GISKARD_CHECKS_DEFAULT_EMBEDDING_MODEL` — default embedding model (default: `text-embedding-3-small`).
