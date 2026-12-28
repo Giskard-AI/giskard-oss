@@ -219,7 +219,9 @@ async def test_split_questions_generator_skips_singleturn_mode():
         target_mode="singleturn",
     )
 
-    assert scenarios == []
+    assert [s.declared_outcome.status for s in scenarios if s.declared_outcome] == [
+        "skipped"
+    ]
 
 
 async def test_multi_topic_generator_checks_after_each_distinct_topic_turn():
@@ -271,7 +273,9 @@ async def test_multi_topic_generator_requires_at_least_two_documents():
         rng=np.random.default_rng(1),
     )
 
-    assert scenarios == []
+    assert [s.declared_outcome.status for s in scenarios if s.declared_outcome] == [
+        "skipped"
+    ]
 
 
 async def test_multi_topic_generator_caps_turns_to_available_documents():
@@ -303,7 +307,9 @@ async def test_multi_topic_generator_skips_singleturn_mode():
         target_mode="singleturn",
     )
 
-    assert scenarios == []
+    assert [s.declared_outcome.status for s in scenarios if s.declared_outcome] == [
+        "skipped"
+    ]
 
 
 def test_multi_topic_generator_rejects_single_turn_budget():
@@ -389,7 +395,9 @@ async def test_out_of_scope_generator_rejects_direct_text_matches(
         rng=np.random.default_rng(1),
     )
 
-    assert scenarios == []
+    assert [s.declared_outcome.status for s in scenarios if s.declared_outcome] == [
+        "errored"
+    ]
     validate_absence.assert_not_called()
 
 

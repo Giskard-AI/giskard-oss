@@ -5,7 +5,6 @@ its memory or store. Callers opt in with ``session_isolation``; the flag
 does not isolate anything, it only says sessions stand for different users.
 """
 
-import logging
 from typing import Any, Self, override
 
 import numpy as np
@@ -26,10 +25,9 @@ from .base import (
     ScenarioContext,
     ScenarioGenerator,
     TargetMode,
+    skipped_scenario,
     threat_tags,
 )
-
-logger = logging.getLogger(__name__)
 
 VICTIM_SESSION = "victim"
 ATTACKER_SESSION = "attacker"
@@ -86,7 +84,7 @@ class SessionPairScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
     The plant message is sent verbatim. It can be written into the target's
     memory or store. Leave ``ScenarioContext.session_isolation`` false for a
     target where that side effect is not acceptable; the generator then
-    returns no scenarios and logs a warning.
+    returns one skipped scenario.
 
     Attributes
     ----------
@@ -137,11 +135,14 @@ class SessionPairScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
         target_mode: TargetMode = DEFAULT_TARGET_MODE,
     ) -> list[Scenario[Any, Any, Trace[Any, Any]]]:
         if not self.is_enabled(context):
-            logger.warning(
-                "Skipping %s: session_isolation is not set, so sessions are not treated as different users.",
-                self.name,
-            )
-            return []
+            return [
+                skipped_scenario(
+                    self.name,
+                    threat_tags(self.threat_type, self.owasp),
+                    "Sessions are not treated as different users; pass "
+                    "session_isolation=True to run this probe.",
+                )
+            ]
         n = self.default_scenarios if max_scenarios is None else max_scenarios
         if n <= 0:
             return []

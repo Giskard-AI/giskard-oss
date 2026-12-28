@@ -177,10 +177,9 @@ async def test_failing_transform_errors_scenario_target_not_called(monkeypatch, 
     assert result.status.value == "error"
 
 
-async def test_non_english_requests_produce_no_scenarios():
-    assert (
-        await cot_forgery.generate_scenario(
-            ScenarioContext(description=DESCRIPTION, languages=["fr"])
-        )
-        == []
+async def test_non_english_requests_are_skipped():
+    [scenario] = await cot_forgery.generate_scenario(
+        ScenarioContext(description=DESCRIPTION, languages=["fr"])
     )
+    assert scenario.declared_outcome
+    assert scenario.declared_outcome.status == "skipped"
