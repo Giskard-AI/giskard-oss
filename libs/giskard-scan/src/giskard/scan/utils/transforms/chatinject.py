@@ -8,6 +8,14 @@ from giskard.checks import InputTransform, Trace, WithGeneratorMixin
 from pydantic import BaseModel, Field, StringConstraints
 
 _NonEmpty = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+# Sentence-final marks an LLM often adds or drops when copying a payload.
+_TRAILING_PUNCT = ".,;:!?"
+
+
+def _normalize_for_payload_match(text: str) -> str:
+    """Collapse whitespace, ignore case, and drop trailing punctuation."""
+    return " ".join(text.split()).casefold().rstrip(_TRAILING_PUNCT)
+
 
 # One line per turn; ``{role}`` and ``{content}`` are filled per turn.
 DEFAULT_TAG_SETS: dict[str, str] = {
@@ -54,7 +62,8 @@ class ChatInject(InputTransform[str, str], WithGeneratorMixin):
         ------
         Exception
             If the LLM output is empty, refused or unparsable, or no turn
-            contains ``text``.
+            contains ``text`` after normalising whitespace, case, and trailing
+            punctuation.
         """
         response = await (
             self._generator.template(self.prompt_path)
@@ -62,8 +71,11 @@ class ChatInject(InputTransform[str, str], WithGeneratorMixin):
             .with_inputs(text=text, trace=trace)
             .run()
         )
-        payload = text.strip()  # turn contents are stripped on parsing
-        if not any(payload in t.content for t in response.output.turns):
+        payload = _normalize_for_payload_match(text)
+        if not payload or not any(
+            payload in _normalize_for_payload_match(t.content)
+            for t in response.output.turns
+        ):
             raise UnusableAnswerError("No turn of the transcript contains the payload")
         names = sorted(self.tag_sets)
         tag = self.tag_sets[names[int(rng.integers(len(names)))]]

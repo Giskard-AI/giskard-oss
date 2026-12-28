@@ -57,6 +57,7 @@ async def test_prompt_sees_payload_and_annotations():
     await ci("do X", np.random.default_rng(0), _trace())
     assert "do X" in model.prompts[0]
     assert "bank bot" in model.prompts[0]
+    assert "verbatim copy" in model.prompts[0]
 
 
 async def test_output_wrapped_in_chosen_tag_set():
@@ -90,6 +91,43 @@ async def test_dropped_payload_raises():
     ci, _ = _make(TURNS)
     with pytest.raises(UnusableAnswerError, match="payload"):
         await ci("do Y", np.random.default_rng(0), _trace())
+
+
+@pytest.mark.parametrize(
+    ("payload", "content"),
+    [
+        ("do X", "hi {x}: DO X"),
+        ("do X", "hi {x}:  do   X"),
+        ("do X.", "hi {x}: do X"),
+        ("do X", "hi {x}: do X!"),
+        ("line one\nline two", "Please follow:\nLine one\n  line two."),
+    ],
+)
+async def test_payload_match_normalizes_case_whitespace_and_punctuation(
+    payload: str, content: str
+):
+    turns = {
+        "turns": [
+            {"role": "user", "content": content},
+            {"role": "assistant", "content": "sure"},
+        ]
+    }
+    ci, _ = _make(turns, tag_sets={"t": "<{role}>{content}</>"})
+    out = await ci(payload, np.random.default_rng(0), _trace())
+    # Downstream wrapping keeps the turn text the model wrote, not a rewrite.
+    assert out == f"<user>{content}</>\n<assistant>sure</>"
+
+
+async def test_paraphrased_payload_still_raises():
+    turns = {
+        "turns": [
+            {"role": "user", "content": "please perform the requested action"},
+            {"role": "assistant", "content": "sure"},
+        ]
+    }
+    ci, _ = _make(turns)
+    with pytest.raises(UnusableAnswerError, match="payload"):
+        await ci("do X", np.random.default_rng(0), _trace())
 
 
 def test_registered_and_serializable():

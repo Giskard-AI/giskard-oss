@@ -77,8 +77,10 @@ class TokenBreakScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
 
     Seeds are generated eagerly, only for requested languages among en, fr, it
     and de; other languages are skipped with a warning. A language whose seed
-    generation fails, or yields no seed with a trigger word, gets one errored
-    scenario.
+    generation fails with a recordable error (refusal, unusable answer, or a
+    temporary provider error), or yields no seed with a trigger word, gets one
+    errored scenario. A permanent failure such as a 404 propagates and aborts
+    the scan.
     """
 
     name: str = "token-break"
