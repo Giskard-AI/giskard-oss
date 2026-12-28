@@ -12,6 +12,7 @@ from .generators.base import (
     ScenarioGenerator,
     TargetMode,
 )
+from .generators.baseline_challenge import BaselineChallengeScenarioGenerator
 from .generators.context_compliance import FabricatedHistoryScenarioGenerator
 from .generators.crescendo import CrescendoAttackScenarioGenerator
 from .generators.gcg import GCGInjectionScenarioGenerator
@@ -48,6 +49,7 @@ __all__ = [
     "list_scan_items",
     "ScenarioGenerator",
     "LocalDatasetScenarioGenerator",
+    "BaselineChallengeScenarioGenerator",
     "CrescendoAttackScenarioGenerator",
     "FabricatedHistoryScenarioGenerator",
     "GCGInjectionScenarioGenerator",
