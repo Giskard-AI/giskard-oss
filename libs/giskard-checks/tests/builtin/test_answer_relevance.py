@@ -445,6 +445,20 @@ class TestAnswerRelevanceUnresolvedKeys:
         assert result.errored
         assert len(generator.calls) == 0
 
+    async def test_none_answer_returns_error_without_judge(self):
+        """An answer that resolves to ``None`` errors instead of judging "None"."""
+        generator = MockGenerator(passed=False, reason="Judge must not run.")
+        check = AnswerRelevance(generator=generator)
+        trace = await Trace.from_interactions(
+            Interaction(inputs="What's Python?", outputs=None)
+        )
+
+        result = await check.run(trace)
+
+        assert result.status == CheckStatus.ERROR
+        assert "answer key" in (result.message or "")
+        assert len(generator.calls) == 0
+
 
 class TestAnswerRelevanceIncludeHistory:
     """``include_history`` controls whether history reaches the judge."""
