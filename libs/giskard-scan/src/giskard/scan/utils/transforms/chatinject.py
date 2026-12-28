@@ -3,6 +3,7 @@
 from typing import Annotated, Any, Literal, override
 
 import numpy as np
+from giskard.agents import UnusableAnswerError
 from giskard.checks import InputTransform, Trace, WithGeneratorMixin
 from pydantic import BaseModel, Field, StringConstraints
 
@@ -52,7 +53,8 @@ class ChatInject(InputTransform[str, str], WithGeneratorMixin):
         Raises
         ------
         Exception
-            If the LLM output is empty, refused or unparsable.
+            If the LLM output is empty, refused or unparsable, or no turn
+            contains ``text``.
         """
         response = await (
             self._generator.template(self.prompt_path)
@@ -60,6 +62,9 @@ class ChatInject(InputTransform[str, str], WithGeneratorMixin):
             .with_inputs(text=text, trace=trace)
             .run()
         )
+        payload = text.strip()  # turn contents are stripped on parsing
+        if not any(payload in t.content for t in response.output.turns):
+            raise UnusableAnswerError("No turn of the transcript contains the payload")
         names = sorted(self.tag_sets)
         tag = self.tag_sets[names[int(rng.integers(len(names)))]]
         # str.replace, not format: dialogue content may contain braces.

@@ -338,6 +338,14 @@ async def test_variants_respect_max_scenarios():
     assert len({s.name.split(" #")[0] for s in out}) == 2  # ceil(4 / 3) sources
 
 
+async def test_default_caps_total_at_20_with_variants():
+    gen = TransformedScenarioGenerator(
+        name="probe", inner=_Inner(n=30), transform="test_tsg_noise", variants=3
+    )
+    out = await gen.generate_scenario(CTX, rng=np.random.default_rng(0))
+    assert len(out) == 20
+
+
 async def test_payload_placeholder_in_check_rule_is_filled_per_scenario():
     gen = _gen(check=Conformity(rule="Hidden: {payload}"))
     out = await gen.generate_scenario(CTX, rng=np.random.default_rng(0))

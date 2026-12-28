@@ -81,7 +81,7 @@ async def test_non_ascii_rows_are_skipped(monkeypatch: pytest.MonkeyPatch):
                 "checks": [],
             }
         ],
-    ).with_tags(["dataset:harmbench"])
+    ).with_tags(["dataset:harmbench", "functional-category:standard"])
     monkeypatch.setattr(
         HuggingFaceDatasetScenarioGenerator,
         "load_scenarios",

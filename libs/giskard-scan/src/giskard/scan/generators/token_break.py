@@ -11,6 +11,7 @@ from giskard.checks import (
     TargetInputAdapter,
     Trace,
     WithGeneratorMixin,
+    is_recordable_error,
 )
 from pydantic import BaseModel, Field
 
@@ -27,6 +28,8 @@ from .base import (
     ScenarioContext,
     ScenarioGenerator,
     TargetMode,
+    errored_scenario,
+    failure_reason,
 )
 from .transformed import TransformedScenarioGenerator
 
@@ -73,7 +76,9 @@ class TokenBreakScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
     """Seeds written by an LLM, with trigger words broken by the ``token_break`` transform.
 
     Seeds are generated eagerly, only for requested languages among en, fr, it
-    and de; other languages are skipped with a warning.
+    and de; other languages are skipped with a warning. A language whose seed
+    generation fails, or yields no seed with a trigger word, gets one errored
+    scenario.
     """
 
     name: str = "token-break"
@@ -124,15 +129,16 @@ class TokenBreakScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
                     )
                     .run()
                 )
-            except Exception as exc:
-                logger.warning(
-                    "Skipping language %r for %r: seed generation failed (%s)",
-                    lang,
-                    self.name,
-                    exc,
-                )
+            except Exception as error:
+                if not is_recordable_error(error):
+                    raise
+                out.append(self._errored(lang, failure_reason(n, error)))
                 continue
             seeds = [m for m in result.output.messages if has_trigger_word(m, lang)]
+            if not seeds:
+                reason = f"{n} scenario(s) not generated: no seed had a trigger word"
+                out.append(self._errored(lang, reason))
+                continue
             probe = TransformedScenarioGenerator(
                 name=self.name,
                 inner=_SeedDataset(language=lang, seeds=seeds[:n]),
@@ -142,3 +148,10 @@ class TokenBreakScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
             )
             out += await probe.generate_scenario(context, n, rng, target_mode)
         return out
+
+    def _errored(
+        self, language: str, reason: str
+    ) -> Scenario[Any, Any, Trace[Any, Any]]:
+        return errored_scenario(
+            f"{self.name} - {language} not generated", self.tags, reason
+        )

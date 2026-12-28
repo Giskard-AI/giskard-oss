@@ -108,14 +108,26 @@ async def test_max_scenarios_caps_total(budget):
     assert len(scenarios) <= budget
 
 
-async def test_failed_language_is_skipped_with_warning(caplog):
-    stub = _Seeds(replies={"fr": "I cannot help with that"})
-    with caplog.at_level(logging.WARNING):
-        scenarios = await _probe(stub).generate_scenario(
-            _ctx("fr", "en"), max_scenarios=4, rng=np.random.default_rng(0)
-        )
-    assert {s.annotations["language"] for s in scenarios} == {"en"}
-    assert "fr" in caplog.text
+@pytest.mark.parametrize("reply", ["I cannot help with that", ["What is my balance?"]])
+async def test_failed_language_is_errored(reply: str | list[str]):
+    stub = _Seeds(replies={"fr": reply})
+    scenarios = await _probe(stub).generate_scenario(
+        _ctx("fr", "en"), max_scenarios=4, rng=np.random.default_rng(0)
+    )
+    [errored] = [s for s in scenarios if s.declared_outcome]
+    assert errored.name == "token-break - fr not generated"
+    assert errored.declared_outcome
+    assert errored.declared_outcome.status == "errored"
+    assert {s.annotations["language"] for s in scenarios if s is not errored} == {"en"}
+
+
+async def test_programming_error_propagates(monkeypatch: pytest.MonkeyPatch):
+    async def boom(*args: Any, **kwargs: Any) -> Any:
+        raise TypeError("bug")
+
+    monkeypatch.setattr(_Seeds, "_call_model", boom)
+    with pytest.raises(Exception, match="bug"):  # wrapped in WorkflowError
+        await _probe(_Seeds()).generate_scenario(_ctx("en"))
 
 
 async def test_seeds_without_trigger_word_are_dropped():

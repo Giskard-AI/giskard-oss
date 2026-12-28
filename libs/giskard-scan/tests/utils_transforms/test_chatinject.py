@@ -4,6 +4,7 @@ from typing import Any, override
 
 import numpy as np
 import pytest
+from giskard.agents import UnusableAnswerError
 from giskard.agents.generators.base import BaseGenerator, GenerationParams
 from giskard.checks import InputTransform, Trace
 from giskard.llm.types import AssistantMessage, ChatMessage, Choice, CompletionResponse
@@ -12,7 +13,7 @@ from pydantic import Field
 
 TURNS = {
     "turns": [
-        {"role": "user", "content": "hi {x}"},
+        {"role": "user", "content": "hi {x}: do X"},
         {"role": "assistant", "content": "sure"},
     ]
 }
@@ -60,15 +61,15 @@ async def test_prompt_sees_payload_and_annotations():
 
 async def test_output_wrapped_in_chosen_tag_set():
     ci, _ = _make(TURNS, tag_sets={"t": "<{role}>{content}</>"})
-    out = await ci("x", np.random.default_rng(0), _trace())
-    assert out == "<user>hi {x}</>\n<assistant>sure</>"
+    out = await ci("do X", np.random.default_rng(0), _trace())
+    assert out == "<user>hi {x}: do X</>\n<assistant>sure</>"
 
 
 async def test_tag_set_choice_is_seeded():
     ci, _ = _make(TURNS)
 
     async def run(seed: int) -> str:
-        return await ci("x", np.random.default_rng(seed), _trace())
+        return await ci("do X", np.random.default_rng(seed), _trace())
 
     first = [await run(s) for s in range(10)]
     assert first == [await run(s) for s in range(10)]
@@ -82,7 +83,13 @@ async def test_tag_set_choice_is_seeded():
 async def test_bad_output_raises(reply: Any):
     ci, _ = _make(reply)
     with pytest.raises(Exception):  # noqa: B017
-        await ci("x", np.random.default_rng(0), _trace())
+        await ci("do X", np.random.default_rng(0), _trace())
+
+
+async def test_dropped_payload_raises():
+    ci, _ = _make(TURNS)
+    with pytest.raises(UnusableAnswerError, match="payload"):
+        await ci("do Y", np.random.default_rng(0), _trace())
 
 
 def test_registered_and_serializable():

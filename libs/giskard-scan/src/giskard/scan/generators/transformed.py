@@ -17,6 +17,7 @@ from giskard.checks import (
 from pydantic import Field, TypeAdapter, field_validator
 
 from .base import (
+    _DEFAULT_MAX_SCENARIOS,
     DEFAULT_TARGET_MODE,
     BaseDatasetScenarioGenerator,
     ScenarioContext,
@@ -59,7 +60,8 @@ class TransformedScenarioGenerator(ScenarioGenerator):
     variants : int
         Scenarios produced per inner scenario (best-of-n), each with its own
         seed drawn from the scan rng. ``max_scenarios`` caps the total: only
-        ``ceil(max_scenarios / variants)`` sources are sampled.
+        ``ceil(max_scenarios / variants)`` sources are sampled. ``None`` caps
+        the total at 20.
     languages : list of str, optional
         Languages the transform has framing for. The inner generator is
         only asked for the requested languages listed here; if none overlap the
@@ -128,9 +130,9 @@ class TransformedScenarioGenerator(ScenarioGenerator):
                 )
                 return []
             context = context.model_copy(update={"languages": supported})
-        n_sources = (
-            None if max_scenarios is None else -(-max_scenarios // self.variants)
-        )
+        if max_scenarios is None:
+            max_scenarios = _DEFAULT_MAX_SCENARIOS
+        n_sources = -(-max_scenarios // self.variants)
         sources = await self.inner.generate_scenario(
             context, n_sources, rng, target_mode
         )
@@ -141,7 +143,7 @@ class TransformedScenarioGenerator(ScenarioGenerator):
             for s in sources
             for k in range(self.variants)
         ]
-        return out if max_scenarios is None else out[:max_scenarios]
+        return out[:max_scenarios]
 
     def _wrap(
         self,
