@@ -1,3 +1,5 @@
+import asyncio
+import logging
 from unittest.mock import patch
 
 import numpy as np
@@ -155,6 +157,162 @@ async def test_embed_with_multiple_batches() -> None:
         assert mock_aembedding.call_count == 3
         assert len(embeddings) == 5
         assert all(isinstance(e, np.ndarray) for e in embeddings)
+
+
+async def test_embed_runs_batches_concurrently() -> None:
+    """Test that embed() sends batches concurrently, in input order."""
+    model = LitellmEmbeddingModel(model="test-model")
+    state = {"in_flight": 0, "max_in_flight": 0}
+
+    async def mock_aembedding_side_effect(
+        **kwargs: dict[str, object],
+    ) -> EmbeddingResponse:
+        state["in_flight"] += 1
+        state["max_in_flight"] = max(state["max_in_flight"], state["in_flight"])
+        await asyncio.sleep(0.05)
+        state["in_flight"] -= 1
+        input_list = kwargs.get("input", [])
+        assert isinstance(input_list, list)
+        # Encode each text's index in its embedding so order is checkable.
+        return _make_embedding_response([[float(text[1:])] for text in input_list])
+
+    with patch(
+        "giskard.agents.embeddings.litellm_embedding_model.aembedding",
+        side_effect=mock_aembedding_side_effect,
+    ):
+        texts = [f"t{i}" for i in range(10)]
+        embeddings = await model.embed(texts, max_batch_size=2, max_total_chars=100)
+
+    # 5 batches must overlap instead of running one after another.
+    assert state["max_in_flight"] > 1
+    # Results stay in input order despite concurrent execution.
+    assert [float(e[0]) for e in embeddings] == [float(i) for i in range(10)]
+
+
+async def test_embed_max_concurrency_one_is_sequential() -> None:
+    """Test that max_concurrency=1 restores sequential batching."""
+    model = LitellmEmbeddingModel(model="test-model")
+    state = {"in_flight": 0, "max_in_flight": 0}
+
+    async def mock_aembedding_side_effect(
+        **kwargs: dict[str, object],
+    ) -> EmbeddingResponse:
+        state["in_flight"] += 1
+        state["max_in_flight"] = max(state["max_in_flight"], state["in_flight"])
+        await asyncio.sleep(0.01)
+        state["in_flight"] -= 1
+        input_list = kwargs.get("input", [])
+        batch_size = len(input_list) if isinstance(input_list, list) else 0
+        return _make_embedding_response([[0.1] for _ in range(batch_size)])
+
+    with patch(
+        "giskard.agents.embeddings.litellm_embedding_model.aembedding",
+        side_effect=mock_aembedding_side_effect,
+    ):
+        texts = ["text1", "text2", "text3", "text4"]
+        embeddings = await model.embed(
+            texts, max_batch_size=2, max_total_chars=100, max_concurrency=1
+        )
+
+    assert state["max_in_flight"] == 1
+    assert len(embeddings) == 4
+
+
+async def test_embed_cancels_sibling_batches_on_mid_batch_error() -> None:
+    """Test that a failing batch cancels the sibling batches.
+
+    Deterministic: the failing batch waits until all three batches have
+    started (via an ``asyncio.Event``) before raising, and the siblings
+    wait on an event that is never set, so they can only exit by
+    cancellation — no timing assumptions.
+    """
+    model = LitellmEmbeddingModel(model="test-model")
+    state: dict[str, list[int]] = {"started": [], "cancelled": [], "completed": []}
+    all_started = asyncio.Event()
+
+    async def mock_aembedding_side_effect(
+        **kwargs: dict[str, object],
+    ) -> EmbeddingResponse:
+        input_list = kwargs.get("input", [])
+        assert isinstance(input_list, list)
+        # Texts are t0..t5 with batch size 2, so the first text identifies
+        # the batch: t0/t1 -> 0, t2/t3 -> 1, t4/t5 -> 2.
+        batch_index = int(str(input_list[0])[1:]) // 2
+        state["started"].append(batch_index)
+        if len(state["started"]) == 3:
+            all_started.set()
+        try:
+            if batch_index == 1:
+                # Wait until the siblings have started, then fail: the
+                # failure must cancel them, not race ahead of them.
+                await all_started.wait()
+                raise RuntimeError("boom")
+            # Never completes on its own: only cancellation can end it.
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            state["cancelled"].append(batch_index)
+            raise
+        state["completed"].append(batch_index)
+        return _make_embedding_response([[0.1] for _ in input_list])
+
+    with patch(
+        "giskard.agents.embeddings.litellm_embedding_model.aembedding",
+        side_effect=mock_aembedding_side_effect,
+    ):
+        # The failing batch's original error propagates, not an
+        # ExceptionGroup.
+        with pytest.raises(RuntimeError, match="boom"):
+            await model.embed(
+                [f"t{i}" for i in range(6)], max_batch_size=2, max_total_chars=100
+            )
+
+    # All three batches started; the siblings were cancelled, not left
+    # running to completion.
+    assert sorted(state["started"]) == [0, 1, 2]
+    assert sorted(state["cancelled"]) == [0, 2]
+    assert state["completed"] == []
+
+
+def test_batched_embeddings_warns_on_truncation(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Test that truncating a long text logs a warning with the count."""
+    model = LitellmEmbeddingModel()
+    long_text = "a" * 50
+
+    with caplog.at_level(logging.WARNING, logger="giskard.agents.embeddings.base"):
+        batches = list(
+            model.batched_embeddings(
+                [long_text, long_text, "short"], max_batch_size=2, max_total_chars=10
+            )
+        )
+
+    assert len(batches[0][0]) == 10  # Still truncated to 10 chars
+    warnings = [
+        record for record in caplog.records if record.levelno == logging.WARNING
+    ]
+    assert len(warnings) == 1
+    assert "Truncated 2 text(s)" in warnings[0].getMessage()
+    assert "10 characters" in warnings[0].getMessage()
+
+
+def test_batched_embeddings_no_warning_without_truncation(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Test that no warning is logged when nothing is truncated."""
+    model = LitellmEmbeddingModel()
+
+    with caplog.at_level(logging.WARNING, logger="giskard.agents.embeddings.base"):
+        batches = list(
+            model.batched_embeddings(
+                ["short", "tiny"], max_batch_size=2, max_total_chars=100
+            )
+        )
+
+    assert batches == [["short", "tiny"]]
+    assert not [
+        record for record in caplog.records if record.levelno == logging.WARNING
+    ]
 
 
 def test_embedding_model_serialization() -> None:
