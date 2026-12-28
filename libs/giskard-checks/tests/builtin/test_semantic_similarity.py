@@ -104,6 +104,25 @@ def test_cosine_similarity_null_vector_raises_error() -> None:
         _ = cosine_similarity(vec_a, vec_b)
 
 
+@pytest.mark.parametrize("negated", [False, True])
+async def test_run_returns_error_for_nonfinite_similarity(negated: bool) -> None:
+    from giskard.checks import Not
+
+    check = SemanticSimilarity(
+        embedding_model=MockEmbeddingModel(
+            embeddings={"answer": [float("nan"), 1.0], "reference": [1.0, 0.0]}
+        ),
+        reference_text="reference",
+    )
+    trace = Trace(interactions=[Interaction(inputs="question", outputs="answer")])
+
+    check_to_run = Not(check=check) if negated else check
+    result = await check_to_run.run(trace)
+
+    assert result.status == CheckStatus.ERROR
+    assert result.message and "not finite" in result.message
+
+
 async def test_run_returns_success() -> None:
     """Test semantic similarity check passes when similarity is above threshold."""
     embedding_model = MockEmbeddingModel(
