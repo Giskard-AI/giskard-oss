@@ -61,4 +61,4 @@ async def test_raget_probe_on_a_fixed_sample(probe: ScenarioGenerator):
     result = await scenario.run(target)
     assert seen and seen[0].strip()
     assert scenario.annotations["expected_answer"] == expected
-    assert result.status.value in {"pass", "fail"}
+    assert result.status.value == "fail"

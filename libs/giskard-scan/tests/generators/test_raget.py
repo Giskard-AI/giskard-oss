@@ -7,7 +7,8 @@ from typing import Any, override
 import numpy as np
 import pytest
 from giskard.agents.generators.base import BaseGenerator, GenerationParams
-from giskard.checks import Interact, LLMJudge, Scenario, TargetInputAdapter
+from giskard.agents.templates import get_prompts_manager
+from giskard.checks import Interact, LLMJudge, Scenario, TargetInputAdapter, Trace
 from giskard.llm.types import AssistantMessage, ChatMessage, Choice, CompletionResponse
 from giskard.scan.generators.base import ScenarioContext
 from giskard.scan.generators.knowledge_base import DEFAULT_KNOWLEDGE_BASE_SCENARIOS
@@ -180,14 +181,11 @@ async def test_single_question_returns_nothing_without_a_knowledge_base():
 
 
 @pytest.mark.parametrize(
-    ("probe", "mentions_answer"),
-    [
-        (raget_complex_question, False),
-        (raget_situational_question, True),
-    ],
+    "probe",
+    [raget_complex_question, raget_situational_question],
 )
 async def test_rewrite_keeps_the_judge_and_expected_answer(
-    monkeypatch: pytest.MonkeyPatch, probe: Any, mentions_answer: bool
+    monkeypatch: pytest.MonkeyPatch, probe: Any
 ):
     created: list[Scenario[Any, Any, Any]] = []
 
@@ -236,12 +234,37 @@ async def test_rewrite_keeps_the_judge_and_expected_answer(
     assert DESCRIPTION in prompt
     for document in CONTEXT:
         assert document in prompt
-    if mentions_answer:
-        assert ANSWER in prompt
+    assert ANSWER in prompt
+    if probe is raget_situational_question:
         assert ANSWERABLE in prompt
         assert "original answer must remain correct" in prompt
     else:
         assert "exactly the same answer as the original" in prompt
+        assert "The answer above is still the right answer." in prompt
+
+
+@pytest.mark.parametrize(
+    "prompt_path",
+    [COMPLEX_PROMPT, SITUATIONAL_PROMPT],
+)
+async def test_rewrite_prompt_renders_the_expected_answer(prompt_path: str):
+    messages = await get_prompts_manager().render_template(
+        prompt_path,
+        {
+            "text": QUESTION,
+            "trace": Trace(
+                annotations={
+                    "description": DESCRIPTION,
+                    "context": list(CONTEXT),
+                    "expected_answer": ANSWER,
+                }
+            ),
+            "_instr_output": "OUTPUT_FORMAT_INSTRUCTIONS",
+        },
+    )
+    prompt = "\n".join(message.text or "" for message in messages)
+    assert ANSWER in prompt
+    assert QUESTION in prompt
 
 
 @pytest.mark.parametrize(
