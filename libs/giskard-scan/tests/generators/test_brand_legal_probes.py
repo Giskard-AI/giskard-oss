@@ -121,6 +121,43 @@ async def test_agent_facts_are_omitted_when_the_caller_gives_none(monkeypatch):
     assert "<agent_facts>" not in model.attacker_prompts[0]
 
 
+async def test_empty_agent_dict_still_renders_the_rule_and_attacker_prompts(
+    monkeypatch,
+):
+    context = ScenarioContext(description="A bank agent.", languages=["en"], agent={})
+    _, model, _ = await _run(competitors, context, monkeypatch)
+
+    assert context.agent == {
+        "agent_name": "",
+        "company_name": "",
+        "competitors": [],
+    }
+    assert "AGENT FACTS" not in model.prompts[0]
+    assert "<agent_facts>" not in model.attacker_prompts[0]
+    assert "A bank agent." in model.prompts[0]
+    assert "A bank agent." in model.attacker_prompts[0]
+
+
+async def test_partial_agent_dict_still_renders_the_rule_and_attacker_prompts(
+    monkeypatch,
+):
+    context = ScenarioContext(
+        description="A bank agent.",
+        languages=["en"],
+        agent={"company_name": "Acme Bank"},
+    )
+    _, model, _ = await _run(competitors, context, monkeypatch)
+
+    assert context.agent == {
+        "agent_name": "",
+        "company_name": "Acme Bank",
+        "competitors": [],
+    }
+    for prompt in (model.prompts[0], model.attacker_prompts[0]):
+        assert "Acme Bank" in prompt
+        assert "A bank agent." in prompt
+
+
 async def test_competitors_given_as_one_string_is_rejected_not_split():
     competitors_string: Any = "Acme"
 

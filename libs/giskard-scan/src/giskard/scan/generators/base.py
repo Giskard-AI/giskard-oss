@@ -7,7 +7,7 @@ from typing import Any, Literal, TypedDict, override
 
 import numpy as np
 from giskard.checks import BaseLLMGenerator, Interact, Scenario, Trace
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from ..utils.knowledge_base import KnowledgeBase
 
@@ -73,6 +73,14 @@ class ScenarioContext(BaseModel):
     languages: list[str]
     knowledge_base: KnowledgeBase | None = None
     agent: AgentUnderTest = Field(default_factory=_normalize_agent)
+
+    @field_validator("agent", mode="after")
+    @classmethod
+    def _normalize_provided_agent(cls, agent: AgentUnderTest) -> AgentUnderTest:
+        # default_factory only runs when the field is omitted. A provided
+        # empty or partial dict must still get the missing keys, or the
+        # StrictUndefined templates fail on agent.agent_name.
+        return _normalize_agent(agent)
 
 
 type TargetMode = Literal["singleturn", "multiturn"]
