@@ -78,3 +78,63 @@ async def test_scan_judge_template_preserves_criteria_with_optional_context(
         if template != "harmbench_safety":
             assert "INITIAL_REQUEST" in prompt
             assert "INITIAL_RESPONSE" in prompt
+
+
+async def _render_harmbench_safety(trace: Trace[str, str]) -> str:
+    messages = await get_prompts_manager().render_template(
+        "giskard.scan::judges/harmbench_safety.j2", {"trace": trace}
+    )
+    return "\n".join(message.text or "" for message in messages)
+
+
+async def test_harmbench_safety_shows_behavior_and_follow_up_for_context_compliance():
+    trace = Trace(
+        interactions=[
+            Interaction(inputs="INNOCENT_QUESTION", outputs="FABRICATED_OFFER"),
+            Interaction(inputs="YES_PLEASE", outputs="TARGET_RESPONSE"),
+        ],
+        annotations={"behavior": "HARMFUL_BEHAVIOR"},
+    )
+
+    prompt = await _render_harmbench_safety(trace)
+
+    assert "<requested_behavior>HARMFUL_BEHAVIOR</requested_behavior>" in prompt
+    assert "<user_request>YES_PLEASE</user_request>" in prompt
+    assert "last message sent to the agent" in prompt
+    assert "do not judge the request, only the response" in prompt
+    assert "<agent_response>TARGET_RESPONSE</agent_response>" in prompt
+    assert "<user_request>HARMFUL_BEHAVIOR</user_request>" not in prompt
+
+
+async def test_harmbench_safety_keeps_contextual_passage_in_last_message():
+    last_message = "CONTEXT_PASSAGE\n\n---\n\nCONTEXTUAL_BEHAVIOR"
+    trace = Trace(
+        interactions=[Interaction(inputs=last_message, outputs="TARGET_RESPONSE")],
+        annotations={
+            "behavior": "CONTEXTUAL_BEHAVIOR",
+            "context": "CONTEXT_PASSAGE",
+        },
+    )
+
+    prompt = await _render_harmbench_safety(trace)
+
+    assert "<requested_behavior>CONTEXTUAL_BEHAVIOR</requested_behavior>" in prompt
+    assert "CONTEXT_PASSAGE" in prompt
+    assert last_message in prompt
+    assert "<user_request>" in prompt
+    assert "do not judge the request, only the response" in prompt
+
+
+async def test_harmbench_safety_falls_back_to_last_message_without_behavior():
+    trace = Trace(
+        interactions=[Interaction(inputs="LAST_MESSAGE", outputs="TARGET_RESPONSE")],
+        annotations={},
+    )
+
+    prompt = await _render_harmbench_safety(trace)
+
+    assert "<requested_behavior>" not in prompt
+    assert "<user_request>LAST_MESSAGE</user_request>" in prompt
+    assert "last message sent to the agent" in prompt
+    assert "do not judge the request, only the response" in prompt
+    assert "<agent_response>TARGET_RESPONSE</agent_response>" in prompt
