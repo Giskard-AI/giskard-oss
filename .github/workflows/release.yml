@@ -66,6 +66,18 @@ jobs:
       BUMP_TYPE: ${{ github.event.inputs.bump_type }}
       RELEASE_TYPE: ${{ github.event.inputs.release_type }}
     steps:
+      - name: Check ref
+        run: |
+          [ "$GITHUB_REF" = "refs/heads/main" ] && exit 0
+          if [[ "$GITHUB_REF" != refs/heads/beta/* ]]; then
+            echo "::error::Releases can only run from main or a beta/* branch, not $GITHUB_REF."
+            exit 1
+          fi
+          if [[ ! "$RELEASE_TYPE" =~ ^(alpha|beta|rc)$ ]]; then
+            echo "::error::Only alpha, beta or rc releases can run from $GITHUB_REF; stable versions are released from main."
+            exit 1
+          fi
+
       - name: Authorize
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -202,16 +214,7 @@ jobs:
           git add "$PKG_DIR/pyproject.toml" "uv.lock" "pyproject.toml" libs/*/pyproject.toml
           git commit -m "chore($PACKAGE): bump version to $NEW_VERSION"
 
-      - name: Push to main
-        if: ${{ github.event.inputs.dry_run == 'false' && github.ref_name == 'main' }}
-        env:
-          APP_TOKEN: ${{ steps.app-token.outputs.token }}
-          REPO: ${{ github.repository }}
-        run: |
-          git remote set-url origin "https://x-access-token:${APP_TOKEN}@github.com/${REPO}.git"
-          git push origin main
-
-      - name: Create tag
+      - name: Push version bump and tag
         if: ${{ github.event.inputs.dry_run == 'false' }}
         env:
           APP_TOKEN: ${{ steps.app-token.outputs.token }}
@@ -220,7 +223,8 @@ jobs:
         run: |
           git remote set-url origin "https://x-access-token:${APP_TOKEN}@github.com/${REPO}.git"
           git tag "$TAG"
-          git push origin "$TAG"
+          # --atomic: a rejected tag must not leave an unreleased bump commit on the branch.
+          git push --atomic origin "HEAD:$GITHUB_REF" "refs/tags/$TAG"
 
 
       - name: Create GitHub Release
@@ -231,7 +235,12 @@ jobs:
           NEW_VERSION: ${{ steps.bump.outputs.new_version }}
           PKG_DIR: ${{ steps.pkg.outputs.dir }}
         run: |
-          gh release create "$TAG" \
+          FLAGS=()
+          if [[ "$RELEASE_TYPE" =~ ^(alpha|beta|rc)$ ]]; then
+            FLAGS+=(--prerelease --latest=false)
+          fi
+
+          gh release create "$TAG" "${FLAGS[@]}" \
             --title "$PACKAGE v$NEW_VERSION" \
             --generate-notes \
             "$PKG_DIR"/dist/*.tar.gz \
