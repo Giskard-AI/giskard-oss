@@ -17,9 +17,19 @@ from .base import InteractionSpec
 from .interaction import Interaction
 from .trace import Trace
 
-# A static dict input with a top-level ``kind`` is wire-identical to a serialized
-# ``InputGenerator``; such dicts are escaped under this key so they round-trip.
+# A static dict input whose ``kind`` names a registered ``InputGenerator`` is
+# wire-identical to that generator; such dicts are escaped under this key.
 _STATIC_ESCAPE = "__static_inputs__"
+
+
+def _needs_escape(value: Any) -> bool:
+    """Whether a static dict input would not round-trip as itself."""
+    if not isinstance(value, dict):
+        return False
+    kind = value.get("kind")
+    return _STATIC_ESCAPE in value or (
+        isinstance(kind, str) and kind in InputGenerator.kinds()
+    )
 
 
 async def _generator_step[T](step: Awaitable[T]) -> T:
@@ -184,8 +194,9 @@ class Interact[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repo
     )
 
     @field_serializer("inputs", mode="wrap")
-    def _escape_static_dict_inputs(self, value: Any, handler: Any) -> Any:
-        if isinstance(value, dict) and ("kind" in value or _STATIC_ESCAPE in value):
+    def _escape_static_dict_inputs(self, value: Any, handler: Any):
+        # No return annotation: it would replace the serialization JSON schema.
+        if _needs_escape(value):
             return {_STATIC_ESCAPE: handler(value)}
         return handler(value)
 

@@ -1686,22 +1686,29 @@ async def test_scenario_result_tags_snapshot_independent_from_original():
 
 
 @pytest.mark.parametrize(
-    "inputs",
+    ("inputs", "escaped"),
     [
-        {
-            "kind": "dataset_input",
-            "prompt": "hi",
-        },  # collides with a registered generator
-        {"kind": "unregistered", "a": 1},
-        {"__static_inputs__": 1},
+        # validates as a generator, so it must be escaped
+        ({"kind": "user_simulator", "persona": "angry"}, True),
+        ({"__static_inputs__": 1}, True),
+        ({"kind": "unregistered", "a": 1}, False),
+        ({"kind": 1}, False),
+        ({"kind": ["user_simulator"]}, False),
     ],
 )
-def test_interact_dict_inputs_round_trip(inputs):
-    scenario = Scenario("s").interact(inputs)
-    restored = Scenario.model_validate(scenario.model_dump(mode="json"))
-    interact = restored.steps[0].interacts[0]
+def test_interact_dict_inputs_round_trip(inputs, escaped):
+    dumped = Scenario("s").interact(inputs).model_dump(mode="json")
+    expected = {"__static_inputs__": inputs} if escaped else inputs
+    assert dumped["steps"][0]["interacts"][0]["inputs"] == expected
+
+    interact = Scenario.model_validate(dumped).steps[0].interacts[0]
     assert isinstance(interact, Interact)
     assert interact.inputs == inputs
+
+
+def test_interact_inputs_keep_type_in_serialization_schema():
+    schema = Interact.model_json_schema(mode="serialization")
+    assert "anyOf" in schema["properties"]["inputs"]
 
 
 @pytest.mark.asyncio
