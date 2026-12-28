@@ -41,7 +41,8 @@ jobs:
       (github.event.action != 'labeled' || github.event.label.name == 'run functional tests'))
     runs-on: ubuntu-latest
     permissions:
-      pull-requests: read # read the PR head to check the dispatched SHA is current
+      pull-requests: read # read the PR head, base and test merge
+      contents: read # verify the test merge's parents
     outputs:
       ref: ${{ steps.ref.outputs.ref }}
     steps:
@@ -67,12 +68,28 @@ jobs:
             echo "::error::sha must be a full 40-char SHA and pr_number numeric."
             exit 1
           fi
-          head=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .head.sha)
+          pr=$(gh api "repos/$REPO/pulls/$PR_NUMBER")
+          head=$(jq -r '.head.sha' <<< "$pr")
           if [[ "$head" != "$SHA" ]]; then
             echo "::error::PR head moved to $head; re-review and dispatch again."
             exit 1
           fi
-          echo "ref=$SHA" >> "$GITHUB_OUTPUT"
+          # Use the same test merge as pull_request, pinned to the reviewed head.
+          merge=$(jq -r '
+            select(.state == "open" and .base.ref == "main" and .mergeable == true)
+            | .merge_commit_sha
+          ' <<< "$pr")
+          if [[ ! "$merge" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::No test merge available. Retry once the PR is open and mergeable into main."
+            exit 1
+          fi
+          base=$(jq -r '.base.sha' <<< "$pr")
+          parents=$(gh api "repos/$REPO/git/commits/$merge" --jq '[.parents[].sha] | join(" ")')
+          if [[ "$parents" != "$base $SHA" ]]; then
+            echo "::error::Test merge does not match main and the reviewed head. Refresh the PR and retry."
+            exit 1
+          fi
+          echo "ref=$merge" >> "$GITHUB_OUTPUT"
 
   test-agents-functional:
     needs: authorize
