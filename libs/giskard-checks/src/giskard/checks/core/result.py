@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 if TYPE_CHECKING:
     from giskard.checks.scenarios.suite import Suite
 
+from giskard.llm.types import Usage
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 from rich.console import Console, ConsoleOptions, RenderableType, RenderResult
 from rich.markdown import Markdown
@@ -535,6 +536,9 @@ class SuiteResult(BaseResult, frozen=True):
     pass_rate : float | None
         ``passed / (passed + failed)``, matching the Giskard Hub. Errored and
         skipped scenarios are excluded; None when nothing passed or failed.
+    usage : Usage
+        Token usage reported by the LLM calls made during the run. All zeros
+        when no call reported usage.
     """
 
     results: list[ScenarioResult[Any]] = Field(
@@ -547,6 +551,10 @@ class SuiteResult(BaseResult, frozen=True):
     recommendation: str | None = Field(
         default=None,
         description="Optional Markdown-friendly recommendation for this suite result",
+    )
+    usage: Usage = Field(
+        default_factory=Usage,
+        description="Token usage reported by the LLM calls made during the run",
     )
 
     @property
