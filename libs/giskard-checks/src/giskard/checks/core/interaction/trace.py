@@ -110,7 +110,9 @@ class Trace[InputType, OutputType](BaseModel, frozen=True):
 
     @property
     def active_session(self) -> str:
-        """Session of the last interaction run, or ``"default"`` for an empty trace."""
+        """The view's session; else that of the last interaction, or ``"default"``."""
+        if self._session_name is not None:
+            return self._session_name
         full = self.full
         return full.interactions[-1].session if full.interactions else "default"
 
@@ -144,7 +146,10 @@ class Trace[InputType, OutputType](BaseModel, frozen=True):
         name a session see exactly what they always did.
         """
         full = self.full
-        if all(i.session == name for i in full.interactions):
+        # An empty trace is "default", so a named session still needs its view.
+        if full.active_session == name and all(
+            i.session == name for i in full.interactions
+        ):
             return cast(Self, full)
         return self.session(name)
 
