@@ -2,7 +2,6 @@ import giskard.scan as scan
 import giskard.scan.generators as generators
 from giskard.scan import (
     DEFAULT_TARGET_MODE,
-    AdversarialScenarioGenerator,
     CrescendoAttackScenarioGenerator,
     Document,
     GOATAttackScenarioGenerator,
@@ -12,6 +11,7 @@ from giskard.scan import (
     MultiTopicScenarioGenerator,
     OutOfScopeScenarioGenerator,
     PromptInjectionScenarioGenerator,
+    RuleScenarioGenerator,
     SplitQuestionsScenarioGenerator,
     SuiteGeneratorRegistry,
     SycophancyScenarioGenerator,
@@ -55,7 +55,8 @@ def test_all_public_symbols_importable():
 
 def test_vulnerability_suite_generator_registry_contains_builtin_generators():
     types = {type(g) for g in vulnerability_suite_generator_registry.generators()}
-    assert AdversarialScenarioGenerator in types
+    assert "AdversarialScenarioGenerator" not in {t.__name__ for t in types}
+    assert RuleScenarioGenerator in types
     assert CrescendoAttackScenarioGenerator in types
     assert GOATAttackScenarioGenerator in types
     assert PromptInjectionScenarioGenerator in types
@@ -95,5 +96,6 @@ def test_quality_suite_generator_registry_contains_builtin_generators():
 
 def test_list_scan_items_giskard():
     names = list_scan_items("giskard")
-    assert "AdversarialScenarioGenerator" in names
+    assert "AdversarialScenarioGenerator" not in names
+    assert names.count("RuleScenarioGenerator") == 1
     assert "HallucinationScenarioGenerator" in names
