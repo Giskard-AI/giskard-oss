@@ -1,4 +1,7 @@
 import asyncio
+import logging
+import re
+import sys
 from typing import Any
 
 import numpy as np
@@ -397,3 +400,190 @@ async def test_generate_suite_unbudgeted_reproducibility():
     # The two generators must draw from independent streams, not the same value.
     draws = sorted(name.split("-")[1] for name in names_a)
     assert draws[0] != draws[1]
+
+
+_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+class _SecondStubGenerator(_StubGenerator):
+    name: str = "second"
+    scenario_count: int = 3
+
+
+class _FailingGenerator(ScenarioGenerator):
+    async def generate_scenario(
+        self,
+        context: ScenarioContext,
+        max_scenarios: int | None = None,
+        rng: np.random.Generator | None = None,
+        target_mode: str = "multiturn",
+    ) -> list[Scenario[Any, Any, Trace[Any, Any]]]:
+        _ = context, max_scenarios, rng, target_mode
+        raise RuntimeError("generator boom")
+
+
+async def test_generate_suite_verbose_non_tty_logs_concurrent_progress_without_ansi(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+):
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: False)
+    peer_started = asyncio.Event()
+
+    class _WaitingGenerator(_StubGenerator):
+        scenario_count: int = 2
+
+        async def generate_scenario(
+            self,
+            context: ScenarioContext,
+            max_scenarios: int | None = None,
+            rng: np.random.Generator | None = None,
+            target_mode: str = "multiturn",
+        ) -> list[Scenario[Any, Any, Trace[Any, Any]]]:
+            await asyncio.wait_for(peer_started.wait(), timeout=1.0)
+            return await super().generate_scenario(
+                context, max_scenarios=max_scenarios, rng=rng, target_mode=target_mode
+            )
+
+    class _SignalingGenerator(_SecondStubGenerator):
+        async def generate_scenario(
+            self,
+            context: ScenarioContext,
+            max_scenarios: int | None = None,
+            rng: np.random.Generator | None = None,
+            target_mode: str = "multiturn",
+        ) -> list[Scenario[Any, Any, Trace[Any, Any]]]:
+            peer_started.set()
+            return await super().generate_scenario(
+                context, max_scenarios=max_scenarios, rng=rng, target_mode=target_mode
+            )
+
+    with caplog.at_level(logging.INFO, logger="giskard.scan.catalog"):
+        suite = await generate_suite(
+            "My chatbot",
+            languages=["en"],
+            generators=[_WaitingGenerator(), _SignalingGenerator()],
+            verbose=True,
+        )
+
+    assert len(suite.scenarios) == 5
+    assert capsys.readouterr().out == ""
+    info_messages = [
+        rec.getMessage() for rec in caplog.records if rec.levelname == "INFO"
+    ]
+    assert "generate_suite: start generators=2 max_scenarios=None" in info_messages
+    assert (
+        "generate_suite: done generator=_WaitingGenerator scenarios=2" in info_messages
+    )
+    assert (
+        "generate_suite: done generator=_SignalingGenerator scenarios=3"
+        in info_messages
+    )
+    assert "generate_suite: finished total_scenarios=5" in info_messages
+    assert all(_ANSI_ESCAPE_RE.search(msg) is None for msg in info_messages)
+
+
+async def test_generate_suite_verbose_tty_renders_rich_progress(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+):
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    with caplog.at_level(logging.INFO, logger="giskard.scan.catalog"):
+        suite = await generate_suite(
+            "My chatbot",
+            languages=["en"],
+            generators=[_StubGenerator(scenario_count=2), _SecondStubGenerator()],
+            verbose=True,
+        )
+
+    plain_out = _ANSI_ESCAPE_RE.sub("", capsys.readouterr().out)
+    assert len(suite.scenarios) == 5
+    assert caplog.records == []
+    assert "[1/2]" in plain_out
+    assert "[2/2]" in plain_out
+    assert "_StubGenerator" in plain_out
+    assert "_SecondStubGenerator" in plain_out
+    assert "Generated 5 scenarios." in plain_out
+
+
+@pytest.mark.parametrize("is_tty", [False, True], ids=["non_tty", "tty"])
+async def test_generate_suite_quiet_emits_no_progress_or_logs(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+    is_tty: bool,
+):
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: is_tty)
+    with caplog.at_level(logging.INFO, logger="giskard.scan.catalog"):
+        suite = await generate_suite(
+            "My chatbot",
+            languages=["en"],
+            generators=[_StubGenerator(scenario_count=2), _SecondStubGenerator()],
+            verbose=False,
+        )
+
+    assert len(suite.scenarios) == 5
+    assert capsys.readouterr().out == ""
+    assert caplog.records == []
+
+
+@pytest.mark.parametrize("is_tty", [False, True], ids=["non_tty", "tty"])
+async def test_generate_suite_zero_generators_finishes_without_progress_error(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    is_tty: bool,
+):
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: is_tty)
+    suite = await generate_suite(
+        "My chatbot",
+        languages=["en"],
+        generators=[],
+        verbose=True,
+    )
+    _ = capsys.readouterr()
+    assert suite.scenarios == []
+
+
+async def test_generate_suite_logs_failure_and_propagates_non_tty(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: False)
+    with caplog.at_level(logging.INFO, logger="giskard.scan.catalog"):
+        with pytest.raises(RuntimeError, match="generator boom"):
+            await generate_suite(
+                "My chatbot",
+                languages=["en"],
+                generators=[_StubGenerator(), _FailingGenerator()],
+                verbose=True,
+            )
+
+    info_messages = [
+        rec.getMessage() for rec in caplog.records if rec.levelname == "INFO"
+    ]
+    assert (
+        "generate_suite: failed generator=_FailingGenerator error=RuntimeError"
+        in info_messages
+    )
+    assert not any("finished" in msg for msg in info_messages)
+    assert all(_ANSI_ESCAPE_RE.search(msg) is None for msg in info_messages)
+
+
+async def test_generate_suite_shows_failure_in_tty_progress_and_propagates(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    with pytest.raises(RuntimeError, match="generator boom"):
+        await generate_suite(
+            "My chatbot",
+            languages=["en"],
+            generators=[_StubGenerator(), _FailingGenerator()],
+            verbose=True,
+        )
+
+    plain_out = _ANSI_ESCAPE_RE.sub("", capsys.readouterr().out)
+    assert "_FailingGenerator" in plain_out
+    assert "failed: RuntimeError" in plain_out
+    assert "Generated " not in plain_out
