@@ -113,6 +113,9 @@ class AzureAIProvider(OpenAIProvider):
         resolved_version = os.environ.get("AZURE_AI_API_VERSION", _DEFAULT_API_VERSION)
 
         self._client = openai.AsyncAzureOpenAI(
+            # Retries belong to the caller (e.g. RetryMiddleware); SDK retries
+            # would stack on top and multiply calls on rate limits.
+            max_retries=0,
             **compact(
                 api_key=resolved_key,
                 azure_endpoint=resolved_endpoint,
@@ -120,5 +123,5 @@ class AzureAIProvider(OpenAIProvider):
                 timeout=timeout,
                 http_client=http_client,
                 default_headers=default_headers,
-            )
+            ),
         )

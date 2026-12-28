@@ -364,6 +364,26 @@ def test_anthropic_provider_forwards_transport_config():
     assert kwargs["default_headers"] == default_headers
 
 
+@pytest.mark.parametrize(
+    "make_provider",
+    [
+        lambda: OpenAIProvider(api_key="k"),
+        lambda: AzureOpenAIProvider(
+            api_key="k", base_url="https://azure.test", api_version="2024-10-21"
+        ),
+        lambda: AzureAIProvider(
+            api_key="k", base_url="https://dev.services.ai.azure.com/models"
+        ),
+        lambda: AnthropicProvider(api_key="k"),
+    ],
+    ids=["openai", "azure_openai", "azure_ai", "anthropic"],
+)
+def test_provider_disables_sdk_retries(make_provider: Any):
+    """SDK retries would stack on top of RetryMiddleware (one 429 -> many calls)."""
+    provider = make_provider()
+    assert provider._client.max_retries == 0
+
+
 async def test_sdk_v1_async_anthropic_accepts_httpx2_http_client():
     """Unmocked SDK check: v1 requires httpx2.AsyncClient for http_client."""
     pytest.importorskip("anthropic")

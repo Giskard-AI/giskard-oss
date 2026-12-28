@@ -120,13 +120,16 @@ class OpenAIProvider:
             )
         openai = _import_openai()
         self._client = openai.AsyncOpenAI(
+            # Retries belong to the caller (e.g. RetryMiddleware); SDK retries
+            # would stack on top and multiply calls on rate limits.
+            max_retries=0,
             **compact(
                 api_key=api_key,
                 base_url=base_url,
                 timeout=timeout,
                 http_client=http_client,
                 default_headers=default_headers,
-            )
+            ),
         )
 
     def _map_error(self, e: Exception) -> NoReturn:
