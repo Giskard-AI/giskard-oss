@@ -22,7 +22,7 @@ from ..base import (
 )
 from ..llm_framing import LLMFraming
 from ..transformed import TransformedScenarioGenerator
-from .base import KnowledgeBaseScenarioGenerator
+from .base import DEFAULT_KNOWLEDGE_BASE_SCENARIOS, KnowledgeBaseScenarioGenerator
 
 QUESTION_PROMPT = "giskard.scan::generate_suite/raget_single_question.j2"
 CORRECTNESS_PROMPT = "giskard.scan::judges/raget_correctness.j2"
@@ -150,6 +150,7 @@ def _rewrite(name: str, prompt_path: str) -> TransformedScenarioGenerator:
         ),
         tags=raget_tags(name),
         check=None,
+        default_max_scenarios=DEFAULT_KNOWLEDGE_BASE_SCENARIOS,
     )
 
 

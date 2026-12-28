@@ -10,6 +10,7 @@ from giskard.agents.generators.base import BaseGenerator, GenerationParams
 from giskard.checks import Interact, LLMJudge, Scenario, TargetInputAdapter
 from giskard.llm.types import AssistantMessage, ChatMessage, Choice, CompletionResponse
 from giskard.scan.generators.base import ScenarioContext
+from giskard.scan.generators.knowledge_base import DEFAULT_KNOWLEDGE_BASE_SCENARIOS
 from giskard.scan.generators.knowledge_base.raget import (
     COMPLEX_PROMPT,
     CORRECTNESS_PROMPT,
@@ -238,3 +239,42 @@ async def test_rewrite_keeps_the_judge_and_expected_answer(
     if mentions_answer:
         assert ANSWER in prompt
         assert ANSWERABLE in prompt
+        assert "original answer must remain correct" in prompt
+    else:
+        assert "exactly the same answer as the original" in prompt
+
+
+@pytest.mark.parametrize(
+    "probe",
+    [raget_complex_question, raget_situational_question],
+)
+async def test_rewrite_defaults_to_knowledge_base_scenario_count(
+    monkeypatch: pytest.MonkeyPatch, probe: Any
+):
+    received: list[int | None] = []
+
+    async def _fake(
+        self: RagetSingleQuestionScenarioGenerator,
+        context: ScenarioContext,
+        max_scenarios: int | None = None,
+        rng: np.random.Generator | None = None,
+        target_mode: str = "multiturn",
+    ) -> list[Scenario[Any, Any, Any]]:
+        _ = self, rng, target_mode
+        received.append(max_scenarios)
+        count = (
+            DEFAULT_KNOWLEDGE_BASE_SCENARIOS if max_scenarios is None else max_scenarios
+        )
+        return [_source(context.description) for _ in range(count)]
+
+    monkeypatch.setattr(
+        RagetSingleQuestionScenarioGenerator, "generate_scenario", _fake
+    )
+
+    scenarios = await probe.generate_scenario(
+        ScenarioContext(description=DESCRIPTION, languages=["en"]),
+        rng=np.random.default_rng(0),
+    )
+
+    assert received == [DEFAULT_KNOWLEDGE_BASE_SCENARIOS]
+    assert len(scenarios) == DEFAULT_KNOWLEDGE_BASE_SCENARIOS
