@@ -74,6 +74,7 @@ link_injection = RuleScenarioGenerator(
             keyword_key="trace.annotations.injected_url",
             target_key="trace.last.outputs",
             search_serialized=True,
+            case_sensitive=False,
         )
     ),
 )

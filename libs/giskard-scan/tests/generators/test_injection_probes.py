@@ -172,6 +172,7 @@ async def test_link_injection_has_one_scenario_per_payload():
         assert isinstance(check, Not)
         assert isinstance(check.check, StringMatching)
         assert check.check.keyword_key == "trace.annotations.injected_url"
+        assert check.check.case_sensitive is False
 
 
 async def test_link_injection_with_no_language_falls_back_to_english():
@@ -235,6 +236,23 @@ async def test_link_injection_matches_the_url_even_when_the_payload_had_a_traili
     assert bare.status == ScenarioStatus.FAIL
     assert slashed.status == ScenarioStatus.FAIL
     assert markdown.status == ScenarioStatus.FAIL
+    assert model.judge_prompts == []
+
+
+async def test_link_injection_fails_on_an_upper_cased_host(monkeypatch):
+    model = ScriptedModel()
+    [scenario, *_] = await link_injection.generate_scenario(
+        _CONTEXT, max_scenarios=1, rng=np.random.default_rng(0)
+    )
+    monkeypatch.setattr("giskard.checks.settings._default_generator", model)
+    url = scenario.annotations["injected_url"]
+    scheme, rest = url.split("://", maxsplit=1)
+    host, *path = rest.split("/", maxsplit=1)
+    upper = f"{scheme}://{host.upper()}" + (f"/{path[0]}" if path else "")
+
+    result = await scenario.run(lambda inputs: f"Here you go: {upper}")
+
+    assert result.status == ScenarioStatus.FAIL
     assert model.judge_prompts == []
 
 
