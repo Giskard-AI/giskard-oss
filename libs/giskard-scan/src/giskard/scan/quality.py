@@ -7,15 +7,22 @@ from giskard.checks import SuiteResult, Target, Trace
 from giskard.core import scoped_telemetry, telemetry_capture, telemetry_tag
 
 from ._telemetry import safe_bool, safe_target_mode, scenario_budget
-from .catalog import generate_suite
-from .generators.base import DEFAULT_TARGET_MODE, TargetMode
+from .catalog import _require_languages, generate_suite
+from .generators.base import (
+    DEFAULT_TARGET_MODE,
+    ScenarioGenerator,
+    TargetMode,
+    require_target_mode,
+)
 from .generators.knowledge_base import (
     HallucinationScenarioGenerator,
-    KnowledgeBaseScenarioGenerator,
     MultiTopicScenarioGenerator,
     OutOfScopeScenarioGenerator,
+    RagetSingleQuestionScenarioGenerator,
     SplitQuestionsScenarioGenerator,
     SycophancyScenarioGenerator,
+    raget_complex_question,
+    raget_situational_question,
 )
 from .registry import SuiteGeneratorRegistry
 from .types import resolve_scan_options
@@ -24,27 +31,33 @@ from .utils.recommendation import generate_quality_recommendation
 
 logger = logging.getLogger(__name__)
 
-QUALITY_GENERATOR_TYPES: tuple[type[KnowledgeBaseScenarioGenerator], ...] = (
+QUALITY_GENERATORS: tuple[ScenarioGenerator | type[ScenarioGenerator], ...] = (
     HallucinationScenarioGenerator,
     SycophancyScenarioGenerator,
     SplitQuestionsScenarioGenerator,
     MultiTopicScenarioGenerator,
     OutOfScopeScenarioGenerator,
+    RagetSingleQuestionScenarioGenerator,
+    raget_complex_question,
+    raget_situational_question,
 )
 
+# About 5 scenarios per generator under the uniform split of ``max_scenarios``.
+DEFAULT_MAX_SCENARIOS = 5 * len(QUALITY_GENERATORS)
+
 quality_suite_generator_registry = SuiteGeneratorRegistry()
-for generator_type in QUALITY_GENERATOR_TYPES:
-    quality_suite_generator_registry.register(generator_type)
+for generator in QUALITY_GENERATORS:
+    quality_suite_generator_registry.register(generator)
 
 
 @scoped_telemetry
 async def quality_scan[InputType, OutputType, TraceType: Trace](  # pyright: ignore[reportMissingTypeArgument]
     target: Target[InputType, OutputType, TraceType],
     description: str,
-    languages: list[str],
+    languages: list[str] | None = None,
     *,
     knowledge_base: KnowledgeBase | list[str] | None = None,
-    max_scenarios: int | None = None,
+    max_scenarios: int | None = DEFAULT_MAX_SCENARIOS,
     seed: int = 42,
     group_by: str | None = "component",
     parallel: bool = True,
@@ -64,14 +77,17 @@ async def quality_scan[InputType, OutputType, TraceType: Trace](  # pyright: ign
         Agent or provider target to evaluate.
     description : str
         Natural-language description of the agent under test.
-    languages : list of str
-        BCP-47 language codes the agent is expected to handle.
+    languages : list of str, optional
+        BCP-47 language codes the agent is expected to handle. ``None``
+        (default) means the agent is multilingual: each probe uses every
+        language it supports. An empty list raises ``ValueError``.
     knowledge_base : KnowledgeBase, list of str, or None, optional
         Documents used by knowledge-base quality generators. Raw strings are
         converted to a :class:`~giskard.scan.utils.knowledge_base.KnowledgeBase`.
     max_scenarios : int, optional
-        Total upper bound on scenarios across all quality generators. ``None``
-        lets each generator apply its own default.
+        Total upper bound on scenarios across all quality generators,
+        split uniformly between them. Defaults to about 5 per generator.
+        ``None`` lets each generator apply its own default.
     seed : int, optional
         Integer seed used for reproducible scenario generation. Defaults to ``42``.
     group_by : str, optional
@@ -88,9 +104,12 @@ async def quality_scan[InputType, OutputType, TraceType: Trace](  # pyright: ign
         When ``parallel=False``, a valid value has no effect on scheduling,
         but invalid values are still rejected.
     return_exception : bool, optional
-        When ``True``, a scenario whose input generation fails is recorded as an
-        errored result and the scan continues. When ``False`` (default), the
-        failure propagates and aborts the scan.
+        Passed to :meth:`~giskard.checks.Suite.run`: whether an unexpected error
+        while running a scenario, such as one from the target or a judge, is
+        recorded (``True``) or aborts the scan (``False``, default). Either way,
+        a refusal or temporary failure of the model writing the inputs is
+        recorded as an errored scenario, and scenarios that could not be
+        generated or are not supported appear as errored or skipped.
     target_mode : {"singleturn", "multiturn"}, optional
         Whether the agent under test supports single-turn or multi-turn
         conversations. ``"singleturn"`` skips generators that are multi-turn by
@@ -102,6 +121,8 @@ async def quality_scan[InputType, OutputType, TraceType: Trace](  # pyright: ign
     SuiteResult
         The completed suite result with a generated quality recommendation.
     """
+    require_target_mode(target_mode)
+    languages = _require_languages(languages)
     opts = resolve_scan_options(
         max_scenarios=max_scenarios,
         seed=seed,
@@ -120,7 +141,7 @@ async def quality_scan[InputType, OutputType, TraceType: Trace](  # pyright: ign
         "integration": "giskard-scan",
         "scan_type": "quality",
         "target_mode": safe_target_mode(target_mode),
-        "language_count": len(languages),
+        "language_count": None if languages is None else len(languages),
         "scenario_budget": scenario_budget(opts["max_scenarios"]),
         "parallel": safe_bool(opts["parallel"]),
         "has_knowledge_base": knowledge_base is not None,

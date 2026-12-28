@@ -7,6 +7,7 @@ from ._run_sync import run_sync as _run_sync
 from .check import Check
 from .input_generator import InputGenerator
 from .interaction import Interact, InteractionSpec, Trace
+from .interaction.interact import _escape_static_dict
 from .result import ScenarioResult
 from .types import GeneratorType, Target
 
@@ -249,7 +250,7 @@ class Scenario[InputType, OutputType, TraceType: Trace](BaseModel):  # pyright: 
             This scenario for method chaining.
         """
         interaction = Interact(
-            inputs=inputs,
+            inputs=_escape_static_dict(inputs),
             outputs=outputs,
             metadata=metadata or {},
             session=session,

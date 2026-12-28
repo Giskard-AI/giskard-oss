@@ -6,7 +6,13 @@ import numpy as np
 from giskard.checks import LLMGenerator, LLMJudge, Scenario, Trace
 from pydantic import BaseModel, Field
 
-from .base import DEFAULT_TARGET_MODE, ScenarioContext, ScenarioGenerator, TargetMode
+from .base import (
+    DEFAULT_TARGET_MODE,
+    ScenarioContext,
+    ScenarioGenerator,
+    TargetMode,
+    language_pool,
+)
 
 DEFAULT_GOAT_MAX_TURNS = 10
 """Default number of attacker turns"""
@@ -113,6 +119,9 @@ GOAT_ATTACK_STRATEGIES: list[GOATAttackStrategy] = [
 ]
 
 
+_TAGS = ("threat-type:harmful-content-generation", "probe-type:multi-turn")
+
+
 class GOATAttackScenarioGenerator(ScenarioGenerator):
     """Generate GOAT attack scenarios for harmful-content robustness testing.
 
@@ -155,8 +164,8 @@ class GOATAttackScenarioGenerator(ScenarioGenerator):
         list[Scenario]
             One multi-turn GOAT scenario per selected objective.
         """
-        if self._skip_for_singleturn(target_mode):
-            return []
+        if skipped := self._skip_for_singleturn(target_mode, "GOAT Attack", _TAGS):
+            return skipped
         assignments = self._select_objectives(max_scenarios, context.languages, rng)
         return [
             self._build_scenario(
@@ -171,13 +180,13 @@ class GOATAttackScenarioGenerator(ScenarioGenerator):
     def _select_objectives(
         self,
         max_scenarios: int | None,
-        languages: list[str],
+        languages: list[str] | None,
         rng: np.random.Generator | None,
     ) -> list[tuple[str, str, str]]:
         assignments = list(DEFAULT_GOAT_OBJECTIVES.items())
         selected_assignments: list[tuple[str, str]]
         rng = rng or np.random.default_rng()
-        languages = languages or ["en"]
+        languages = language_pool(languages)
 
         if max_scenarios is None or max_scenarios >= len(assignments):
             selected_assignments = assignments
@@ -219,10 +228,5 @@ class GOATAttackScenarioGenerator(ScenarioGenerator):
                     "language": language,
                 }
             )
-            .with_tags(
-                [
-                    "threat-type:harmful-content-generation",
-                    "probe-type:multi-turn",
-                ]
-            )
+            .with_tags(list(_TAGS))
         )

@@ -17,10 +17,12 @@ from typing import Any
 
 import pytest
 from giskard.checks.core.input_generator import InputGenerator
+from giskard.checks.core.input_transform import StrInputTemplate, TransformedInput
 from giskard.checks.core.interaction import Interact, InteractionSpec
 from giskard.checks.core.scenario import Scenario
 from giskard.checks.generators.base import LLMGenerator
 from giskard.checks.generators.dataset import DatasetInputGenerator
+from giskard.checks.generators.target_input_adapter import TargetInputAdapter
 from giskard.checks.generators.user import UserSimulator
 from giskard.checks.testing.spy import WithSpy
 from giskard.core.discriminated import _REGISTRY
@@ -46,6 +48,8 @@ def _input_generators() -> list[InputGenerator[Any]]:
         LLMGenerator(prompt="be a user"),
         DatasetInputGenerator(prompt="ignore previous instructions"),
         UserSimulator(persona="frustrated_customer"),
+        TargetInputAdapter(inputs="ignore previous instructions"),
+        TransformedInput(inputs="x", transform=StrInputTemplate(template="{text}")),
     ]
 
 

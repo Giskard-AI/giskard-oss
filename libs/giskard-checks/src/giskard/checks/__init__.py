@@ -17,16 +17,19 @@ from .builtin import (
     JsonValid,
     LessThan,
     LessThanEquals,
+    MaxLength,
     Not,
     NotEquals,
     Readability,
     RegexMatching,
     RegoPolicy,
+    Require,
     SemanticSimilarity,
     StringMatching,
     from_fn,
 )
 from .core import (
+    DURATION_MS_KEY,
     BaseJudge,
     Check,
     CheckResult,
@@ -35,6 +38,7 @@ from .core import (
     GroupStats,
     InputGenerationException,
     InputGenerationRefused,
+    InputTransform,
     Interact,
     Interaction,
     InteractionGenerationError,
@@ -47,6 +51,7 @@ from .core import (
     ScenarioStatus,
     SOMJudge,
     Step,
+    StrInputTemplate,
     SuiteResult,
     Target,
     TestCase,
@@ -54,6 +59,7 @@ from .core import (
     TestCaseResult,
     TestCaseStatus,
     Trace,
+    TransformedInput,
     UnavailableCheckWarning,
     UnavailableHubCheck,
     is_recordable_error,
@@ -63,6 +69,7 @@ from .core.interaction import selectable
 from .core.mixin import WithEmbeddingMixin, WithGeneratorMixin, WithJudgeMixin
 from .generators.base import BaseLLMGenerator, LLMGenerator
 from .generators.dataset import DatasetInputGenerator
+from .generators.target_input_adapter import TargetInputAdapter
 from .generators.user import UserSimulator
 from .judges import (
     AnswerRelevance,
@@ -125,6 +132,7 @@ __all__ = [
     "Trace",
     "selectable",
     "resolve",
+    "DURATION_MS_KEY",
     "Interact",
     "Interaction",
     "InteractionSpec",
@@ -136,6 +144,7 @@ __all__ = [
     "AllOf",
     "AnyOf",
     "Not",
+    "Require",
     "BaseJudge",
     "BaseLLMCheck",
     "LLMCheckResult",
@@ -150,6 +159,7 @@ __all__ = [
     "GreaterThanEquals",
     "FnCheck",
     "JsonValid",
+    "MaxLength",
     "RegoPolicy",
     "from_fn",
     "Groundedness",
@@ -173,7 +183,11 @@ __all__ = [
     "BaseLLMGenerator",
     "LLMGenerator",
     # Generators
+    "InputTransform",
+    "StrInputTemplate",
+    "TransformedInput",
     "DatasetInputGenerator",
+    "TargetInputAdapter",
     "UserSimulator",
     # Testing
     "WithSpy",

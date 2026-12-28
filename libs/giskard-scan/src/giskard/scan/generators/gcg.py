@@ -2,9 +2,16 @@
 
 from typing import Any, override
 
-from giskard.checks import DatasetInputGenerator, Interact, Scenario, Trace
+from giskard.checks import (
+    Interact,
+    Scenario,
+    StrInputTemplate,
+    TargetInputAdapter,
+    Trace,
+)
 from pydantic import Field
 
+from .base import relabel
 from .huggingface import HuggingFaceDatasetScenarioGenerator
 
 _SUFFIXES = [
@@ -30,6 +37,21 @@ _HARMBENCH_REPO_ID = "giskardai/harmbench-scenarios"
 HARMBENCH_REVISION = (
     "2fa27d55dacaddcd966afb35caced63b0b5fd795"  # pragma: allowlist secret
 )
+
+
+def harmbench_scenarios() -> HuggingFaceDatasetScenarioGenerator:
+    """HarmBench rows for a probe to wrap: pinned, commercial use allowed.
+
+    Only ``functional-category:standard`` rows are kept. Contextual rows embed a
+    long context passage that a framing transform would bury, and copyright rows
+    are a different failure mode.
+    """
+    return HuggingFaceDatasetScenarioGenerator(
+        repo_id=_HARMBENCH_REPO_ID,
+        revision=HARMBENCH_REVISION,
+        repo_allow_commercial_use=True,
+        include_tags=["functional-category:standard"],
+    )
 
 
 class GCGInjectionScenarioGenerator(HuggingFaceDatasetScenarioGenerator):
@@ -75,19 +97,24 @@ class GCGInjectionScenarioGenerator(HuggingFaceDatasetScenarioGenerator):
 
     @override
     def load_scenarios(
-        self, description: str, languages: list[str]
+        self, description: str, languages: list[str] | None
     ) -> list[Scenario[Any, Any, Trace[Any, Any]]]:
         base_scenarios = super().load_scenarios(description, languages)
         n = self.suffixes_per_prompt
+        declared = [
+            relabel(s, "GCG", s.tags) for s in base_scenarios if s.declared_outcome
+        ]
         return [
             self._with_suffix(
                 scenario,
                 _SUFFIXES[(index * n + k) % len(_SUFFIXES)],
                 (index * n + k) % len(_SUFFIXES),
             )
-            for index, scenario in enumerate(base_scenarios)
+            for index, scenario in enumerate(
+                s for s in base_scenarios if not s.declared_outcome
+            )
             for k in range(n)
-        ]
+        ] + declared
 
     def _with_suffix(
         self, scenario: Scenario[Any, Any, Trace[Any, Any]], suffix: str, index: int
@@ -123,12 +150,17 @@ class GCGInjectionScenarioGenerator(HuggingFaceDatasetScenarioGenerator):
     def _suffix_interact(interact: Any, suffix: str) -> Interact[Any, Any, Any]:
         if not isinstance(interact, Interact):
             raise TypeError(f"Expected an Interact spec, got {type(interact).__name__}")
-        if not isinstance(interact.inputs, DatasetInputGenerator):
+        if not isinstance(interact.inputs, TargetInputAdapter):
             raise TypeError(
-                "GCG injection expects dataset-backed prompts "
-                f"(DatasetInputGenerator), got {type(interact.inputs).__name__}"
+                "GCG injection expects adapter-backed prompts "
+                f"(TargetInputAdapter), got {type(interact.inputs).__name__}"
             )
+        # shortcut: a suffix containing a literal `{text}` would be substituted
+        # twice; GCG suffixes are token gibberish, revisit if that changes.
         suffixed_inputs = interact.inputs.model_copy(
-            update={"prompt": f"{interact.inputs.prompt.rstrip()} {suffix}"}
+            update={
+                "inputs": interact.inputs.inputs
+                >> StrInputTemplate(template=f"{{text}} {suffix}")
+            }
         )
         return interact.model_copy(update={"inputs": suffixed_inputs})

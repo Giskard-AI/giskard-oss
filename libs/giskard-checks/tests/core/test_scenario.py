@@ -1685,6 +1685,25 @@ async def test_scenario_result_tags_snapshot_independent_from_original():
     assert result.tags == ["Category:Foo"]  # snapshot unchanged
 
 
+@pytest.mark.parametrize(
+    "inputs",
+    [
+        {
+            "kind": "dataset_input",
+            "prompt": "hi",
+        },  # collides with a registered generator
+        {"kind": "unregistered", "a": 1},
+        {"__static_inputs__": 1},
+    ],
+)
+def test_interact_dict_inputs_round_trip(inputs):
+    scenario = Scenario("s").interact(inputs)
+    restored = Scenario.model_validate(scenario.model_dump(mode="json"))
+    interact = restored.steps[0].interacts[0]
+    assert isinstance(interact, Interact)
+    assert interact.inputs == inputs
+
+
 @pytest.mark.asyncio
 async def test_scenario_continues_after_skipped_step():
     """A SKIP step must not stop the scenario (issue #2968).

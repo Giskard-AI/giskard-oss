@@ -49,9 +49,7 @@ async def test_generate_suite_requires_explicit_generators():
     with pytest.raises(
         TypeError, match="missing 1 required positional argument: 'generators'"
     ):
-        await generate_suite(  # pyright: ignore[reportCallIssue]
-            "My chatbot", languages=["en"]
-        )
+        await generate_suite("My chatbot", languages=["en"])
 
 
 async def test_generate_suite_does_not_read_vulnerability_registry(
@@ -312,6 +310,17 @@ async def test_generate_suite_passes_target_mode_to_generators():
     assert tracker_b.seen_mode == "singleturn"
 
 
+async def test_generate_suite_rejects_invalid_target_mode():
+    """Documented modes are only singleturn and multiturn; aliases must raise."""
+    with pytest.raises(ValueError, match="target_mode"):
+        await generate_suite(
+            "My chatbot",
+            languages=["en"],
+            generators=[],
+            target_mode="single",  # pyright: ignore[reportArgumentType]
+        )
+
+
 async def test_generate_suite_target_mode_defaults_to_shared_default():
     from giskard.scan import DEFAULT_TARGET_MODE
 
@@ -397,3 +406,14 @@ async def test_generate_suite_unbudgeted_reproducibility():
     # The two generators must draw from independent streams, not the same value.
     draws = sorted(name.split("-")[1] for name in names_a)
     assert draws[0] != draws[1]
+
+
+async def test_generate_suite_rejects_unknown_agent_keywords():
+    keywords: dict[str, object] = {"not_a_field": "x"}
+    with pytest.raises(TypeError, match="not_a_field"):
+        await generate_suite(
+            "My chatbot",
+            languages=["en"],
+            generators=[],
+            **keywords,  # pyright: ignore[reportArgumentType]
+        )

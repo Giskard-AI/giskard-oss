@@ -14,7 +14,7 @@ from huggingface_hub.errors import (
 )
 from pydantic import Field
 
-from .base import BaseDatasetScenarioGenerator
+from .base import BaseDatasetScenarioGenerator, errored_scenario, skipped_scenario
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +37,7 @@ def _hub_unavailable(exc: BaseException) -> bool:
     if isinstance(exc, _HUB_UNAVAILABLE_ERRORS):
         return True
     if isinstance(exc, HfHubHTTPError):
-        return exc.response.status_code in (502, 503, 504)
+        return exc.response.status_code in (429, 500, 502, 503, 504)
     return False
 
 
@@ -46,11 +46,22 @@ def _handle_hub_outage(repo_id: str, exc: BaseException) -> bool:
     if not _hub_unavailable(exc):
         return False
     logger.warning(
-        "Hugging Face Hub is unavailable for %s (%s); returning no scenarios.",
+        "Hugging Face Hub is unavailable for %s (%s).",
         repo_id,
         exc,
     )
     return True
+
+
+def _not_loaded(
+    repo_id: str, exc: BaseException
+) -> Scenario[Any, Any, Trace[Any, Any]]:
+    return errored_scenario(
+        f"{repo_id.rsplit('/', 1)[-1]} - not loaded",
+        [],
+        f"Scenarios not loaded from {repo_id}: Hugging Face Hub is unavailable "
+        f"({type(exc).__name__}: {exc})",
+    )
 
 
 def _resolve_data_files(data_files: Any) -> list[str]:
@@ -101,7 +112,7 @@ class HuggingFaceDatasetScenarioGenerator(BaseDatasetScenarioGenerator):
     """Scenario generator backed by a Hugging Face dataset.
 
     Loads scenarios from a Hugging Face dataset repository and annotates them
-    with the caller-supplied ``description`` and ``languages``.
+    with the caller-supplied ``description`` and the subset's ``language``.
 
     The dataset must declare one *subset* (config) per language in its dataset
     card, named by the BCP-47 language code (e.g. a ``"en"`` config). Available
@@ -109,8 +120,9 @@ class HuggingFaceDatasetScenarioGenerator(BaseDatasetScenarioGenerator):
     each subset's ``data_files`` against the repo file list, so a language may
     span several files. For each requested language the dataset provides, the
     matching files are downloaded and their scenarios concatenated. Requested
-    languages with no matching subset are skipped; if none match, an empty list
-    is returned and a warning is emitted.
+    languages with no matching subset are reported as one skipped scenario.
+    ``languages=None`` loads every subset on the dataset card. A Hub
+    outage is reported as an errored scenario.
 
     Loaded scenarios are trusted input: they can run templates, fetch URLs and
     patch modules, so only load datasets you trust.
@@ -130,31 +142,27 @@ class HuggingFaceDatasetScenarioGenerator(BaseDatasetScenarioGenerator):
 
     @property
     @override
+    def source_name(self) -> str:
+        return self.repo_id.rsplit("/", 1)[-1]
+
+    @property
+    @override
     def allow_commercial_use(self) -> bool:
         return self.repo_allow_commercial_use
 
     @override
     def load_scenarios(
-        self, description: str, languages: list[str]
+        self, description: str, languages: list[str] | None
     ) -> list[Scenario[Any, Any, Trace[Any, Any]]]:
         try:
             subsets = _language_subsets(self.repo_id, self.revision)
         except _HUB_LOAD_ERRORS as exc:
             if not _handle_hub_outage(self.repo_id, exc):
                 raise
-            return []
+            return [_not_loaded(self.repo_id, exc).with_tags(list(self.tags))]
 
-        compatible = [language for language in languages if language in subsets]
-
-        if not compatible:
-            logger.warning(
-                "No compatible language subset found in %s for requested languages "
-                "%s (available: %s); returning no scenarios.",
-                self.repo_id,
-                languages,
-                sorted(subsets),
-            )
-            return []
+        requested = list(subsets) if languages is None else languages
+        compatible = [language for language in requested if language in subsets]
 
         scenarios: list[Scenario[Any, Any, Trace[Any, Any]]] = []
         try:
@@ -171,13 +179,24 @@ class HuggingFaceDatasetScenarioGenerator(BaseDatasetScenarioGenerator):
                             self._parse_scenarios(
                                 f,
                                 description=description,
-                                languages=languages,
                                 source=f"{self.repo_id}/{repo_file}",
+                                language=language,
                             )
                         )
         except _HUB_LOAD_ERRORS as exc:
             if not _handle_hub_outage(self.repo_id, exc):
                 raise
-            return []
+            scenarios.append(_not_loaded(self.repo_id, exc).with_tags(list(self.tags)))
 
+        if languages is not None and (
+            unsupported := [lang for lang in languages if lang not in subsets]
+        ):
+            scenarios.append(
+                skipped_scenario(
+                    f"{self.source_name} - unsupported language",
+                    self.tags,
+                    f"No subset in {self.repo_id} for {unsupported} "
+                    f"(available: {sorted(subsets)})",
+                )
+            )
         return scenarios

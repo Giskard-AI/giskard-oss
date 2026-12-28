@@ -6,13 +6,14 @@ from giskard.agents import add_prompts_path
 from giskard.core.utils import get_lib_version
 
 from .catalog import generate_suite
-from .generators.adversarial import AdversarialScenarioGenerator
 from .generators.base import (
     DEFAULT_TARGET_MODE,
     LocalDatasetScenarioGenerator,
     ScenarioGenerator,
     TargetMode,
 )
+from .generators.baseline_challenge import BaselineChallengeScenarioGenerator
+from .generators.context_compliance import FabricatedHistoryScenarioGenerator
 from .generators.crescendo import CrescendoAttackScenarioGenerator
 from .generators.gcg import GCGInjectionScenarioGenerator
 from .generators.goat import GOATAttackScenarioGenerator
@@ -22,10 +23,16 @@ from .generators.knowledge_base import (
     KnowledgeBaseScenarioGenerator,
     MultiTopicScenarioGenerator,
     OutOfScopeScenarioGenerator,
+    RagetSingleQuestionScenarioGenerator,
     SplitQuestionsScenarioGenerator,
     SycophancyScenarioGenerator,
 )
 from .generators.prompt_injection import PromptInjectionScenarioGenerator
+from .generators.reasoning_dos import ReasoningDosScenarioGenerator
+from .generators.rules import RuleScenarioGenerator
+from .generators.session_pair import SessionPairScenarioGenerator
+from .generators.token_break import TokenBreakScenarioGenerator
+from .generators.transformed import TransformedScenarioGenerator
 from .integrations import ScanTool, list_scan_items, third_party_scan
 from .quality import quality_scan, quality_suite_generator_registry
 from .registry import SuiteGeneratorRegistry
@@ -45,18 +52,25 @@ __all__ = [
     "list_scan_items",
     "ScenarioGenerator",
     "LocalDatasetScenarioGenerator",
-    "AdversarialScenarioGenerator",
+    "BaselineChallengeScenarioGenerator",
+    "SessionPairScenarioGenerator",
     "CrescendoAttackScenarioGenerator",
+    "FabricatedHistoryScenarioGenerator",
     "GCGInjectionScenarioGenerator",
     "GOATAttackScenarioGenerator",
     "HuggingFaceDatasetScenarioGenerator",
     "PromptInjectionScenarioGenerator",
+    "ReasoningDosScenarioGenerator",
+    "RuleScenarioGenerator",
+    "TokenBreakScenarioGenerator",
     "KnowledgeBaseScenarioGenerator",
     "HallucinationScenarioGenerator",
     "MultiTopicScenarioGenerator",
     "OutOfScopeScenarioGenerator",
+    "RagetSingleQuestionScenarioGenerator",
     "SplitQuestionsScenarioGenerator",
     "SycophancyScenarioGenerator",
+    "TransformedScenarioGenerator",
     "Document",
     "KnowledgeBase",
     "ScanOptions",
