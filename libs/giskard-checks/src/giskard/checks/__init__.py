@@ -66,6 +66,7 @@ from .core.interaction import selectable
 from .core.mixin import WithEmbeddingMixin, WithGeneratorMixin, WithJudgeMixin
 from .generators.base import BaseLLMGenerator, LLMGenerator
 from .generators.dataset import DatasetInputGenerator
+from .generators.target_input_adapter import TargetInputAdapter
 from .generators.user import UserSimulator
 from .judges import (
     AnswerRelevance,
@@ -180,6 +181,7 @@ __all__ = [
     "StrInputTemplate",
     "TransformedInput",
     "DatasetInputGenerator",
+    "TargetInputAdapter",
     "UserSimulator",
     # Testing
     "WithSpy",

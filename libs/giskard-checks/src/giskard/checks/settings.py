@@ -1,7 +1,6 @@
 """Runtime and environment configuration for giskard-checks."""
 
 import os
-import warnings
 from importlib.util import find_spec
 from typing import Any, Literal, cast, get_args
 
@@ -12,6 +11,7 @@ from giskard.agents import (
 )
 from giskard.agents.compat import BaseGenerator
 from giskard.agents.generators._deprecation import silenced
+from giskard.core.utils import warn_once
 from pydantic import Field, field_validator
 from pydantic.experimental.missing_sentinel import MISSING
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -96,15 +96,9 @@ def get_settings() -> GiskardChecksSettings:
     return GiskardChecksSettings()
 
 
-_warned_legacy_default = False
-
-
 def _warn_legacy_default() -> None:
-    global _warned_legacy_default
-    if _warned_legacy_default:
-        return
-    _warned_legacy_default = True
-    warnings.warn(
+    warn_once(
+        "legacy_default_generator",
         "The default generator backend is the legacy giskard-llm path, which is "
         "deprecated and will be removed in the next major release. Opt in to "
         "any-llm with `set_default_generator(model, backend='any-llm')` or "
