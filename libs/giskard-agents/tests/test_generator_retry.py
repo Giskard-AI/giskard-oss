@@ -264,8 +264,37 @@ async def test_retries_exponential_backoff():
 
     sleep_times = [call.args[0] for call in mock_sleep.call_args_list]
     assert len(sleep_times) == 3  # 3 sleeps for 4 attempts
-    for i in range(1, len(sleep_times)):
-        assert sleep_times[i] >= sleep_times[i - 1] * 1.5
+    # base_delay * 2**n, plus up to base_delay of jitter
+    for n, sleep_time in enumerate(sleep_times):
+        assert 2**n <= sleep_time <= 2**n + 1.0
+
+
+async def test_retries_add_jitter_to_backoff():
+    """Jitter keeps callers that failed together from retrying in lockstep."""
+    generator = _make_generator(max_attempts=4, base_delay=1.0)
+    generator._call_model_mock.side_effect = [
+        RetriableError("Test error"),
+        RetriableError("Test error"),
+        RetriableError("Test error"),
+        CompletionResponse(
+            choices=[
+                Choice(
+                    message=AssistantMessage(content="Test response"),
+                    finish_reason="stop",
+                    index=0,
+                )
+            ]
+        ),
+    ]
+
+    with (
+        patch("asyncio.sleep", new_callable=AsyncMock) as mock_sleep,
+        patch("random.uniform", return_value=0.5) as mock_uniform,
+    ):
+        await generator.complete(messages=[{"role": "user", "content": "Test message"}])
+
+    mock_uniform.assert_called_with(0, 1.0)
+    assert [call.args[0] for call in mock_sleep.call_args_list] == [1.5, 2.5, 4.5]
 
 
 async def test_retries_exponential_backoff_with_max_delay():
