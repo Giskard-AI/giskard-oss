@@ -22,13 +22,16 @@ from .trace import Trace
 _STATIC_ESCAPE = "__static_inputs__"
 
 
+def _names_generator(value: dict[Any, Any]) -> bool:
+    """Whether a dict's ``kind`` names a registered ``InputGenerator``."""
+    kind = value.get("kind")
+    return isinstance(kind, str) and kind in InputGenerator.kinds()
+
+
 def _needs_escape(value: Any) -> bool:
     """Whether a static dict input would not round-trip as itself."""
-    if not isinstance(value, dict):
-        return False
-    kind = value.get("kind")
-    return _STATIC_ESCAPE in value or (
-        isinstance(kind, str) and kind in InputGenerator.kinds()
+    return isinstance(value, dict) and (
+        _STATIC_ESCAPE in value or _names_generator(value)
     )
 
 
@@ -45,8 +48,13 @@ def _dump_inputs(value: Any, handler: Any) -> Any:
 
 def _load_inputs(value: Any, handler: Any) -> Any:
     """Wrap validator for ``inputs`` fields: undo :func:`_escape_static_dict`."""
-    if isinstance(value, dict) and value.keys() == {_STATIC_ESCAPE}:
-        return value[_STATIC_ESCAPE]
+    if isinstance(value, dict):
+        if value.keys() == {_STATIC_ESCAPE}:
+            return value[_STATIC_ESCAPE]
+        if _names_generator(value):
+            # The union's static arm would keep an invalid generator as data and
+            # send it to the target, so validate it here and let errors raise.
+            return InputGenerator.model_validate(value)
     return handler(value)
 
 

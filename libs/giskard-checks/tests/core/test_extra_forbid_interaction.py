@@ -23,6 +23,7 @@ from giskard.checks.core.scenario import Scenario
 from giskard.checks.generators.base import LLMGenerator
 from giskard.checks.generators.dataset import DatasetInputGenerator
 from giskard.checks.generators.user import UserSimulator
+from giskard.checks.scenarios.suite import Suite
 from giskard.checks.testing.spy import WithSpy
 from giskard.core.discriminated import _REGISTRY
 from pydantic import ValidationError
@@ -63,12 +64,7 @@ def test_interact_typo_output_is_rejected() -> None:
 
 
 def test_input_generator_typo_is_rejected_when_validated_as_a_generator() -> None:
-    """``max_step`` (singular) was silently dropped; ``max_steps`` stayed 3.
-
-    This is the direct path, where the ``InputGenerator`` arm is actually
-    reached. The nested path through ``Interact.inputs`` cannot surface it --
-    see ``test_nested_input_generator_typo_does_not_reach_a_generator``.
-    """
+    """``max_step`` (singular) was silently dropped; ``max_steps`` stayed 3."""
     with pytest.raises(ValidationError) as exc_info:
         LLMGenerator.model_validate(
             {"kind": "llm_generator", "prompt": "x", "max_step": 99}
@@ -91,41 +87,54 @@ def test_scenario_rejects_interact_typo() -> None:
         )
 
 
-def test_nested_input_generator_typo_does_not_reach_a_generator() -> None:
-    """Known gap: ``Interact.inputs`` swallows generator validation errors.
+_INVALID_GENERATORS = [
+    {"kind": "llm_generator", "prompt": "x", "max_step": 99},  # typo
+    {"kind": "llm_generator"},  # missing required field
+    {  # custom transform whose module is not imported
+        "kind": "transformed_input",
+        "inputs": "hi",
+        "transform": {"kind": "not_imported"},
+    },
+    {
+        "kind": "transformed_input",
+        "inputs": "hi",
+        "transform": {"kind": "str_input_template", "template": "no placeholder"},
+    },
+    {  # invalid generator nested in a valid transformed input
+        "kind": "transformed_input",
+        "inputs": {"kind": "llm_generator"},
+        "transform": {"kind": "str_input_template", "template": "{text}"},
+    },
+]
 
-    ``inputs`` is ``InputGenerator | GeneratorType[[], InputType, None] | ...``
-    and ``GeneratorType[[], InputType, None]`` collapses to ``InputType``,
-    which is ``Any`` on an unparametrized ``Interact``. So any dict rejected by
-    the ``InputGenerator`` arm falls through to that last arm and is kept as a
-    raw static input value rather than raising.
 
-    This predates ``extra="forbid"`` and is not caused by it: a payload missing
-    the *required* ``prompt``/``prompt_path`` falls through identically (see
-    the second half of this test). ``extra="forbid"`` is still doing its job
-    here -- it simply cannot surface through this union. Fixing it requires
-    narrowing the ``Interact.inputs`` union, which is a separate change.
-    """
-    typo = Scenario.model_validate(
-        _scenario_payload(
-            {
-                "kind": "interact",
-                "inputs": {"kind": "llm_generator", "prompt": "x", "max_step": 99},
-            }
-        )
-    )
-    inputs = typo.steps[0].interacts[0].inputs  # pyright: ignore[reportAttributeAccessIssue]
-    # Not silently defaulted to max_steps=3 on a real generator: it never
-    # became a generator at all.
-    assert not isinstance(inputs, InputGenerator)
-    assert inputs == {"kind": "llm_generator", "prompt": "x", "max_step": 99}
+@pytest.mark.parametrize("inputs", _INVALID_GENERATORS)
+def test_invalid_input_generator_raises_instead_of_loading_as_data(
+    inputs: dict[str, Any],
+) -> None:
+    payload = _scenario_payload({"kind": "interact", "inputs": inputs})
 
-    # Same fallthrough for a plainly invalid payload, proving it is the union
-    # and not ``extra="forbid"``.
-    missing_required = Interact.model_validate(
-        {"kind": "interact", "inputs": {"kind": "llm_generator"}}
-    )
-    assert not isinstance(missing_required.inputs, InputGenerator)
+    with pytest.raises(ValidationError):
+        Scenario.model_validate(payload)
+    with pytest.raises(ValidationError):
+        Suite.model_validate({"name": "s", "scenarios": [payload]})
+    with pytest.raises(ValidationError):
+        Interact(inputs=inputs)
+
+
+@pytest.mark.parametrize("inputs", _INVALID_GENERATORS)
+def test_invalid_generator_shaped_static_dict_stays_data(
+    inputs: dict[str, Any],
+) -> None:
+    scenario = Scenario("t").interact(inputs)
+    restored = Scenario.model_validate(scenario.model_dump(mode="json"))
+
+    assert restored.steps[0].interacts[0].inputs == inputs  # pyright: ignore[reportAttributeAccessIssue]
+
+
+@pytest.mark.parametrize("inputs", [{"kind": "unregistered"}, {"kind": ["x"]}])
+def test_dict_not_naming_a_generator_stays_data(inputs: dict[str, Any]) -> None:
+    assert Interact(inputs=inputs).inputs == inputs
 
 
 def test_scenario_rejects_check_typo() -> None:
