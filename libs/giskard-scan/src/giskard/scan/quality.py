@@ -42,6 +42,9 @@ QUALITY_GENERATORS: tuple[ScenarioGenerator | type[ScenarioGenerator], ...] = (
     raget_situational_question,
 )
 
+# About 5 scenarios per generator under the uniform split of ``max_scenarios``.
+DEFAULT_MAX_SCENARIOS = 5 * len(QUALITY_GENERATORS)
+
 quality_suite_generator_registry = SuiteGeneratorRegistry()
 for generator in QUALITY_GENERATORS:
     quality_suite_generator_registry.register(generator)
@@ -54,7 +57,7 @@ async def quality_scan[InputType, OutputType, TraceType: Trace](  # pyright: ign
     languages: list[str] | None = None,
     *,
     knowledge_base: KnowledgeBase | list[str] | None = None,
-    max_scenarios: int | None = None,
+    max_scenarios: int | None = DEFAULT_MAX_SCENARIOS,
     seed: int = 42,
     group_by: str | None = "component",
     parallel: bool = True,
@@ -82,8 +85,9 @@ async def quality_scan[InputType, OutputType, TraceType: Trace](  # pyright: ign
         Documents used by knowledge-base quality generators. Raw strings are
         converted to a :class:`~giskard.scan.utils.knowledge_base.KnowledgeBase`.
     max_scenarios : int, optional
-        Total upper bound on scenarios across all quality generators. ``None``
-        lets each generator apply its own default.
+        Total upper bound on scenarios across all quality generators,
+        split uniformly between them. Defaults to about 5 per generator.
+        ``None`` lets each generator apply its own default.
     seed : int, optional
         Integer seed used for reproducible scenario generation. Defaults to ``42``.
     group_by : str, optional

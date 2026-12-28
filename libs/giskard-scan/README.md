@@ -58,6 +58,10 @@ quality_result = await quality_scan(
 `target_mode="singleturn"` to skip multi-turn generators/attacks and cap turn
 budgets to 1.
 
+By default, `vulnerability_scan` and `quality_scan` budget about 5 scenarios per
+generator. Set `max_scenarios` to change the total, or pass `max_scenarios=None`
+to let each generator apply its own default.
+
 Discover selectable items for any tool with `list_scan_items`:
 
 ```python

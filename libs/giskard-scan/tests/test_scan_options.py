@@ -1,9 +1,22 @@
 import inspect
+from collections.abc import Callable, Collection
+from typing import Any, override
 
+import numpy as np
 import pytest
-from giskard.scan.quality import quality_scan
+from giskard.checks import Scenario, Trace
+from giskard.scan.catalog import generate_suite
+from giskard.scan.generators.base import (
+    DEFAULT_TARGET_MODE,
+    ScenarioContext,
+    ScenarioGenerator,
+    TargetMode,
+)
+from giskard.scan.quality import DEFAULT_MAX_SCENARIOS as QUALITY_DEFAULT
+from giskard.scan.quality import QUALITY_GENERATORS, quality_scan
 from giskard.scan.types import resolve_scan_options
-from giskard.scan.vulnerability import vulnerability_scan
+from giskard.scan.vulnerability import DEFAULT_MAX_SCENARIOS as VULNERABILITY_DEFAULT
+from giskard.scan.vulnerability import VULNERABILITY_GENERATORS, vulnerability_scan
 
 SHARED_SCAN_PARAMETERS = (
     "max_scenarios",
@@ -16,7 +29,6 @@ SHARED_SCAN_PARAMETERS = (
 )
 
 SHARED_SCAN_DEFAULTS = (
-    "max_scenarios",
     "seed",
     "parallel",
     "max_concurrency",
@@ -94,3 +106,41 @@ def test_scan_entrypoints_require_keyword_only_options_after_languages():
 
     with pytest.raises(TypeError):
         inspect.signature(quality_scan).bind(target, description, languages, ["doc"])
+
+
+@pytest.mark.parametrize(
+    ("scan", "generators", "default"),
+    [
+        (vulnerability_scan, VULNERABILITY_GENERATORS, VULNERABILITY_DEFAULT),
+        (quality_scan, QUALITY_GENERATORS, QUALITY_DEFAULT),
+    ],
+)
+async def test_default_budget_is_about_five_per_generator(
+    scan: Callable[..., object], generators: Collection[object], default: int
+):
+    assert inspect.signature(scan).parameters["max_scenarios"].default == default
+    assert default == 5 * len(generators)
+
+    shares: list[int] = []
+
+    class Recording(ScenarioGenerator):
+        @override
+        async def generate_scenario(
+            self,
+            context: ScenarioContext,
+            max_scenarios: int | None = None,
+            rng: np.random.Generator | None = None,
+            target_mode: TargetMode = DEFAULT_TARGET_MODE,
+        ) -> list[Scenario[Any, Any, Trace[Any, Any]]]:
+            assert max_scenarios is not None
+            shares.append(max_scenarios)
+            return []
+
+    _ = await generate_suite(
+        "agent",
+        generators=[Recording() for _ in generators],
+        max_scenarios=default,
+    )
+
+    assert sum(shares) == default
+    assert sum(shares) / len(shares) == 5
