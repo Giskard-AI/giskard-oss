@@ -214,16 +214,7 @@ jobs:
           git add "$PKG_DIR/pyproject.toml" "uv.lock" "pyproject.toml" libs/*/pyproject.toml
           git commit -m "chore($PACKAGE): bump version to $NEW_VERSION"
 
-      - name: Push version bump
-        if: ${{ github.event.inputs.dry_run == 'false' }}
-        env:
-          APP_TOKEN: ${{ steps.app-token.outputs.token }}
-          REPO: ${{ github.repository }}
-        run: |
-          git remote set-url origin "https://x-access-token:${APP_TOKEN}@github.com/${REPO}.git"
-          git push origin "HEAD:$GITHUB_REF"
-
-      - name: Create tag
+      - name: Push version bump and tag
         if: ${{ github.event.inputs.dry_run == 'false' }}
         env:
           APP_TOKEN: ${{ steps.app-token.outputs.token }}
@@ -232,7 +223,8 @@ jobs:
         run: |
           git remote set-url origin "https://x-access-token:${APP_TOKEN}@github.com/${REPO}.git"
           git tag "$TAG"
-          git push origin "$TAG"
+          # --atomic: a rejected tag must not leave an unreleased bump commit on the branch.
+          git push --atomic origin "HEAD:$GITHUB_REF" "refs/tags/$TAG"
 
 
       - name: Create GitHub Release
