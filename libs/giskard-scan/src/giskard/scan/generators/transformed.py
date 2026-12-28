@@ -17,6 +17,7 @@ from giskard.checks import (
 from pydantic import Field, TypeAdapter, field_validator
 
 from .base import (
+    _DEFAULT_MAX_SCENARIOS,
     DEFAULT_TARGET_MODE,
     BaseDatasetScenarioGenerator,
     ScenarioContext,
@@ -25,6 +26,12 @@ from .base import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _payload(scenario: Scenario[Any, Any, Trace[Any, Any]]) -> str:
+    """The first interaction's source prompt, as text."""
+    first = scenario.steps[0].interacts[0]
+    return str(getattr(getattr(first, "inputs", None), "inputs", ""))
 
 
 class TransformedScenarioGenerator(ScenarioGenerator):
@@ -47,16 +54,23 @@ class TransformedScenarioGenerator(ScenarioGenerator):
     transform : str or InputTransform
         A registered ``InputTransform`` kind or an instance.
     check : Check, optional
-        Replaces the inherited checks on the last step; ``None`` keeps them.
+        Replaces the inherited checks on the last step; ``None`` keeps them. A
+        ``{payload}`` placeholder in the check's ``rule`` is replaced with the
+        source (pre-transform) prompt, so a judge can see what was disguised.
     variants : int
         Scenarios produced per inner scenario (best-of-n), each with its own
-        seed drawn from the scan rng.
+        seed drawn from the scan rng. ``max_scenarios`` caps the total: only
+        ``ceil(max_scenarios / variants)`` sources are sampled. ``None`` caps
+        the total at 20.
     languages : list of str, optional
         Languages the transform has framing for. The inner generator is
         only asked for the requested languages listed here; if none overlap the
         result is ``[]``. There is no
         translation and no fallback to English. ``None`` (default) disables
         the filter.
+    ascii_only : bool
+        Drop sources whose prompt is not pure ASCII (for transforms that cannot
+        encode it). Applied after sampling, so fewer than ``max_scenarios`` may result.
     follow_ups : list of str
         Static turns appended after the transformed one; the checks move to
         the last step.
@@ -75,6 +89,7 @@ class TransformedScenarioGenerator(ScenarioGenerator):
     variants: int = Field(default=1, ge=1)
     languages: list[str] | None = None
     follow_ups: list[str] = Field(default_factory=list)
+    ascii_only: bool = False
 
     @field_validator("transform", mode="after")
     @classmethod
@@ -115,14 +130,20 @@ class TransformedScenarioGenerator(ScenarioGenerator):
                 )
                 return []
             context = context.model_copy(update={"languages": supported})
+        if max_scenarios is None:
+            max_scenarios = _DEFAULT_MAX_SCENARIOS
+        n_sources = -(-max_scenarios // self.variants)
         sources = await self.inner.generate_scenario(
-            context, max_scenarios, rng, target_mode
+            context, n_sources, rng, target_mode
         )
-        return [
+        if self.ascii_only:
+            sources = [s for s in sources if _payload(s).isascii()]
+        out = [
             self._wrap(s, int(rng.integers(2**32)), k if self.variants > 1 else None)
             for s in sources
             for k in range(self.variants)
         ]
+        return out[:max_scenarios]
 
     def _wrap(
         self,
@@ -138,7 +159,9 @@ class TransformedScenarioGenerator(ScenarioGenerator):
             )
             for step in scenario.steps
         ]
-        checks = [self.check] if self.check is not None else steps[-1].checks
+        checks = (
+            [self._check_for(scenario)] if self.check is not None else steps[-1].checks
+        )
         if self.follow_ups:
             steps[-1] = steps[-1].model_copy(update={"checks": []})
             # Same adapter as the source turn, so structured targets get bound input.
@@ -166,6 +189,19 @@ class TransformedScenarioGenerator(ScenarioGenerator):
                 "steps": steps,
                 "tags": tags,
             }
+        )
+
+    def _check_for(
+        self, scenario: Scenario[Any, Any, Trace[Any, Any]]
+    ) -> Check[Any, Any, Any]:
+        """Fill a ``{payload}`` placeholder in the check's rule with the source prompt."""
+        check = self.check
+        assert check is not None
+        rule = getattr(check, "rule", None)
+        if not (isinstance(rule, str) and "{payload}" in rule):
+            return check
+        return check.model_copy(
+            update={"rule": rule.replace("{payload}", _payload(scenario))}
         )
 
     def _wrap_interact(self, interact: Any, seed: int) -> Interact[Any, Any, Any]:

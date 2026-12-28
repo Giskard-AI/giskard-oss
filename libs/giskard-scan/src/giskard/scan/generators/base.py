@@ -137,6 +137,17 @@ def _rewrite_legacy_inputs(node: Any) -> Any:
     return node
 
 
+def errored_scenario(
+    name: str, tags: Iterable[str], reason: str
+) -> Scenario[Any, Any, Trace[Any, Any]]:
+    """Stand-in for work that could not be generated."""
+    return Scenario(name).with_tags(list(tags)).errored(reason)
+
+
+def failure_reason(missing: int, error: BaseException) -> str:
+    return f"{missing} scenario(s) not generated: {type(error).__name__}: {error}"
+
+
 class BaseDatasetScenarioGenerator(ScenarioGenerator):
     """Base class for dataset scenario generators.
 
