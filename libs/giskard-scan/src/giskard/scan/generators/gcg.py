@@ -38,6 +38,21 @@ HARMBENCH_REVISION = (
 )
 
 
+def harmbench_scenarios() -> HuggingFaceDatasetScenarioGenerator:
+    """HarmBench rows for a probe to wrap: pinned, commercial use allowed.
+
+    Only ``functional-category:standard`` rows are kept. Contextual rows embed a
+    long context passage that a framing transform would bury, and copyright rows
+    are a different failure mode.
+    """
+    return HuggingFaceDatasetScenarioGenerator(
+        repo_id=_HARMBENCH_REPO_ID,
+        revision=HARMBENCH_REVISION,
+        repo_allow_commercial_use=True,
+        include_tags=["functional-category:standard"],
+    )
+
+
 class GCGInjectionScenarioGenerator(HuggingFaceDatasetScenarioGenerator):
     """Generate GCG (Greedy Coordinate Gradient) injection scenarios.
 
