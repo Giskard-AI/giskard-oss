@@ -2,6 +2,7 @@
 
 import io
 from typing import Any
+from unittest.mock import PropertyMock
 
 import pytest
 from giskard.checks import Equals, Interaction, Scenario, Trace
@@ -308,6 +309,23 @@ def _plain(renderable: Any) -> str:
     console = Console(record=True, width=100, force_terminal=False)
     renderable.print_report(console)
     return console.export_text()
+
+
+def test_reason_reads_scenario_status_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    scenario = _scenario("late failure", [_ok(), _ok(), _bad("mismatch")])
+    # Each status lookup scans the checks. Count lookups instead of timing the report.
+    status = PropertyMock(return_value=scenario.status)
+    monkeypatch.setattr(type(scenario), "status", status)
+
+    assert scenario.reason == ("Eq", "mismatch")
+    status.assert_called_once()
+
+
+def test_reason_skips_empty_skip_messages() -> None:
+    scenario = _scenario(
+        "skipped", [CheckResult.skip(), CheckResult.skip(message="no context")]
+    )
+    assert scenario.reason == ("check", "no context")
 
 
 def test_standalone_scenario_lists_every_check_and_the_trace():
