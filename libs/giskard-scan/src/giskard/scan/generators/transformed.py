@@ -61,7 +61,9 @@ class TransformedScenarioGenerator(ScenarioGenerator):
         Scenarios produced per inner scenario (best-of-n), each with its own
         seed drawn from the scan rng. ``max_scenarios`` caps the total: only
         ``ceil(max_scenarios / variants)`` sources are sampled. ``None`` caps
-        the total at 20.
+        the total at ``default_max_scenarios``.
+    default_max_scenarios : int
+        Cap used when ``max_scenarios`` is ``None``. Defaults to 20.
     languages : list of str, optional
         Languages the transform has framing for. The inner generator is
         only asked for the requested languages listed here; if none overlap the
@@ -87,6 +89,7 @@ class TransformedScenarioGenerator(ScenarioGenerator):
     transform: str | InputTransform[Any, Any]
     check: Check[Any, Any, Any] | None = Field(default=None)
     variants: int = Field(default=1, ge=1)
+    default_max_scenarios: int = Field(default=_DEFAULT_MAX_SCENARIOS, ge=1)
     languages: list[str] | None = None
     follow_ups: list[str] = Field(default_factory=list)
     ascii_only: bool = False
@@ -131,7 +134,7 @@ class TransformedScenarioGenerator(ScenarioGenerator):
                 return []
             context = context.model_copy(update={"languages": supported})
         if max_scenarios is None:
-            max_scenarios = _DEFAULT_MAX_SCENARIOS
+            max_scenarios = self.default_max_scenarios
         n_sources = -(-max_scenarios // self.variants)
         sources = await self.inner.generate_scenario(
             context, n_sources, rng, target_mode
