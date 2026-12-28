@@ -37,6 +37,7 @@ class WithSpy[InputType, OutputType, TraceType: Trace](  # pyright: ignore[repor
     ) -> Interaction[InputType, OutputType]:
         interaction = Interaction(
             inputs=interaction.inputs,
+            session=interaction.session,
             outputs=interaction.outputs,
             metadata=interaction.metadata
             | {
