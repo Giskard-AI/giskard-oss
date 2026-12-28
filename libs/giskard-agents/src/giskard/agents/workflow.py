@@ -465,10 +465,11 @@ class ChatWorkflow(BaseModel, Generic[OutputType]):
         StepGenerator
             An async generator producing `WorkflowStep` instances.
         """
-        params = GenerationParams(
-            tools=list(self.tools.values()),
-            response_format=self.output_model,
-        )
+        params = GenerationParams(tools=list(self.tools.values()))
+        # Only when given: an omitted output_model keeps the generator's own
+        # response_format, an explicit None clears it.
+        if "output_model" in self.model_fields_set:
+            params.response_format = self.output_model
         init_chat = await self._init_chat()
 
         runner = _StepRunner(self, params, init_chat)
