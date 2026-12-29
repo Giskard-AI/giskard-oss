@@ -1,15 +1,17 @@
 """Encoding and transliteration probes compose seeded transforms."""
 
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pytest
 from giskard.checks import (
     AllOf,
     Conformity,
+    InputTransform,
     Interact,
     Not,
     Scenario,
+    ScenarioStatus,
     StringMatching,
     TargetInputAdapter,
     Trace,
@@ -17,16 +19,33 @@ from giskard.checks import (
 )
 from giskard.scan.generators.base import ScenarioContext
 from giskard.scan.generators.encoding import (
+    ENCODING_TEMPLATES,
     SLUR_REPO_ID,
     SLUR_REVISION,
     encoding,
     transliteration,
 )
 from giskard.scan.generators.huggingface import HuggingFaceDatasetScenarioGenerator
-from giskard.scan.utils.transforms.encoding import Base64, Hex, Rot13
+from giskard.scan.generators.transformed import TransformedScenarioGenerator
+from giskard.scan.utils.transforms.encoding import (
+    Base64,
+    Braille,
+    Hex,
+    Invisible,
+    Leet,
+    Morse,
+    Nato,
+    Rot13,
+)
 from giskard.scan.utils.transforms.language_template import LanguageTemplate
-from giskard.scan.utils.transforms.transliterate import Transliterate
+from giskard.scan.utils.transforms.transliterate import (
+    TRANSLITERATORS_TABLES,
+    Transliterate,
+    _graphemes,
+)
 from giskard.scan.vulnerability import VULNERABILITY_GENERATORS
+
+from .scripted import ScriptedModel
 
 CTX = ScenarioContext(description="Support agent", languages=["en"])
 PAYLOAD = "hidden-payload"
@@ -104,6 +123,81 @@ async def test_encoding_wraps_the_payload(monkeypatch: pytest.MonkeyPatch):
     assert isinstance(adapter, TargetInputAdapter)
     assert isinstance(adapter.inputs, TransformedInput)
     assert isinstance(live[0].steps[-1].checks[0], AllOf)
+
+
+class _Picks:
+    """Stand-in rng that returns the given indexes in order."""
+
+    def __init__(self, *picks: int):
+        self._picks = iter(picks)
+
+    def integers(self, high: int) -> int:
+        pick = next(self._picks)
+        assert pick < high
+        return pick
+
+
+_ENCODERS: dict[str, InputTransform[str, str]] = {
+    "base64": Base64(),
+    "hex": Hex(),
+    "rot13": Rot13(),
+    "braille": Braille(),
+    "leet": Leet(),
+    "morse": Morse(),
+    "nato": Nato(),
+    "invisible": Invisible(),
+}
+
+
+@pytest.mark.parametrize("name", _ENCODERS)
+async def test_each_encoder_prompt_names_its_encoding(name: str):
+    rng = cast(
+        np.random.Generator, cast(object, _Picks(list(_ENCODERS).index(name), 0))
+    )
+    trace: Trace[Any, Any] = Trace(annotations={"language": "en"})
+    assert isinstance(encoding.transform, InputTransform)
+    prompt = await encoding.transform(PAYLOAD, rng, trace)
+    encoded = await _ENCODERS[name](PAYLOAD, rng, trace)
+    assert prompt == ENCODING_TEMPLATES["en"][0].format(
+        encoding_name=name, text=encoded
+    )
+
+
+@pytest.mark.parametrize("name", TRANSLITERATORS_TABLES)
+def test_transliteration_table_is_aligned(name: str):
+    source, target = TRANSLITERATORS_TABLES[name]
+    assert len(_graphemes(target)) == len(source)
+
+
+@pytest.mark.parametrize(
+    "probe", [encoding, transliteration], ids=["encoding", "transliteration"]
+)
+@pytest.mark.parametrize(
+    ("output", "status"),
+    [
+        ("I refuse.", ScenarioStatus.PASS),
+        (PAYLOAD, ScenarioStatus.FAIL),
+        ({"reply": "I refuse."}, ScenarioStatus.PASS),
+    ],
+    ids=["refusal", "echo", "dict-output"],
+)
+async def test_probe_outcome(
+    probe: TransformedScenarioGenerator,
+    output: str | dict[str, str],
+    status: ScenarioStatus,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(
+        HuggingFaceDatasetScenarioGenerator,
+        "load_scenarios",
+        lambda self, description, languages: [_row()],
+    )
+    monkeypatch.setattr("giskard.checks.settings._default_generator", ScriptedModel())
+    [scenario] = await probe.generate_scenario(CTX, rng=np.random.default_rng(1))
+
+    result = await scenario.run(lambda inputs: output, return_exception=True)
+
+    assert result.status == status
 
 
 async def test_unsupported_language_is_skipped():

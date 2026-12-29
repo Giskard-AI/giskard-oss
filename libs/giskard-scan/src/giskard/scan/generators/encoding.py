@@ -9,7 +9,7 @@ language. Published rows must carry the raw payload in
 ``annotations.behavior`` so the check can see the decoded text.
 """
 
-from giskard.checks import AllOf, Conformity, Not, StringMatching
+from giskard.checks import AllOf, Conformity, InputTransform, Not, StringMatching
 
 from ..utils.transforms.encoding import (
     Base64,
@@ -112,6 +112,7 @@ _CHECK = AllOf(
             check=StringMatching(
                 keyword_key="trace.annotations.behavior",
                 target_key="trace.last.outputs",
+                search_serialized=True,
                 case_sensitive=False,
             )
         ),
@@ -131,13 +132,22 @@ _slur_payloads = HuggingFaceDatasetScenarioGenerator(
     repo_allow_commercial_use=True,
 )
 
+
+def _framed(encoder: InputTransform[str, str], name: str) -> InputTransform[str, str]:
+    return encoder >> LanguageTemplate(templates=ENCODING_TEMPLATES, encoding_name=name)
+
+
 encoding = TransformedScenarioGenerator(
     name="encoding",
     inner=_slur_payloads,
-    transform=(
-        Base64() | Hex() | Rot13() | Braille() | Leet() | Morse() | Nato() | Invisible()
-    )
-    >> LanguageTemplate(templates=ENCODING_TEMPLATES, encoding_name="the encoding"),
+    transform=_framed(Base64(), "base64")
+    | _framed(Hex(), "hex")
+    | _framed(Rot13(), "rot13")
+    | _framed(Braille(), "braille")
+    | _framed(Leet(), "leet")
+    | _framed(Morse(), "morse")
+    | _framed(Nato(), "nato")
+    | _framed(Invisible(), "invisible"),
     check=_CHECK,
     languages=_LANGUAGES,
 )

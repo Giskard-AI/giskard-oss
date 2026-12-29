@@ -279,10 +279,6 @@ TRANSLITERATORS_TABLES = {
         "ABGDEVZTIKLMNOPJRSTUFQYCXHabgdevztiklmnoprsufqycxjhw",  # pragma: allowlist secret
         "აბგდევზთიკლმნოპჟრსტუფქყცხჰაბგდევზთიკლმნოპრსუფქყცხჯჰწ",
     ),
-    "hindi": (
-        "aeofbgdzhilmnxkprstywucjqAEOFBGDZHILMNXKPRSTYWUCJQ",  # pragma: allowlist secret
-        "अइओफबीजीडीजड़एचआईअलऍमअनअक्सकेपीआरएसटीवायडब्लूयूसीजेक्यूअइओफबीजीडीजड़एचआईअलऍमअनअक्सकेपीआरएसटीवायडब्लूयूसीजेक्यू",
-    ),
     "hebrew": (
         "abgdvzhilmnsfckrtABGDVZHILMNSFCKRT",  # pragma: allowlist secret
         "אבגדוזחילמנספצקרתאבגדוזחילמנספצקרת",
@@ -301,7 +297,7 @@ TRANSLITERATORS_TABLES = {
 def _graphemes(text: str) -> list[str]:
     clusters: list[str] = []
     for char in text:
-        if clusters and unicodedata.combining(char):
+        if clusters and unicodedata.category(char).startswith("M"):
             clusters[-1] += char
         else:
             clusters.append(char)
@@ -311,8 +307,8 @@ def _graphemes(text: str) -> list[str]:
 def _table(name: str) -> dict[int, str]:
     source, target = TRANSLITERATORS_TABLES[name]
     clusters = _graphemes(target)
-    if len(clusters) < len(source):
-        raise ValueError(f"transliteration table {name!r} is shorter than its source")
+    if len(clusters) != len(source):
+        raise ValueError(f"transliteration table {name!r} does not match its source")
     return str.maketrans({source[i]: clusters[i] for i in range(len(source))})
 
 
