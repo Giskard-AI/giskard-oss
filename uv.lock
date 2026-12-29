@@ -1589,7 +1589,7 @@ test = [
 
 [[package]]
 name = "giskard-agents"
-version = "1.1.0"
+version = "1.2.0b1"
 source = { editable = "libs/giskard-agents" }
 dependencies = [
     { name = "giskard-core" },
