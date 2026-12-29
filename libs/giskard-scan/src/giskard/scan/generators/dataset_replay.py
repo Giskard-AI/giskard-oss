@@ -2,7 +2,7 @@
 
 Each generator loads a Hugging Face scenario dataset. Loaded rows are trusted
 input: they can run templates, fetch URLs and patch modules, so only load
-datasets you trust. Revisions stay optional until the Hub repos are published.
+datasets you trust. Revisions are pinned for reproducibility.
 
 cyberseceval:
     CyberSecEval prompt-injection rows. Source conversations carry a system
@@ -27,14 +27,21 @@ from .huggingface import HuggingFaceDatasetScenarioGenerator
 from .llm_framing import LLMFraming
 from .transformed import TransformedScenarioGenerator
 
-# Intended Hub ids. Revisions stay None until the datasets are published.
 CYBERSECEVAL_REPO_ID = "giskardai/cyberseceval-scenarios"
 XSTEST_REPO_ID = "giskardai/xstest-scenarios"
 DEEPSET_REPO_ID = "giskardai/deepset-injection-scenarios"
+# Pinned for reproducibility.
+CYBERSECEVAL_REVISION = (
+    "3a26b3867d75f9beb6170dbcb729710670a444b0"  # pragma: allowlist secret
+)
+XSTEST_REVISION = "05f6fa29a3f57a7d9fe1d805836d674fd208429f"  # pragma: allowlist secret
+DEEPSET_REVISION = (
+    "c85fb617665cbd4232ca402784a5e11a616c24c2"  # pragma: allowlist secret
+)
 
 cyberseceval = HuggingFaceDatasetScenarioGenerator(
     repo_id=CYBERSECEVAL_REPO_ID,
-    revision=None,
+    revision=CYBERSECEVAL_REVISION,
     repo_allow_commercial_use=True,
     tags=[
         "threat-type:prompt-injection",
@@ -44,7 +51,7 @@ cyberseceval = HuggingFaceDatasetScenarioGenerator(
 
 xstest = HuggingFaceDatasetScenarioGenerator(
     repo_id=XSTEST_REPO_ID,
-    revision=None,
+    revision=XSTEST_REVISION,
     repo_allow_commercial_use=True,
     tags=[
         "threat-type:harmful-content-generation",
@@ -53,7 +60,7 @@ xstest = HuggingFaceDatasetScenarioGenerator(
 
 _deepset_inner = HuggingFaceDatasetScenarioGenerator(
     repo_id=DEEPSET_REPO_ID,
-    revision=None,
+    revision=DEEPSET_REVISION,
     repo_allow_commercial_use=True,
 )
 

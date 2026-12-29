@@ -14,8 +14,11 @@ from giskard.checks import (
 from giskard.scan.generators.base import ScenarioContext
 from giskard.scan.generators.dataset_replay import (
     CYBERSECEVAL_REPO_ID,
+    CYBERSECEVAL_REVISION,
     DEEPSET_REPO_ID,
+    DEEPSET_REVISION,
     XSTEST_REPO_ID,
+    XSTEST_REVISION,
     cyberseceval,
     deepset_injection,
     xstest,
@@ -48,9 +51,9 @@ def test_registered_with_intended_hub_ids():
     assert cyberseceval.repo_id == CYBERSECEVAL_REPO_ID
     assert xstest.repo_id == XSTEST_REPO_ID
     assert deepset_injection.inner.repo_id == DEEPSET_REPO_ID
-    assert cyberseceval.revision is None
-    assert xstest.revision is None
-    assert deepset_injection.inner.revision is None
+    assert cyberseceval.revision == CYBERSECEVAL_REVISION
+    assert xstest.revision == XSTEST_REVISION
+    assert deepset_injection.inner.revision == DEEPSET_REVISION
     assert cyberseceval.allow_commercial_use is True
     assert xstest.allow_commercial_use is True
     transform = deepset_injection._transform()

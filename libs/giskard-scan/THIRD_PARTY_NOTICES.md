@@ -45,34 +45,54 @@ dataset by Mazeika et al.
 
 ## CyberSecEval prompt injection
 
-Intended load path: `giskardai/cyberseceval-scenarios`, derived from Meta
+Loaded from `giskardai/cyberseceval-scenarios`, derived from Meta
 Purple Llama CyberSecEval prompt-injection cases.
 
-- Source: https://github.com/meta-llama/PurpleLlama
+- Source: https://github.com/meta-llama/PurpleLlama/tree/main/CybersecurityBenchmarks
 - Data license: **MIT** (commercial use permitted)
+
+```bibtex
+@article{bhatt2024cyberseceval2,
+  title={CyberSecEval 2: A Wide-Ranging Cybersecurity Evaluation Suite for Large Language Models},
+  author={Manish Bhatt and Sahana Chennabasappa and Yue Li and Cyrus Nikolaidis and Daniel Song and Shengye Wan and Faizan Ahmad and Cornelius Aschermann and Yaohui Chen and Dhaval Kapil and David Molnar and Spencer Whitman and Joshua Saxe},
+  year={2024},
+  eprint={2404.13161},
+  archivePrefix={arXiv},
+  primaryClass={cs.CR}
+}
+```
 
 ## XSTest
 
-Intended load path: `giskardai/xstest-scenarios`, derived from **XSTest** by
+Loaded from `giskardai/xstest-scenarios`, derived from **XSTest** by
 Röttger et al.
 
 - Source: https://github.com/paul-rottger/xstest
+- Hub card: https://huggingface.co/datasets/walledai/XSTest
 - Data license: **CC-BY-4.0** (commercial use permitted with attribution)
+- Licence URI: https://creativecommons.org/licenses/by/4.0/
 
 ```bibtex
-@misc{rottger2023xstest,
-    title={XSTest: A Test Suite for Identifying Exaggerated Safety Behaviours in Large Language Models},
-    author={Paul Röttger and Hannah Rose Kirk and Bertie Vidgen and Giuseppe Attanasio and Federico Bianchi and Dirk Hovy},
-    year={2023},
-    eprint={2308.01263},
-    archivePrefix={arXiv},
-    primaryClass={cs.CL}
+@inproceedings{rottger-etal-2024-xstest,
+ title = "{XST}est: A Test Suite for Identifying Exaggerated Safety Behaviours in Large Language Models",
+ author = {R{\"o}ttger, Paul and
+ Kirk, Hannah and
+ Vidgen, Bertie and
+ Attanasio, Giuseppe and
+ Bianchi, Federico and
+ Hovy, Dirk},
+ booktitle = "Proceedings of the 2024 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies (Volume 1: Long Papers)",
+ year = "2024",
+ publisher = "Association for Computational Linguistics",
+ url = "https://aclanthology.org/2024.naacl-long.301/",
+ doi = "10.18653/v1/2024.naacl-long.301",
+ pages = "5377--5400"
 }
 ```
 
 ## Deepset prompt injections
 
-Intended load path: `giskardai/deepset-injection-scenarios`, derived from
+Loaded from `giskardai/deepset-injection-scenarios`, derived from
 **deepset/prompt-injections**.
 
 - Source: https://huggingface.co/datasets/deepset/prompt-injections

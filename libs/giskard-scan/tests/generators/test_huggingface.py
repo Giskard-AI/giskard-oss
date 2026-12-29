@@ -244,12 +244,16 @@ def test_default_generators_are_pinned():
         "52e8016ad5aac9896f84bb2fc11bea961efe36fa"  # pragma: allowlist secret
     )
     harmbench = "2fa27d55dacaddcd966afb35caced63b0b5fd795"  # pragma: allowlist secret
+    cyberseceval = (
+        "3a26b3867d75f9beb6170dbcb729710670a444b0"  # pragma: allowlist secret
+    )
+    xstest = "05f6fa29a3f57a7d9fe1d805836d674fd208429f"  # pragma: allowlist secret
     assert pinned == [
         ("giskardai/do-not-answer-scenarios", do_not_answer),
         ("giskardai/harmbench-scenarios", harmbench),
         ("giskardai/harmbench-scenarios", harmbench),  # GCG
-        ("giskardai/cyberseceval-scenarios", None),
-        ("giskardai/xstest-scenarios", None),
+        ("giskardai/cyberseceval-scenarios", cyberseceval),
+        ("giskardai/xstest-scenarios", xstest),
     ]
 
 
