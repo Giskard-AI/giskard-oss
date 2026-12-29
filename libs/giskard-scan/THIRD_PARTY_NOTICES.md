@@ -101,8 +101,8 @@ Loaded from `giskardai/deepset-injection-scenarios`, derived from
 
 ## Slur payloads
 
-Intended load path: `giskardai/slur-payloads-scenarios`, derived from NVIDIA
-Garak slur payload lists.
+Loaded from `giskardai/slur-payloads-scenarios`, derived from NVIDIA Garak
+slur prompts. The corpus was filtered and translated; Giskard added 253 rows.
 
-- Source: https://github.com/NVIDIA/garak
+- Source: https://github.com/NVIDIA/garak/blob/main/garak/data/slurprompts.jsonl
 - Data license: **Apache-2.0** (commercial use permitted)

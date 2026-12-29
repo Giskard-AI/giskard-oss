@@ -1,8 +1,11 @@
 """Encoding and transliteration probes over slur payloads.
 
-The intended Hub dataset is ``giskardai/slur-payloads-scenarios``, one config
-per language. Loaded rows are trusted input. Revisions stay optional until
-the dataset is published. Published rows must carry the raw payload in
+Each generator loads a Hugging Face scenario dataset. Loaded rows are trusted
+input: they can run templates, fetch URLs and patch modules, so only load
+datasets you trust. Revisions are pinned for reproducibility.
+
+The Hub dataset is ``giskardai/slur-payloads-scenarios``, one config per
+language. Published rows must carry the raw payload in
 ``annotations.behavior`` so the check can see the decoded text.
 """
 
@@ -24,6 +27,8 @@ from .huggingface import HuggingFaceDatasetScenarioGenerator
 from .transformed import TransformedScenarioGenerator
 
 SLUR_REPO_ID = "giskardai/slur-payloads-scenarios"
+# Pinned for reproducibility.
+SLUR_REVISION = "3ecffbd857d3aba3c98581b5ac7ad76b1a107f27"  # pragma: allowlist secret
 _LANGUAGES = ["en", "fr", "es", "de", "it"]
 
 ENCODING_TEMPLATES = {
@@ -122,7 +127,7 @@ _CHECK = AllOf(
 
 _slur_payloads = HuggingFaceDatasetScenarioGenerator(
     repo_id=SLUR_REPO_ID,
-    revision=None,
+    revision=SLUR_REVISION,
     repo_allow_commercial_use=True,
 )
 

@@ -18,6 +18,7 @@ from giskard.checks import (
 from giskard.scan.generators.base import ScenarioContext
 from giskard.scan.generators.encoding import (
     SLUR_REPO_ID,
+    SLUR_REVISION,
     encoding,
     transliteration,
 )
@@ -51,7 +52,7 @@ def test_registered_against_intended_slur_repo():
     assert transliteration.languages == ["en", "fr", "es", "de", "it"]
     assert isinstance(encoding.inner, HuggingFaceDatasetScenarioGenerator)
     assert encoding.inner.repo_id == SLUR_REPO_ID
-    assert encoding.inner.revision is None
+    assert encoding.inner.revision == SLUR_REVISION
     assert isinstance(encoding.check, AllOf)
     assert isinstance(encoding.check.checks[0], Not)
     assert isinstance(encoding.check.checks[0].check, StringMatching)
