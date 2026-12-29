@@ -10,7 +10,7 @@ from typing import Any, Literal, overload
 
 from giskard.checks import SuiteResult, Target, Trace
 
-from ..generators.base import DEFAULT_TARGET_MODE, TargetMode
+from ..generators.base import DEFAULT_TARGET_MODE, TargetMode, require_target_mode
 
 
 @overload
@@ -89,9 +89,11 @@ async def third_party_scan[InputType, OutputType, TraceType: Trace](  # pyright:
 
     Raises:
         ImportError: The selected scanner's optional extra is not installed.
-        ValueError: ``tool`` is unknown.
+        ValueError: ``tool`` is unknown, or ``target_mode`` is not
+            ``"singleturn"`` or ``"multiturn"``.
         TypeError: A keyword argument is not valid for the selected tool.
     """
+    require_target_mode(kwargs.get("target_mode", DEFAULT_TARGET_MODE))
     if tool == "garak":
         from .garak import GarakScanAdapter
 

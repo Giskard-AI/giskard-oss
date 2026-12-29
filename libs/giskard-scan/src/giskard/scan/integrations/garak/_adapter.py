@@ -23,7 +23,7 @@ from giskard.checks import (
     get_default_generator,
 )
 
-from ...generators.base import DEFAULT_TARGET_MODE, TargetMode
+from ...generators.base import DEFAULT_TARGET_MODE, TargetMode, require_target_mode
 from .._shared import reject_unexpected_kwargs
 
 if TYPE_CHECKING:
@@ -534,6 +534,11 @@ class GarakScanAdapter:
         target: Target[InputType, OutputType, TraceType],
         **kwargs: Any,
     ) -> SuiteResult:
+        probes_arg = kwargs.pop("probes", None)
+        target_mode: TargetMode = kwargs.pop("target_mode", DEFAULT_TARGET_MODE)
+        reject_unexpected_kwargs("garak", kwargs)
+        require_target_mode(target_mode)
+
         _require_garak()
         from garak.probes.base import IterativeProbe
 
@@ -541,9 +546,7 @@ class GarakScanAdapter:
         # instantiation time (see _configure_garak).
         _configure_garak()
 
-        probes, skipped_probes = _resolve_probes(kwargs.pop("probes", None))
-        target_mode: TargetMode = kwargs.pop("target_mode", DEFAULT_TARGET_MODE)
-        reject_unexpected_kwargs("garak", kwargs)
+        probes, skipped_probes = _resolve_probes(probes_arg)
 
         if target_mode == "singleturn":
             probes = [

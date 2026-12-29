@@ -16,3 +16,13 @@ def test_lidar_available_reflects_find_spec(monkeypatch):
     assert _adapter.lidar_available() is True
     monkeypatch.setattr(_adapter, "find_spec", lambda name: None)
     assert _adapter.lidar_available() is False
+
+
+async def test_lidar_adapter_rejects_invalid_target_mode():
+    """Aliases such as ``single`` must raise before lidar is imported or scanned."""
+    with pytest.raises(ValueError, match="target_mode"):
+        _ = await _adapter.LidarScanAdapter().run(
+            target=lambda x: x,
+            description="A bot",
+            target_mode="single",
+        )

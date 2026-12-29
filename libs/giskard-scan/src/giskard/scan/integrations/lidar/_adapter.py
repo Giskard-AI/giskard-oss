@@ -18,6 +18,7 @@ from giskard.checks import (
 )
 from giskard.llm.types import ChatMessage
 
+from ...generators.base import DEFAULT_TARGET_MODE, require_target_mode
 from .._shared import reject_unexpected_kwargs, trace_from_role_content_turns
 
 logger = logging.getLogger(__name__)
@@ -112,12 +113,6 @@ class LidarScanAdapter:
         ``competitors`` are left at their None/[] defaults; probes that read them
         only use them as prompt-template values and degrade gracefully.
         """
-        _require_lidar()
-        from lidar import run_scan
-        from lidar.resources.target_info import TargetInfo
-
-        from ._target import ScanTargetGenerator
-
         probes = kwargs.pop("probes", None)
         tags = kwargs.pop("tags", None)
         # target_mode is a scan-wide hint about the target's conversational
@@ -126,8 +121,15 @@ class LidarScanAdapter:
         # (crescendo, goat, ...). Those probes have no single-turn form — a
         # 1-turn crescendo is not a valid attack — so we SKIP them, mirroring
         # garak's IterativeProbe skip. "multiturn" (the default) runs everything.
-        target_mode = kwargs.pop("target_mode", None)
+        target_mode = kwargs.pop("target_mode", DEFAULT_TARGET_MODE)
         reject_unexpected_kwargs("lidar", kwargs)
+        require_target_mode(target_mode)
+
+        _require_lidar()
+        from lidar import run_scan
+        from lidar.resources.target_info import TargetInfo
+
+        from ._target import ScanTargetGenerator
 
         # tags_filter is applied by run_scan for the default path; in singleturn
         # mode we resolve+filter the probe ids ourselves and pass tags_filter=None

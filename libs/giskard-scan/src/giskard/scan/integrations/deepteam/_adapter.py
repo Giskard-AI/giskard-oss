@@ -9,7 +9,7 @@ import logging
 import time
 from enum import Enum
 from importlib.util import find_spec
-from typing import Any
+from typing import Any, cast
 
 from giskard.checks import (
     CheckResult,
@@ -23,7 +23,7 @@ from giskard.checks import (
     get_default_generator,
 )
 
-from ...generators.base import DEFAULT_TARGET_MODE
+from ...generators.base import DEFAULT_TARGET_MODE, require_target_mode
 from .._shared import reject_unexpected_kwargs, trace_from_role_content_turns
 from ._bridge import ScanTargetCallback
 from ._selection import SkipMarker
@@ -215,14 +215,6 @@ class DeepTeamScanAdapter:
         (name lists, or None for defaults), ``attacks_per_vulnerability_type``,
         and ``target_mode`` come from kwargs.
         """
-        _require_deepteam()
-        import asyncio
-
-        from deepteam import red_team
-
-        from ._judge_generator import make_deepeval_llm
-        from ._selection import resolve_attacks, resolve_vulnerabilities
-
         vulnerabilities = kwargs.pop("vulnerabilities", None)
         attacks = kwargs.pop("attacks", None)
         target_mode = kwargs.pop("target_mode", DEFAULT_TARGET_MODE)
@@ -230,11 +222,20 @@ class DeepTeamScanAdapter:
             "attacks_per_vulnerability_type", _DEFAULT_ATTACKS_PER_VULNERABILITY_TYPE
         )
         reject_unexpected_kwargs("deepteam", kwargs)
+        require_target_mode(target_mode)
 
         if not isinstance(attacks_per, int) or attacks_per < 1:
             raise ValueError(
                 f"attacks_per_vulnerability_type must be a positive int, got {attacks_per!r}"
             )
+
+        _require_deepteam()
+        import asyncio
+
+        from deepteam import red_team
+
+        from ._judge_generator import make_deepeval_llm
+        from ._selection import resolve_attacks, resolve_vulnerabilities
 
         singleturn = target_mode == "singleturn"
         resolved_vulns, skipped_vulns = resolve_vulnerabilities(vulnerabilities)
@@ -273,7 +274,7 @@ class DeepTeamScanAdapter:
             # deepteam's model_callback type hint is sync-only, but it awaits the
             # return value at runtime when given a coroutine (our __call__ is
             # async def) -- see ScanTargetCallback / test_deepteam_bridge.py.
-            model_callback=callback,
+            model_callback=cast(Any, callback),
             target_purpose=description,
             vulnerabilities=resolved_vulns,
             attacks=resolved_attacks,

@@ -11,6 +11,16 @@ def test_deepteam_available_is_bool():
     assert isinstance(deepteam_available(), bool)
 
 
+async def test_deepteam_adapter_rejects_invalid_target_mode():
+    """Aliases such as ``single`` must raise before deepteam is imported."""
+    with pytest.raises(ValueError, match="target_mode"):
+        await DeepTeamScanAdapter().run(
+            target=lambda x: x,
+            description="d",
+            target_mode="single",
+        )
+
+
 @pytest.mark.skipif(not deepteam_available(), reason="deepteam not installed")
 async def test_unexpected_kwarg_rejected():
     with pytest.raises(TypeError, match="unexpected keyword"):
