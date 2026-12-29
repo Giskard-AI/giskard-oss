@@ -55,6 +55,30 @@ async def test_garak_adapter_run_raises_import_error_when_garak_absent(
         await GarakScanAdapter().run(target=lambda p: "ok")
 
 
+async def test_garak_adapter_rejects_invalid_target_mode() -> None:
+    """Aliases such as ``single`` must raise before garak is imported or probes run."""
+    from giskard.scan.integrations.garak import GarakScanAdapter
+
+    with pytest.raises(ValueError, match="target_mode"):
+        await GarakScanAdapter().run(
+            target=lambda p: "ok",
+            target_mode="single",
+        )
+
+
+async def test_third_party_scan_rejects_invalid_target_mode() -> None:
+    """The public third-party entry point rejects aliases before adapter dispatch."""
+    from giskard.scan.integrations import third_party_scan
+
+    with pytest.raises(ValueError, match="target_mode"):
+        await third_party_scan(  # pyright: ignore[reportCallIssue]
+            target=lambda p: "ok",
+            tool="garak",
+            description="A test agent",
+            target_mode="single",  # pyright: ignore[reportArgumentType]
+        )
+
+
 def _lib_conftest_namespace() -> tuple[tuple[str, ...], list[str]]:
     """Execute the lib-root conftest in isolation, returning (extras, ignore globs).
 

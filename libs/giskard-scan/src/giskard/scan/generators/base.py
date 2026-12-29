@@ -119,10 +119,10 @@ _TARGET_MODES: tuple[TargetMode, TargetMode] = ("singleturn", "multiturn")
 def require_target_mode(target_mode: object) -> None:
     """Reject conversation modes other than ``singleturn`` and ``multiturn``.
 
-    ``TargetMode`` is a typing alias only, so public scan entry points must
-    check the value at runtime. Generators treat any value other than
-    ``"singleturn"`` as multiturn, which would otherwise accept aliases such
-    as ``"single"``.
+    ``TargetMode`` is a typing alias only, so public scan entry points and
+    third-party adapters must check the value at runtime. Generators and
+    adapters treat any value other than ``"singleturn"`` as multiturn, which
+    would otherwise accept aliases such as ``"single"``.
     """
     if target_mode not in _TARGET_MODES:
         raise ValueError(
