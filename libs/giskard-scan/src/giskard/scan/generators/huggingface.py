@@ -32,6 +32,8 @@ _HUB_LOAD_ERRORS = (
     httpx.ProxyError,
     _hf_httpx.NetworkError,
     _hf_httpx.ProxyError,
+    httpx.TimeoutException,
+    _hf_httpx.TimeoutException,
     HfHubHTTPError,
 )
 

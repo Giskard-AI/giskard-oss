@@ -477,6 +477,14 @@ async def test_unloadable_dataset_is_errored_and_warns(monkeypatch, caplog, exc)
     assert "Could not load Hugging Face dataset" in caplog.text
 
 
+async def test_hub_timeout_is_errored(monkeypatch):
+    monkeypatch.setattr(hf_mod, "hf_hub_download", _raises(httpx.ReadTimeout("slow")))
+    gen = _make_gen()
+    [scenario] = await gen.generate_scenario(_context(languages=["en"]))
+    assert scenario.declared_outcome
+    assert scenario.declared_outcome.status == "errored"
+
+
 async def test_invalid_repo_id_still_raises():
     gen = HuggingFaceDatasetScenarioGenerator(repo_id="not a repo id")
     with pytest.raises(HFValidationError):
