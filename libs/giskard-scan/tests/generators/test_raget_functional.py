@@ -74,6 +74,8 @@ async def test_raget_probe_on_a_fixed_sample(probe: ScenarioGenerator):
         return WRONG
 
     result = await scenario.run(target)
-    assert seen and seen[0].strip()
+    # The rewrite probes call a model during run; its errors are stored on the steps.
+    errors = [step.error.summary() for step in result.steps if step.error]
+    assert seen and seen[0].strip(), errors
     assert scenario.annotations["expected_answer"] == expected
     assert result.status.value == "fail"
