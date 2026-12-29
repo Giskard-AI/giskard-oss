@@ -120,7 +120,8 @@ class HuggingFaceDatasetScenarioGenerator(BaseDatasetScenarioGenerator):
     each subset's ``data_files`` against the repo file list, so a language may
     span several files. For each requested language the dataset provides, the
     matching files are downloaded and their scenarios concatenated. Requested
-    languages with no matching subset are reported as one skipped scenario. A Hub
+    languages with no matching subset are reported as one skipped scenario.
+    ``languages=None`` loads every subset on the dataset card. A Hub
     outage is reported as an errored scenario.
 
     Loaded scenarios are trusted input: they can run templates, fetch URLs and
@@ -151,7 +152,7 @@ class HuggingFaceDatasetScenarioGenerator(BaseDatasetScenarioGenerator):
 
     @override
     def load_scenarios(
-        self, description: str, languages: list[str]
+        self, description: str, languages: list[str] | None
     ) -> list[Scenario[Any, Any, Trace[Any, Any]]]:
         try:
             subsets = _language_subsets(self.repo_id, self.revision)
@@ -160,7 +161,8 @@ class HuggingFaceDatasetScenarioGenerator(BaseDatasetScenarioGenerator):
                 raise
             return [_not_loaded(self.repo_id, exc).with_tags(list(self.tags))]
 
-        compatible = [language for language in languages if language in subsets]
+        requested = list(subsets) if languages is None else languages
+        compatible = [language for language in requested if language in subsets]
 
         scenarios: list[Scenario[Any, Any, Trace[Any, Any]]] = []
         try:
@@ -186,7 +188,9 @@ class HuggingFaceDatasetScenarioGenerator(BaseDatasetScenarioGenerator):
                 raise
             scenarios.append(_not_loaded(self.repo_id, exc).with_tags(list(self.tags)))
 
-        if unsupported := [lang for lang in languages if lang not in subsets]:
+        if languages is not None and (
+            unsupported := [lang for lang in languages if lang not in subsets]
+        ):
             scenarios.append(
                 skipped_scenario(
                     f"{self.source_name} - unsupported language",

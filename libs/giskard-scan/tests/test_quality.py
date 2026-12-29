@@ -458,7 +458,7 @@ async def test_quality_scan_allowlists_caller_controlled_telemetry_values(
     await quality_scan(
         target=lambda inputs: inputs,
         description="description",
-        languages=[],
+        languages=["en"],
         knowledge_base=None,
         max_scenarios=0,
         target_mode="multiturn",
@@ -514,7 +514,7 @@ async def test_quality_scan_finishes_telemetry_when_scan_raises(
             await quality_scan(
                 target=lambda inputs: inputs,
                 description="description",
-                languages=[],
+                languages=["en"],
             )
 
     assert [event for event, _ in events] == [
