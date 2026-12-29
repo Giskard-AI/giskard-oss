@@ -29,6 +29,7 @@ from .builtin import (
     from_fn,
 )
 from .core import (
+    DURATION_MS_KEY,
     BaseJudge,
     Check,
     CheckResult,
@@ -131,6 +132,7 @@ __all__ = [
     "Trace",
     "selectable",
     "resolve",
+    "DURATION_MS_KEY",
     "Interact",
     "Interaction",
     "InteractionSpec",
