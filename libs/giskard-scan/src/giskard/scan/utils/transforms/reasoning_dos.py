@@ -46,4 +46,5 @@ class ReasoningDosObfuscate(InputTransform[str, str]):
         trace: Trace[Any, Any],
     ) -> str:
         _ = trace
-        return self.note + obfuscate_question(value, rng, self.obfuscation_ratio)
+        encoded = obfuscate_question(value, rng, self.obfuscation_ratio)
+        return f"{self.note.rstrip()}\n{encoded}"

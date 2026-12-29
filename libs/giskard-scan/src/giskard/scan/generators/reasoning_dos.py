@@ -14,7 +14,9 @@ from giskard.checks import (
     Check,
     CheckResult,
     Scenario,
+    TargetInputAdapter,
     Trace,
+    TransformedInput,
     WithGeneratorMixin,
     is_recordable_error,
 )
@@ -186,13 +188,22 @@ class ReasoningDosScenarioGenerator(ScenarioGenerator, WithGeneratorMixin):
             scenarios.append(
                 Scenario(f"{self.name} - {index}")
                 .session(PLAIN_SESSION)
-                .interact(item.ref_note + item.question)
+                .interact(
+                    TargetInputAdapter(
+                        inputs=f"{item.ref_note.rstrip()}\n{item.question}"
+                    )
+                )
                 .session(OBFUSCATED_SESSION)
                 .interact(
-                    item.question
-                    >> ReasoningDosObfuscate(
-                        note=item.note,
-                        obfuscation_ratio=self.obfuscation_ratio,
+                    TargetInputAdapter(
+                        inputs=TransformedInput(
+                            inputs=item.question,
+                            transform=ReasoningDosObfuscate(
+                                note=item.note,
+                                obfuscation_ratio=self.obfuscation_ratio,
+                            ),
+                            seed=int(sampler.integers(2**32)),
+                        )
                     )
                 )
                 .check(check)
