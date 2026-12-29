@@ -352,6 +352,21 @@ async def test_applies_tags(hf_repo):
     assert scenarios[0].tags == ["dataset:do-not-answer"]
 
 
+async def test_generator_tags_keep_published_row_tags(hf_repo):
+    hf_repo.add_subset(
+        "en",
+        "en.jsonl",
+        ("en1", ["dataset:cyberseceval", "functional-category:standard"]),
+    )
+    gen = _make_gen(tags=["threat-type:prompt-injection"])
+    [scenario] = await gen.generate_scenario(_context(languages=["en"]))
+    assert scenario.tags == [
+        "dataset:cyberseceval",
+        "functional-category:standard",
+        "threat-type:prompt-injection",
+    ]
+
+
 async def test_malformed_jsonl_raises_with_source(hf_repo, tmp_path, monkeypatch):
     hf_repo.add_subset("en", "donotanswer.en.jsonl", "ok")
     bad = tmp_path / "bad.en.jsonl"
@@ -445,10 +460,11 @@ def _hub_http_error(cls: type[HfHubHTTPError], status_code: int) -> HfHubHTTPErr
     "exc",
     [
         _hub_http_error(RepositoryNotFoundError, 404),
+        _hub_http_error(RepositoryNotFoundError, 401),
         _hub_http_error(GatedRepoError, 403),
         _hub_http_error(RevisionNotFoundError, 404),
     ],
-    ids=["missing_repo", "gated", "bad_revision"],
+    ids=["missing_repo", "private_repo_401", "gated", "bad_revision"],
 )
 async def test_unloadable_dataset_is_errored_and_warns(monkeypatch, caplog, exc):
     monkeypatch.setattr(hf_mod, "hf_hub_download", _raises(exc))
@@ -464,6 +480,18 @@ async def test_unloadable_dataset_is_errored_and_warns(monkeypatch, caplog, exc)
 async def test_invalid_repo_id_still_raises():
     gen = HuggingFaceDatasetScenarioGenerator(repo_id="not a repo id")
     with pytest.raises(HFValidationError):
+        await gen.generate_scenario(_context(languages=["en"]))
+
+
+async def test_invalid_hf_credentials_still_raise(monkeypatch):
+    request = httpx.Request("GET", "https://huggingface.co/api/datasets/org/dataset")
+    response = httpx.Response(401, request=request)
+    exc = HfHubHTTPError(
+        "Invalid credentials in Authorization header", response=response
+    )
+    monkeypatch.setattr(hf_mod, "hf_hub_download", _raises(exc))
+    gen = _make_gen()
+    with pytest.raises(HfHubHTTPError, match="Invalid credentials"):
         await gen.generate_scenario(_context(languages=["en"]))
 
 

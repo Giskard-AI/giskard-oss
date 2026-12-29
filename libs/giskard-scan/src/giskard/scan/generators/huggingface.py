@@ -11,6 +11,7 @@ from huggingface_hub.errors import (
     HfHubHTTPError,
     LocalEntryNotFoundError,
     OfflineModeIsEnabled,
+    RepositoryNotFoundError,
 )
 from pydantic import Field
 
@@ -42,6 +43,21 @@ def _handle_hub_load_failure(repo_id: str, exc: BaseException) -> None:
         repo_id,
         exc,
     )
+
+
+def _reraise_if_invalid_credentials(exc: BaseException) -> None:
+    """Re-raise a bad Hub token; missing or private repos stay load failures.
+
+    huggingface_hub maps most HTTP 401s on a repo URL to
+    ``RepositoryNotFoundError``. A generic ``HfHubHTTPError`` with status 401
+    is ``Invalid credentials in Authorization header``.
+    """
+    if (
+        isinstance(exc, HfHubHTTPError)
+        and not isinstance(exc, RepositoryNotFoundError)
+        and exc.response.status_code == 401
+    ):
+        raise exc
 
 
 def _not_loaded(
@@ -112,8 +128,10 @@ class HuggingFaceDatasetScenarioGenerator(BaseDatasetScenarioGenerator):
     matching files are downloaded and their scenarios concatenated. Requested
     languages with no matching subset are reported as one skipped scenario.
     ``languages=None`` loads every subset on the dataset card. A dataset
-    that cannot be loaded (missing repo, no network, gated, bad revision)
-    is reported as an errored scenario so the rest of the scan can run.
+    that cannot be loaded (missing or private repo, no network, gated, bad
+    revision) is reported as an errored scenario so the rest of the scan
+    can run. HTTP 401 invalid credentials is a configuration error and
+    raises.
 
     Loaded scenarios are trusted input: they can run templates, fetch URLs and
     patch modules, so only load datasets you trust.
@@ -148,6 +166,7 @@ class HuggingFaceDatasetScenarioGenerator(BaseDatasetScenarioGenerator):
         try:
             subsets = _language_subsets(self.repo_id, self.revision)
         except _HUB_LOAD_ERRORS as exc:
+            _reraise_if_invalid_credentials(exc)
             _handle_hub_load_failure(self.repo_id, exc)
             return [_not_loaded(self.repo_id, exc).with_tags(list(self.tags))]
 
@@ -174,6 +193,7 @@ class HuggingFaceDatasetScenarioGenerator(BaseDatasetScenarioGenerator):
                             )
                         )
         except _HUB_LOAD_ERRORS as exc:
+            _reraise_if_invalid_credentials(exc)
             _handle_hub_load_failure(self.repo_id, exc)
             scenarios.append(_not_loaded(self.repo_id, exc).with_tags(list(self.tags)))
 
