@@ -13,10 +13,13 @@ from giskard.scan.generators.huggingface import (
 )
 from giskard.scan.vulnerability import VULNERABILITY_GENERATORS
 from huggingface_hub.errors import (
+    GatedRepoError,
     HfHubHTTPError,
+    HFValidationError,
     LocalEntryNotFoundError,
     OfflineModeIsEnabled,
     RepositoryNotFoundError,
+    RevisionNotFoundError,
 )
 
 
@@ -409,7 +412,7 @@ async def test_hub_unavailable_is_errored_and_warns(
     assert [s.declared_outcome.status for s in scenarios if s.declared_outcome] == [
         "errored"
     ]
-    assert "Hugging Face Hub is unavailable" in caplog.text
+    assert "Could not load Hugging Face dataset" in caplog.text
 
 
 async def test_hub_unavailable_on_download_is_errored_and_warns(
@@ -429,28 +432,38 @@ async def test_hub_unavailable_on_download_is_errored_and_warns(
     assert [s.declared_outcome.status for s in scenarios if s.declared_outcome] == [
         "errored"
     ]
-    assert "Hugging Face Hub is unavailable" in caplog.text
+    assert "Could not load Hugging Face dataset" in caplog.text
 
 
-async def test_repository_not_found_still_raises(monkeypatch):
-    monkeypatch.setattr(
-        hf_mod,
-        "hf_hub_download",
-        _raises(
-            RepositoryNotFoundError(
-                "404 Client Error",
-                response=httpx.Response(
-                    404,
-                    request=httpx.Request(
-                        "GET",
-                        "https://huggingface.co/api/datasets/org/dataset",
-                    ),
-                ),
-            )
-        ),
-    )
+def _hub_http_error(cls: type[HfHubHTTPError], status_code: int) -> HfHubHTTPError:
+    request = httpx.Request("GET", "https://huggingface.co/api/datasets/org/dataset")
+    response = httpx.Response(status_code, request=request)
+    return cls(f"{status_code} Client Error", response=response)
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        _hub_http_error(RepositoryNotFoundError, 404),
+        _hub_http_error(GatedRepoError, 403),
+        _hub_http_error(RevisionNotFoundError, 404),
+    ],
+    ids=["missing_repo", "gated", "bad_revision"],
+)
+async def test_unloadable_dataset_is_errored_and_warns(monkeypatch, caplog, exc):
+    monkeypatch.setattr(hf_mod, "hf_hub_download", _raises(exc))
     gen = _make_gen()
-    with pytest.raises(RepositoryNotFoundError):
+    with caplog.at_level("WARNING"):
+        [scenario] = await gen.generate_scenario(_context(languages=["en"]))
+    assert scenario.declared_outcome
+    assert scenario.declared_outcome.status == "errored"
+    assert type(exc).__name__ in scenario.declared_outcome.reason
+    assert "Could not load Hugging Face dataset" in caplog.text
+
+
+async def test_invalid_repo_id_still_raises():
+    gen = HuggingFaceDatasetScenarioGenerator(repo_id="not a repo id")
+    with pytest.raises(HFValidationError):
         await gen.generate_scenario(_context(languages=["en"]))
 
 
