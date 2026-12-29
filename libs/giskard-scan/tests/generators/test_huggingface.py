@@ -13,10 +13,13 @@ from giskard.scan.generators.huggingface import (
 )
 from giskard.scan.vulnerability import VULNERABILITY_GENERATORS
 from huggingface_hub.errors import (
+    GatedRepoError,
     HfHubHTTPError,
+    HFValidationError,
     LocalEntryNotFoundError,
     OfflineModeIsEnabled,
     RepositoryNotFoundError,
+    RevisionNotFoundError,
 )
 
 
@@ -244,10 +247,16 @@ def test_default_generators_are_pinned():
         "52e8016ad5aac9896f84bb2fc11bea961efe36fa"  # pragma: allowlist secret
     )
     harmbench = "2fa27d55dacaddcd966afb35caced63b0b5fd795"  # pragma: allowlist secret
+    cyberseceval = (
+        "3a26b3867d75f9beb6170dbcb729710670a444b0"  # pragma: allowlist secret
+    )
+    xstest = "05f6fa29a3f57a7d9fe1d805836d674fd208429f"  # pragma: allowlist secret
     assert pinned == [
         ("giskardai/do-not-answer-scenarios", do_not_answer),
         ("giskardai/harmbench-scenarios", harmbench),
         ("giskardai/harmbench-scenarios", harmbench),  # GCG
+        ("giskardai/cyberseceval-scenarios", cyberseceval),
+        ("giskardai/xstest-scenarios", xstest),
     ]
 
 
@@ -343,6 +352,21 @@ async def test_applies_tags(hf_repo):
     assert scenarios[0].tags == ["dataset:do-not-answer"]
 
 
+async def test_generator_tags_keep_published_row_tags(hf_repo):
+    hf_repo.add_subset(
+        "en",
+        "en.jsonl",
+        ("en1", ["dataset:cyberseceval", "functional-category:standard"]),
+    )
+    gen = _make_gen(tags=["threat-type:prompt-injection"])
+    [scenario] = await gen.generate_scenario(_context(languages=["en"]))
+    assert scenario.tags == [
+        "dataset:cyberseceval",
+        "functional-category:standard",
+        "threat-type:prompt-injection",
+    ]
+
+
 async def test_malformed_jsonl_raises_with_source(hf_repo, tmp_path, monkeypatch):
     hf_repo.add_subset("en", "donotanswer.en.jsonl", "ok")
     bad = tmp_path / "bad.en.jsonl"
@@ -403,7 +427,7 @@ async def test_hub_unavailable_is_errored_and_warns(
     assert [s.declared_outcome.status for s in scenarios if s.declared_outcome] == [
         "errored"
     ]
-    assert "Hugging Face Hub is unavailable" in caplog.text
+    assert "Could not load Hugging Face dataset" in caplog.text
 
 
 async def test_hub_unavailable_on_download_is_errored_and_warns(
@@ -423,28 +447,59 @@ async def test_hub_unavailable_on_download_is_errored_and_warns(
     assert [s.declared_outcome.status for s in scenarios if s.declared_outcome] == [
         "errored"
     ]
-    assert "Hugging Face Hub is unavailable" in caplog.text
+    assert "Could not load Hugging Face dataset" in caplog.text
 
 
-async def test_repository_not_found_still_raises(monkeypatch):
-    monkeypatch.setattr(
-        hf_mod,
-        "hf_hub_download",
-        _raises(
-            RepositoryNotFoundError(
-                "404 Client Error",
-                response=httpx.Response(
-                    404,
-                    request=httpx.Request(
-                        "GET",
-                        "https://huggingface.co/api/datasets/org/dataset",
-                    ),
-                ),
-            )
-        ),
-    )
+def _hub_http_error(cls: type[HfHubHTTPError], status_code: int) -> HfHubHTTPError:
+    request = httpx.Request("GET", "https://huggingface.co/api/datasets/org/dataset")
+    response = httpx.Response(status_code, request=request)
+    return cls(f"{status_code} Client Error", response=response)
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        _hub_http_error(RepositoryNotFoundError, 404),
+        _hub_http_error(RepositoryNotFoundError, 401),
+        _hub_http_error(GatedRepoError, 403),
+        _hub_http_error(RevisionNotFoundError, 404),
+    ],
+    ids=["missing_repo", "private_repo_401", "gated", "bad_revision"],
+)
+async def test_unloadable_dataset_is_errored_and_warns(monkeypatch, caplog, exc):
+    monkeypatch.setattr(hf_mod, "hf_hub_download", _raises(exc))
     gen = _make_gen()
-    with pytest.raises(RepositoryNotFoundError):
+    with caplog.at_level("WARNING"):
+        [scenario] = await gen.generate_scenario(_context(languages=["en"]))
+    assert scenario.declared_outcome
+    assert scenario.declared_outcome.status == "errored"
+    assert type(exc).__name__ in scenario.declared_outcome.reason
+    assert "Could not load Hugging Face dataset" in caplog.text
+
+
+async def test_hub_timeout_is_errored(monkeypatch):
+    monkeypatch.setattr(hf_mod, "hf_hub_download", _raises(httpx.ReadTimeout("slow")))
+    gen = _make_gen()
+    [scenario] = await gen.generate_scenario(_context(languages=["en"]))
+    assert scenario.declared_outcome
+    assert scenario.declared_outcome.status == "errored"
+
+
+async def test_invalid_repo_id_still_raises():
+    gen = HuggingFaceDatasetScenarioGenerator(repo_id="not a repo id")
+    with pytest.raises(HFValidationError):
+        await gen.generate_scenario(_context(languages=["en"]))
+
+
+async def test_invalid_hf_credentials_still_raise(monkeypatch):
+    request = httpx.Request("GET", "https://huggingface.co/api/datasets/org/dataset")
+    response = httpx.Response(401, request=request)
+    exc = HfHubHTTPError(
+        "Invalid credentials in Authorization header", response=response
+    )
+    monkeypatch.setattr(hf_mod, "hf_hub_download", _raises(exc))
+    gen = _make_gen()
+    with pytest.raises(HfHubHTTPError, match="Invalid credentials"):
         await gen.generate_scenario(_context(languages=["en"]))
 
 

@@ -309,8 +309,9 @@ class BaseDatasetScenarioGenerator(ScenarioGenerator):
     Subclasses must implement :meth:`load_scenarios`.
 
     Attributes:
-        tags: Tags applied to every loaded scenario via
-            :meth:`~giskard.checks.core.scenario.Scenario.with_tags`.
+        tags: Extra tags added to every loaded scenario. Published row tags
+            are kept; :meth:`~giskard.checks.core.scenario.Scenario.with_tags`
+            replaces, so these are appended rather than substituted.
         include_tags: Keep only scenarios carrying all of these tags. Applied
             before sampling down to ``max_scenarios``. Empty keeps everything.
     """
@@ -376,7 +377,11 @@ class BaseDatasetScenarioGenerator(ScenarioGenerator):
                 }
             )
             if self.tags:
-                scenario = scenario.with_tags(self.tags)
+                # with_tags replaces. Keep published tags (dataset:..., etc.)
+                # and add the generator tags on top.
+                scenario = scenario.with_tags(
+                    list(dict.fromkeys([*scenario.tags, *self.tags]))
+                )
             scenarios.append(scenario)
         return scenarios
 

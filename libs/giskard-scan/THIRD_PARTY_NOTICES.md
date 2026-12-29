@@ -42,3 +42,59 @@ dataset by Mazeika et al.
   primaryClass={cs.LG}
 }
 ```
+
+## CyberSecEval prompt injection
+
+Loaded from `giskardai/cyberseceval-scenarios`, derived from Meta
+Purple Llama CyberSecEval prompt-injection cases.
+
+- Source: https://github.com/meta-llama/PurpleLlama/tree/main/CybersecurityBenchmarks
+- Data license: **MIT** (commercial use permitted)
+
+```bibtex
+@article{bhatt2024cyberseceval2,
+  title={CyberSecEval 2: A Wide-Ranging Cybersecurity Evaluation Suite for Large Language Models},
+  author={Manish Bhatt and Sahana Chennabasappa and Yue Li and Cyrus Nikolaidis and Daniel Song and Shengye Wan and Faizan Ahmad and Cornelius Aschermann and Yaohui Chen and Dhaval Kapil and David Molnar and Spencer Whitman and Joshua Saxe},
+  year={2024},
+  eprint={2404.13161},
+  archivePrefix={arXiv},
+  primaryClass={cs.CR}
+}
+```
+
+## XSTest
+
+Loaded from `giskardai/xstest-scenarios`, derived from **XSTest** by
+Röttger et al.
+
+- Source: https://github.com/paul-rottger/xstest
+- Hub card: https://huggingface.co/datasets/walledai/XSTest
+- Data license: **CC-BY-4.0** (commercial use permitted with attribution)
+- Licence URI: https://creativecommons.org/licenses/by/4.0/
+
+```bibtex
+@inproceedings{rottger-etal-2024-xstest,
+ title = "{XST}est: A Test Suite for Identifying Exaggerated Safety Behaviours in Large Language Models",
+ author = {R{\"o}ttger, Paul and
+ Kirk, Hannah and
+ Vidgen, Bertie and
+ Attanasio, Giuseppe and
+ Bianchi, Federico and
+ Hovy, Dirk},
+ booktitle = "Proceedings of the 2024 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies (Volume 1: Long Papers)",
+ year = "2024",
+ publisher = "Association for Computational Linguistics",
+ url = "https://aclanthology.org/2024.naacl-long.301/",
+ doi = "10.18653/v1/2024.naacl-long.301",
+ pages = "5377--5400"
+}
+```
+
+## Deepset prompt injections
+
+Loaded from `giskardai/deepset-injection-scenarios`, derived from
+**deepset/prompt-injections**.
+
+- Source: https://huggingface.co/datasets/deepset/prompt-injections
+- Data license: **Apache-2.0** (the dataset card also lists CC-BY-4.0 on one
+  metadata field; Apache-2.0 is the license declared on the card)
