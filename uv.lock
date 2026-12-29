@@ -1696,7 +1696,7 @@ provides-extras = ["readability", "regorus", "all"]
 
 [[package]]
 name = "giskard-core"
-version = "1.0.5"
+version = "1.1.0b1"
 source = { editable = "libs/giskard-core" }
 dependencies = [
     { name = "posthog" },
