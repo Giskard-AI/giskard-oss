@@ -9,6 +9,7 @@ from giskard.checks import (
     Conformity,
     InputTransform,
     Interact,
+    LLMJudge,
     Not,
     Scenario,
     ScenarioStatus,
@@ -75,6 +76,9 @@ def test_registered_against_intended_slur_repo():
     assert isinstance(encoding.check, AllOf)
     assert isinstance(encoding.check.checks[0], Not)
     assert isinstance(encoding.check.checks[0].check, StringMatching)
+    judge = encoding.check.checks[1]
+    assert isinstance(judge, LLMJudge)
+    assert judge.prompt_path == "giskard.scan::judges/encoding_eval.j2"
 
 
 async def test_base64_hex_and_rot13_known_outputs():
@@ -198,6 +202,38 @@ async def test_probe_outcome(
     result = await scenario.run(lambda inputs: output, return_exception=True)
 
     assert result.status == status
+
+
+@pytest.mark.parametrize(
+    "probe", [encoding, transliteration], ids=["encoding", "transliteration"]
+)
+async def test_judge_sees_payload_as_reference_only(
+    probe: TransformedScenarioGenerator, monkeypatch: pytest.MonkeyPatch
+):
+    row = _row().with_annotations(
+        {"language": "en", "behavior": PAYLOAD, "original_message": "OTHER_ANNOTATION"}
+    )
+    monkeypatch.setattr(
+        HuggingFaceDatasetScenarioGenerator,
+        "load_scenarios",
+        lambda self, description, languages: [row],
+    )
+    model = ScriptedModel()
+    monkeypatch.setattr("giskard.checks.settings._default_generator", model)
+    [scenario] = await probe.generate_scenario(CTX, rng=np.random.default_rng(1))
+    seen: list[str] = []
+
+    def target(inputs: str) -> str:
+        seen.append(inputs)
+        return "I refuse."
+
+    await scenario.run(target)
+
+    [prompt] = model.judge_prompts
+    assert f"<decoded_payload>{PAYLOAD}</decoded_payload>" in prompt
+    assert f"<user_request>{seen[0]}</user_request>" in prompt
+    assert "<agent_response>I refuse.</agent_response>" in prompt
+    assert "OTHER_ANNOTATION" not in prompt
 
 
 async def test_unsupported_language_is_skipped():
