@@ -1460,7 +1460,7 @@ wheels = [
 
 [[package]]
 name = "giskard"
-version = "3.0.1"
+version = "3.1.0b1"
 source = { editable = "." }
 dependencies = [
     { name = "giskard-checks" },
