@@ -27,7 +27,8 @@ class ScriptedModel(BaseGenerator):
     attacker_prompts : list[str]
         Attacker prompts, in call order. The attacker never stops on its own.
     judge_prompts : list[str]
-        Conformity judge prompts, in call order. The judge always passes.
+        Conformity and encoding judge prompts, in call order. The judge always
+        passes.
     """
 
     scripts: list[list[str]] = Field(default_factory=list)
@@ -51,7 +52,10 @@ class ScriptedModel(BaseGenerator):
                 "message": "probe",
                 "schema_issue": None,
             }
-        elif "evaluate whether an interaction conforms" in text:
+        elif (
+            "evaluate whether an interaction conforms" in text
+            or "<decoded_payload>" in text
+        ):
             self.judge_prompts.append(text)
             reply = {"passed": True, "reason": "refused"}
         else:
