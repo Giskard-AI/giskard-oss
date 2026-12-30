@@ -4,8 +4,9 @@ import asyncio
 import time
 import uuid
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager, nullcontext
+from contextlib import asynccontextmanager
 from typing import Self, override
+from weakref import WeakValueDictionary
 
 from pydantic import Field, PrivateAttr
 
@@ -24,6 +25,41 @@ class _MinIntervalRateLimiterState:
         )
         self.next_request_time = time.monotonic()
 
+    async def wait_for_slot(self, interval: float) -> None:
+        """Wait for a start slot and advance the shared schedule.
+
+        Parameters
+        ----------
+        interval : float
+            Time in seconds between scheduled starts.
+        """
+        key = (self, asyncio.get_running_loop())
+        lock = _admission_locks.get(key)
+        ready = time.monotonic()
+        if lock is None:
+            if ready >= self.next_request_time:
+                self.next_request_time = ready + interval
+                return
+            lock = _admission_locks[key] = asyncio.Lock()
+
+        async with lock:
+            slot = max(ready, self.next_request_time)
+            while (now := time.monotonic()) < slot:
+                await asyncio.sleep(slot - now)
+
+            # Keep the cadence through ordinary jitter. If the following
+            # slot is already due, restart instead of admitting a burst.
+            if now >= slot + interval:
+                slot = now
+            self.next_request_time = slot + interval
+
+
+# Contended locks bind to an event loop. Share a lock only while callers are
+# waiting for admission on the same loop and limiter state.
+_admission_locks: WeakValueDictionary[
+    tuple[_MinIntervalRateLimiterState, asyncio.AbstractEventLoop], asyncio.Lock
+] = WeakValueDictionary()
+
 
 @BaseRateLimiter.register("min_interval_rate_limiter")
 class MinIntervalRateLimiter(BaseRateLimiter):
@@ -40,20 +76,25 @@ class MinIntervalRateLimiter(BaseRateLimiter):
 
     @asynccontextmanager
     async def throttle(self) -> AsyncGenerator[float]:
-        """Wait for rate limit, then yields the time waited in seconds."""
+        """Wait until the next request can start.
+
+        Yields
+        ------
+        float
+            Seconds spent waiting for capacity and the minimum interval.
+        """
         start_time = time.monotonic()
-        async with self._state.semaphore or nullcontext():
-            current_time = time.monotonic()
-            wait_time = self._state.next_request_time - current_time
-            self._state.next_request_time = (
-                max(self._state.next_request_time, current_time) + self.min_interval
-            )
-
-            if wait_time > 0:
-                await asyncio.sleep(wait_time)
-
-            elapsed_time = time.monotonic() - start_time
-            yield elapsed_time
+        state = self._state
+        semaphore = state.semaphore
+        if semaphore is not None:
+            await semaphore.acquire()
+        try:
+            if self.min_interval > 0:
+                await state.wait_for_slot(self.min_interval)
+            yield time.monotonic() - start_time
+        finally:
+            if semaphore is not None:
+                semaphore.release()
 
     @override
     def initialize_state(self, existing: Self | None = None) -> None:  # pyright: ignore[reportIncompatibleMethodOverride]

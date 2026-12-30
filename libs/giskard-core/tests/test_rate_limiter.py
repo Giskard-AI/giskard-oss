@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import pytest
 from giskard.core import BaseRateLimiter, MinIntervalRateLimiter
+from giskard.core.rate_limiter import min_interval
 from pydantic import ValidationError
 
 JITTER_TIME = 0.02  # 20ms jitter
@@ -218,6 +219,49 @@ class TestMinIntervalRateLimiter:
         for waited in all_waited[1:]:
             assert waited > 0
             assert waited <= 0.49 + JITTER_TIME
+
+    @pytest.mark.parametrize("concurrent", [False, True])
+    @pytest.mark.parametrize(
+        ("wake_at", "expected"),
+        [
+            (1.25, [0.0, 1.25, 2.0]),
+            (2.0, [0.0, 2.0, 3.0]),
+            (2.5, [0.0, 2.5, 3.5]),
+            (3.5, [0.0, 3.5, 4.5, 5.5, 6.5, 7.5]),
+        ],
+    )
+    async def test_min_interval_after_delayed_wakeup(
+        self, concurrent: bool, wake_at: float, expected: list[float]
+    ):
+        now = 0.0
+        starts: list[float] = []
+
+        async def sleep(delay: float) -> None:
+            nonlocal now
+            deadline = now + delay
+            # Let other callers queue before the stalled loop resumes.
+            await asyncio.sleep(0)
+            now = max(now, deadline, wake_at)
+
+        async def request(limiter: MinIntervalRateLimiter) -> None:
+            async with limiter.throttle():
+                starts.append(now)
+
+        with (
+            patch.object(min_interval, "time", monotonic=lambda: now),
+            patch.object(min_interval, "asyncio", wraps=asyncio, sleep=sleep),
+        ):
+            limiter = MinIntervalRateLimiter(min_interval=1)
+            other = MinIntervalRateLimiter(min_interval=1, id=limiter.id)
+            await request(limiter)
+            callers = [limiter] + [other] * (len(expected) - 2)
+            if concurrent:
+                await asyncio.gather(*(request(caller) for caller in callers))
+            else:
+                for caller in callers:
+                    await request(caller)
+
+        assert starts == expected
 
     async def test_min_interval_reset_after_interval(self):
         rate_limiter = MinIntervalRateLimiter.from_rpm(
