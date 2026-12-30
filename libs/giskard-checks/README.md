@@ -136,6 +136,12 @@ if results.pass_rate is None:
     print("Aggregated pass rate: n/a")
 else:
     print(f"Aggregated pass rate: {results.pass_rate * 100}%")
+
+# With `multiple_runs > 1`, see how many scenarios reached each attempt and
+# how many first failed there -- i.e. what stopping after one run would miss.
+# Errors, skips and shorter `multiple_runs` limits are counted separately.
+for attempt, stats in results.attempt_statistics().items():
+    print(attempt, stats.reached, stats.first_failed)
 ```
 
 In a notebook cell or inside an async function, await the suite instead:

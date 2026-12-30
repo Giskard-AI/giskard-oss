@@ -27,6 +27,7 @@ from .builtin import (
     from_fn,
 )
 from .core import (
+    AttemptStats,
     BaseJudge,
     Check,
     CheckResult,
@@ -106,6 +107,7 @@ __all__ = [
     "builtin",
     "judges",
     # Core classes
+    "AttemptStats",
     "Check",
     "CheckResult",
     "CheckStatus",

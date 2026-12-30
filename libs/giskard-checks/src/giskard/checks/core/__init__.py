@@ -10,6 +10,7 @@ from .extraction import resolve
 from .interaction import Interact, Interaction, InteractionSpec, Trace
 from .judge import BaseJudge, JudgeInput, LLMChatJudge, SOMJudge
 from .result import (
+    AttemptStats,
     CheckResult,
     CheckStatus,
     GroupedSuiteResult,
@@ -36,6 +37,7 @@ __all__ = [
     "Interact",
     "Interaction",
     "Check",
+    "AttemptStats",
     "CheckResult",
     "CheckStatus",
     "GroupedSuiteResult",
