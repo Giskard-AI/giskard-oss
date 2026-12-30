@@ -510,6 +510,40 @@ class TestCaseResult(BaseResult, frozen=True):
         yield render_test_case(self)
 
 
+class AttemptStats(BaseModel, frozen=True):
+    """How scenarios fared on one ``multiple_runs`` attempt.
+
+    One row of :meth:`SuiteResult.attempt_statistics`. A scenario is
+    counted in ``reached`` for every attempt it executed. Because the default
+    runner stops at the first non-passing attempt, a failed scenario's
+    ``runs_executed`` is the attempt it first failed on; errors and skips are
+    counted the same way, but kept separate from failures.
+
+    Attributes
+    ----------
+    reached : int
+        Scenarios that executed this attempt.
+    first_failed : int
+        Scenarios that passed every earlier attempt and first failed here.
+    errored : int
+        Scenarios that passed every earlier attempt and first errored here.
+    skipped : int
+        Scenarios that passed every earlier attempt and were first skipped
+        here (all steps skipped, so no verdict was reached).
+    completed : int
+        Scenarios that passed this attempt and stopped because it was their
+        ``multiple_runs`` limit. This keeps a shorter limit separate from a
+        failure: such a scenario simply never reached later attempts, so it
+        is in neither their ``reached`` count nor their failure count.
+    """
+
+    reached: int = Field(ge=0)
+    first_failed: int = Field(default=0, ge=0)
+    errored: int = Field(default=0, ge=0)
+    skipped: int = Field(default=0, ge=0)
+    completed: int = Field(default=0, ge=0)
+
+
 class SuiteResult(BaseResult, frozen=True):
     """Aggregate result object for the suite.
 
@@ -592,6 +626,103 @@ class SuiteResult(BaseResult, frozen=True):
     def failures_and_errors(self) -> list[ScenarioResult[Any]]:
         """Return a list of scenario results that failed or errored."""
         return [r for r in self.results if r.failed or r.errored]
+
+    def attempt_statistics(self) -> dict[int, AttemptStats]:
+        """Show how many scenarios first failed on each attempt.
+
+        With ``multiple_runs=3``, this answers "how many failures would I
+        have missed if I had stopped after one run?" from the stored
+        ``runs_executed`` and final status alone, with no extra model calls.
+        The default runner stops at the first non-passing attempt, so a
+        scenario that failed with ``runs_executed=2`` passed attempt 1 and
+        first failed on attempt 2. Errors and skips stop the runner too, but
+        they are not failures, so they get their own counts; a scenario
+        whose ``multiple_runs`` limit is shorter than the rest of the suite
+        is counted in ``completed`` on its last attempt and in no
+        later row. Classification follows the final scenario status, so an
+        attempt that both failed and errored counts as errored, matching
+        :attr:`ScenarioResult.status`.
+
+        Returns
+        -------
+        dict[int, AttemptStats]
+            One entry per attempt, keyed by 1-based attempt number from 1
+            to the largest ``multiple_runs`` in the suite (later entries may
+            have ``reached=0`` if every scenario stopped earlier). Empty
+            when the suite has no results.
+
+        Raises
+        ------
+        ValueError
+            If a result cannot have come from the stop-on-first-non-pass
+            runner -- for example it passed before reaching its
+            ``multiple_runs`` limit, or ``runs_executed`` is outside
+            ``1..multiple_runs`` -- because its first-failure attempt cannot
+            be inferred from the stored fields.
+
+        Examples
+        --------
+        Failures a single run would have missed:
+
+        ```python
+        missed = sum(
+            stats.first_failed
+            for attempt, stats in result.attempt_statistics().items()
+            if attempt > 1
+        )
+        ```
+        """
+        if not self.results:
+            return {}
+
+        for result in self.results:
+            if not 1 <= result.runs_executed <= result.multiple_runs:
+                raise ValueError(
+                    f"Scenario {result.scenario_name!r} has "
+                    f"runs_executed={result.runs_executed} outside "
+                    f"1..multiple_runs={result.multiple_runs}; cannot infer "
+                    "its first-failure attempt."
+                )
+            if result.passed and result.runs_executed != result.multiple_runs:
+                raise ValueError(
+                    f"Scenario {result.scenario_name!r} passed after "
+                    f"{result.runs_executed} of {result.multiple_runs} runs; "
+                    "the default runner only stops early on a non-passing "
+                    "attempt, so its later attempts are unknown."
+                )
+
+        max_attempt = max(result.multiple_runs for result in self.results)
+        # Index 0 is unused so counts can be keyed by attempt number.
+        ended_on = [0] * (max_attempt + 1)
+        first_failed = [0] * (max_attempt + 1)
+        errored = [0] * (max_attempt + 1)
+        skipped = [0] * (max_attempt + 1)
+        completed = [0] * (max_attempt + 1)
+
+        for result in self.results:
+            ended_on[result.runs_executed] += 1
+            if result.failed:
+                first_failed[result.runs_executed] += 1
+            elif result.errored:
+                errored[result.runs_executed] += 1
+            elif result.skipped:
+                skipped[result.runs_executed] += 1
+            else:  # Passed, so runs_executed is its multiple_runs limit.
+                completed[result.runs_executed] += 1
+
+        rows: dict[int, AttemptStats] = {}
+        reached = 0
+        # A scenario reached attempt N exactly when it ended on N or later.
+        for attempt in range(max_attempt, 0, -1):
+            reached += ended_on[attempt]
+            rows[attempt] = AttemptStats(
+                reached=reached,
+                first_failed=first_failed[attempt],
+                errored=errored[attempt],
+                skipped=skipped[attempt],
+                completed=completed[attempt],
+            )
+        return dict(sorted(rows.items()))
 
     def to_junit_xml(self, path: str | Path | None = None) -> str:
         from ..export.junit import to_junit_xml
