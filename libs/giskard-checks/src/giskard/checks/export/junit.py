@@ -24,7 +24,7 @@ def _seconds(duration_ms: int) -> str:
 
 def _to_json(value: Any) -> str:
     if hasattr(value, "model_dump"):
-        payload = value.model_dump(mode="json")
+        payload = value.model_dump(mode="json", fallback=str)
     else:
         payload = value
     return json.dumps(payload, ensure_ascii=False, default=str)

@@ -1,6 +1,8 @@
+import json
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+import numpy as np
 from giskard.checks import (
     CheckResult,
     CheckStatus,
@@ -170,6 +172,20 @@ def test_to_junit_xml_maps_failure_error_and_skip() -> None:
     skipped = testcases["scenario_skip"].find("skipped")
     assert skipped is not None
     assert "no retrieved context" in (skipped.text or "")
+
+
+def test_to_junit_xml_stringifies_unknown_values_in_check_details() -> None:
+    suite = _sample_suite_result()
+    check = suite.results[1].steps[0].results[1]
+    check.details.update(row=np.int64(7), count=2)
+
+    root = ET.fromstring(suite.to_junit_xml())
+    testcase = root.find("testcase[@name='scenario_fail']")
+    assert testcase is not None
+    step = testcase.find("properties/property[@name='step_1']")
+    assert step is not None
+    details = json.loads(step.attrib["value"])["results"][1]["details"]
+    assert details == {"check_name": "Groundedness", "row": "7", "count": 2}
 
 
 def test_to_junit_xml_writes_file(tmp_path: Path) -> None:
