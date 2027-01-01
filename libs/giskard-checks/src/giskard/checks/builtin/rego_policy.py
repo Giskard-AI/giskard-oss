@@ -2,6 +2,8 @@
 
 import importlib
 import json
+import platform
+import sys
 from typing import Any, Self, override
 
 from pydantic import Field, PrivateAttr, model_validator
@@ -12,11 +14,26 @@ from ..core.extraction import JSONPathStr, NoMatch, resolve
 from ..core.result import CheckResult
 from ..utils.optional_deps import require_optional_dependency
 
-_REGORUS_INSTALL_HINT = (
-    "The regorus dependency is required to run RegoPolicy. "
-    "Install it with: pip install 'giskard-checks[regorus]' "
-    "(installs the celine-regorus PyPI wheel; imports as regorus)."
-)
+
+def _regorus_install_hint(
+    platform_name: str | None = None, machine: str | None = None
+) -> str:
+    platform_name = sys.platform if platform_name is None else platform_name
+    machine = platform.machine() if machine is None else machine
+    if platform_name == "win32" or (
+        platform_name.startswith("linux") and machine == "aarch64"
+    ):
+        return (
+            "The regorus dependency is required to run RegoPolicy, but it is "
+            "not available on Windows or Linux aarch64. Run RegoPolicy on a "
+            "supported platform."
+        )
+    return (
+        "The regorus dependency is required to run RegoPolicy. "
+        "Install it with: pip install 'giskard-checks[regorus]' "
+        "(installs the celine-regorus PyPI wheel; imports as regorus)."
+    )
+
 
 _POLICY_FILENAME = "giskard_policy.rego"
 
@@ -63,6 +80,7 @@ class RegoPolicy[InputType, OutputType, TraceType: Trace](  # pyright: ignore[re
     optional static ``data``, and evaluates a boolean ``rule``. Requires the
     optional ``regorus`` extra (``pip install 'giskard-checks[regorus]'``,
     installs ``celine-regorus`` from PyPI; ``import regorus`` at runtime).
+    The extra is unavailable on Windows and Linux aarch64.
 
     The evaluated rule must return a boolean, be undefined (fail), or raise an
     error if it returns another type.
@@ -134,7 +152,7 @@ class RegoPolicy[InputType, OutputType, TraceType: Trace](  # pyright: ignore[re
             raise ValueError("Rule path must start with 'data.'.")
 
         regorus = require_optional_dependency(
-            "regorus", install_hint=_REGORUS_INSTALL_HINT
+            "regorus", install_hint=_regorus_install_hint()
         )
 
         try:

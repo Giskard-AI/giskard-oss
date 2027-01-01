@@ -1,3 +1,4 @@
+import importlib.util
 import os
 
 import giskard.checks.settings as settings_module
@@ -67,7 +68,17 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 def pytest_collection_modifyitems(
     config: pytest.Config, items: list[pytest.Item]
 ) -> None:
-    """Skip integration tests unless explicitly requested."""
+    """Skip integration tests and optional-dependency doctests when needed."""
+    if importlib.util.find_spec("regorus") is None:
+        skip_rego_doctest = pytest.mark.skip(
+            reason="regorus not installed (optional RegoPolicy dependency)"
+        )
+        for item in items:
+            if item.nodeid.endswith(
+                "rego_policy.py::giskard.checks.builtin.rego_policy.RegoPolicy"
+            ):
+                item.add_marker(skip_rego_doctest)
+
     if config.getoption("--run-integration"):
         return
 
