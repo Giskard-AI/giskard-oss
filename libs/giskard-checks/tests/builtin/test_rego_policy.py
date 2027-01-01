@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from giskard.checks import Check, CheckStatus, Interaction, RegoPolicy, Trace
+from giskard.checks.builtin.rego_policy import _regorus_install_hint
 from giskard.checks.utils import optional_deps
 from pydantic import ValidationError
 
@@ -79,6 +80,32 @@ def test_rego_policy_requires_regorus_on_model_validate_json(
         Check.model_validate_json(payload)
 
 
+@pytest.mark.parametrize(
+    ("platform_name", "machine"),
+    [("win32", "AMD64"), ("linux", "aarch64")],
+)
+def test_regorus_install_hint_on_unsupported_platforms(
+    platform_name: str, machine: str
+) -> None:
+    hint = _regorus_install_hint(platform_name, machine)
+
+    assert "not available on Windows or Linux aarch64" in hint
+    assert "pip install" not in hint
+
+
+@pytest.mark.parametrize(
+    ("platform_name", "machine"),
+    [("linux", "x86_64"), ("darwin", "arm64")],
+)
+def test_regorus_install_hint_on_supported_platforms(
+    platform_name: str, machine: str
+) -> None:
+    assert "pip install 'giskard-checks[regorus]'" in _regorus_install_hint(
+        platform_name, machine
+    )
+
+
+@_skip_if_no_regorus
 async def test_no_match_on_key_fails() -> None:
     check = _check(target_key="trace.last.metadata.missing")
     trace = await Trace.from_interactions(
@@ -93,6 +120,7 @@ async def test_no_match_on_key_fails() -> None:
     assert "No value found" in result.message
 
 
+@_skip_if_no_regorus
 async def test_serialization_round_trip() -> None:
     check = _check(name="authz", data={"roles": ["admin"]})
     payload = check.model_dump()
