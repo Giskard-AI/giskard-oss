@@ -118,6 +118,39 @@ class TestResolveDotWildcard:
         assert resolve(trace, "trace.last.outputs") == "hello"
 
 
+class TestResolveMultiIndex:
+    """Tests for resolve()'s handling of multi-index JSONPath expressions.
+
+    A multi-index selector (``trace.last.outputs[0,1]``) asks for several
+    positions, so its result is list-shaped by construction. It must resolve to
+    a list however many of those positions actually exist -- otherwise
+    ComparisonCheck's match=any/all/none (which requires list/set/tuple)
+    rejects the value whenever the sequence happens to be short enough that
+    only one index hits.
+    """
+
+    @staticmethod
+    def _trace(outputs: list[str]) -> Trace[str, list[str]]:
+        return Trace[str, list[str]](
+            interactions=[Interaction(inputs="hi", outputs=outputs)]
+        )
+
+    def test_multi_index_with_single_match_returns_a_list_not_a_bare_scalar(self):
+        assert resolve(self._trace(["a"]), "trace.last.outputs[0,1]") == ["a"]
+
+    def test_multi_index_with_multiple_matches_returns_a_list(self):
+        result = resolve(self._trace(["a", "b"]), "trace.last.outputs[0,1]")
+        assert isinstance(result, list)
+        assert result == ["a", "b"]
+
+    def test_multi_index_with_no_match_returns_an_empty_list(self):
+        """Consistent with `*` and `..`, which already return [] over NoMatch."""
+        assert resolve(self._trace([]), "trace.last.outputs[0,1]") == []
+
+    def test_single_index_still_returns_a_bare_scalar(self):
+        assert resolve(self._trace(["a", "b"]), "trace.last.outputs[0]") == "a"
+
+
 class TestJSONPathStrAnnotatedType:
     """Tests for JSONPathStr as a Pydantic Annotated field type."""
 

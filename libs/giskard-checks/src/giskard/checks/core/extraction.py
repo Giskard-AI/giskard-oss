@@ -6,6 +6,7 @@ from jsonpath_ng import (
     DatumInContext,
     Descendants,
     Fields,
+    Index,
     Intersect,
     JSONPath,
     Slice,
@@ -85,6 +86,9 @@ def _is_list_expression(expression: JSONPath) -> bool:
 
     if isinstance(expression, Fields):
         return len(expression.fields) > 1
+
+    if isinstance(expression, Index):
+        return len(expression.indices) > 1
 
     return False
 
