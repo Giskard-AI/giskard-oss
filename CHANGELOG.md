@@ -117,6 +117,12 @@ in-place upgrade of the v2 API.
 - `Interact.generate()` now uses the live `inputs`/`outputs` fields after
   `model_copy(update=...)`. GCG scans previously sent the unsuffixed HarmBench
   prompt because the copied Interact kept a stale input provider.
+- A multi-index JSONPath such as `trace.last.outputs[0,1]` always resolves to a
+  list, like `*` and `..` already did. It previously returned a bare scalar when
+  only one of the indices existed, so `match="any"/"all"/"none"` errored on the
+  shorter inputs of the same run. A check without `match` on such a path now
+  compares against a one-item list instead of a scalar, and a path where no
+  index exists resolves to `[]` instead of no match.
 
 ### Installation
 
